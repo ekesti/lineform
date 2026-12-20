@@ -1,0 +1,639 @@
+/**
+ * Recursive two-pass composable layout engine orchestrating Pass 1
+ * (`measureNode`), Pass 2 (`placeNode`), port computation, obstacle-aware
+ * routing, semantic attachments, and auto-fit scene assembly.
+ */
+
+import type {
+  AnalyzedBlueprint,
+  BlueprintScene,
+  Diagnostic,
+  LayoutKind,
+  PlannedLayer,
+  PlannedMark,
+  PlannedMarkTick,
+  PlannedPart,
+  PlannedStep,
+  Point,
+  Rect,
+  ResolvedContainerNode,
+  ResolvedNode,
+  ResolvedShapeNode,
+} from '#src/ir/index.ts'
+import {
+  MARGIN,
+  SLAB_DROP,
+  UNIT,
+  computePorts,
+  isoPlaneTransform,
+  isoScreenRect,
+  lerp,
+  optional,
+  partScreenRect,
+  planDim,
+  planMark,
+  planNote,
+  planWires,
+  px,
+  toPx,
+} from '#src/route/index.ts'
+
+import { fitSceneBounds } from './bounds.ts'
+import { measureGrid } from './grid.ts'
+import { measureGroup } from './group.ts'
+import { measureLanes, measureStandaloneLane } from './lanes.ts'
+import { measureLinear } from './linear.ts'
+import { measureManual } from './manual.ts'
+import { measureShape } from './measure.ts'
+import { measureStack } from './stack.ts'
+import { measureAuto } from './sugiyama.ts'
+import type {
+  LaneAxisSpec,
+  LaneHeaderSpec,
+  MeasureContext,
+  MeasuredNode,
+} from './types.ts'
+
+function containsStack(nodes: readonly ResolvedNode[]): boolean {
+  for (const node of nodes) {
+    if (node.nodeType === 'container' && node.layout === 'stack') {
+      return true
+    }
+    if (containsStack(node.children)) {
+      return true
+    }
+  }
+  return false
+}
+
+type ContainerMeasurer = (
+  node: ResolvedContainerNode,
+  ctx: MeasureContext,
+  isRoot: boolean,
+) => MeasuredNode
+
+const CONTAINER_MEASURERS: Record<LayoutKind, ContainerMeasurer> = {
+  row: (node, ctx) => measureLinear(node, ctx),
+  col: (node, ctx) => measureLinear(node, ctx),
+  grid: (node, ctx) => measureGrid(node, ctx),
+  group: (node, ctx) => measureGroup(node, ctx),
+  lanes: (node, ctx) => measureLanes(node, ctx),
+  lane: (node, ctx) => measureStandaloneLane(node, ctx),
+  stack: (node, ctx) => measureStack(node, ctx),
+  auto: (node, ctx) => measureAuto(node, ctx),
+  manual: (node, ctx, isRoot) => measureManual(node, ctx, isRoot),
+}
+
+function measureContainer(
+  node: ResolvedContainerNode,
+  ctx: MeasureContext,
+  isRoot: boolean,
+): MeasuredNode {
+  return CONTAINER_MEASURERS[node.layout](node, ctx, isRoot)
+}
+
+function createMeasureContext(
+  analyzed: AnalyzedBlueprint,
+  iso: boolean,
+  diagnostics: Diagnostic[],
+): MeasureContext {
+  const ctx: MeasureContext = {
+    wires: analyzed.wires,
+    iso,
+    diagnostics,
+    measure: (node, isRoot = false) =>
+      node.nodeType === 'shape'
+        ? measureShape(node, ctx)
+        : measureContainer(node, ctx, isRoot),
+  }
+  return ctx
+}
+
+function inferRootLayout(
+  nodes: readonly ResolvedNode[],
+  iso: boolean,
+): 'manual' | 'stack' | 'col' {
+  const anyPositioned = nodes.some(
+    (n) => n.at !== undefined || n.anchor !== undefined,
+  )
+  if (anyPositioned) return 'manual'
+  const allPlates = nodes.every(
+    (n) => n.nodeType === 'shape' && n.shape === 'plate',
+  )
+  return iso && allPlates ? 'stack' : 'col'
+}
+
+function syntheticRoot(
+  analyzed: AnalyzedBlueprint,
+  iso: boolean,
+): ResolvedContainerNode {
+  return {
+    nodeType: 'container',
+    scopedId: '__root__',
+    layout: inferRootLayout(analyzed.nodes, iso),
+    children: analyzed.nodes,
+    fill: 'none',
+    accent: false,
+    ports: [],
+  }
+}
+
+function measureRoot(
+  analyzed: AnalyzedBlueprint,
+  ctx: MeasureContext,
+  iso: boolean,
+): MeasuredNode | undefined {
+  if (analyzed.nodes.length === 0) return undefined
+  if (analyzed.nodes.length === 1) {
+    const [only] = analyzed.nodes
+    return only ? ctx.measure(only, true) : undefined
+  }
+  return ctx.measure(syntheticRoot(analyzed, iso), true)
+}
+
+interface IsoBounds {
+  minX: number
+  minY: number
+}
+
+function applyNudge(x: number, y: number, nudge: Point | undefined): Point {
+  return nudge ? [x + nudge[0], y + nudge[1]] : [x, y]
+}
+
+function recordIsoShapeBound(
+  measured: MeasuredNode,
+  x: number,
+  y: number,
+  z: number,
+  acc: IsoBounds,
+): void {
+  if (measured.node.nodeType !== 'shape') return
+  const rectPx: Rect = {
+    x: x * UNIT,
+    y: y * UNIT,
+    w: measured.w * UNIT,
+    h: measured.h * UNIT,
+  }
+  const drop = measured.node.shape === 'plate' ? SLAB_DROP * UNIT : 0
+  const screen = isoScreenRect(rectPx, z, [0, 0], drop)
+  acc.minX = Math.min(acc.minX, screen.x)
+  acc.minY = Math.min(acc.minY, screen.y)
+}
+
+function scanIsoBounds(
+  measured: MeasuredNode,
+  wx: number,
+  wy: number,
+  planeZ: number | undefined,
+  acc: IsoBounds,
+): void {
+  const [x, y] = applyNudge(wx, wy, measured.node.nudge)
+  const z = resolveNodeZ(measured.node, planeZ)
+  recordIsoShapeBound(measured, x, y, z, acc)
+  for (const child of measured.children) {
+    scanIsoBounds(
+      child.measured,
+      x + child.x,
+      y + child.y,
+      child.z ?? z,
+      acc,
+    )
+  }
+}
+
+function resolveNodeZ(
+  node: ResolvedNode,
+  inherited: number | undefined,
+): number {
+  if (node.nodeType === 'shape' && node.z !== undefined) return node.z
+  return inherited ?? 0
+}
+
+function computeIsoOrigin(
+  analyzed: AnalyzedBlueprint,
+  root: MeasuredNode | undefined,
+  iso: boolean,
+): Point {
+  if (analyzed.origin) return analyzed.origin
+  if (!iso || !root) return [0, 0]
+  const acc: IsoBounds = { minX: Infinity, minY: Infinity }
+  scanIsoBounds(root, 0, 0, undefined, acc)
+  if (!Number.isFinite(acc.minX)) return [10, 2]
+  const ox = Math.ceil((MARGIN - acc.minX) / UNIT)
+  const oy = Math.ceil((MARGIN - acc.minY) / UNIT)
+  return [ox, oy]
+}
+
+interface PlaceContext {
+  readonly iso: boolean
+  readonly origin: Point
+  readonly parts: PlannedPart[]
+  readonly groups: PlannedPart[]
+  readonly extraMarks: PlannedMark[]
+  readonly ancestors: Map<string, Set<string>>
+}
+
+interface PlaceFrame {
+  readonly x: number
+  readonly y: number
+  readonly w?: number
+  readonly h?: number
+  readonly z?: number
+  readonly inIso: boolean
+  readonly ancestorIds: readonly string[]
+}
+
+function commonPartFields(
+  node: ResolvedNode,
+): Pick<
+  PlannedPart,
+  | 'key'
+  | 'scopedId'
+  | 'shortId'
+  | 'parentId'
+  | 'fill'
+  | 'accent'
+  | 'label'
+  | 'note'
+  | 'detail'
+  | 'href'
+  | 'layer'
+  | 'span'
+> {
+  return {
+    key: node.scopedId,
+    scopedId: node.scopedId,
+    fill: node.fill,
+    accent: node.accent,
+    ...optional('shortId', node.shortId),
+    ...optional('parentId', node.parentId),
+    ...optional('label', node.label),
+    ...optional('note', node.note),
+    ...optional('detail', node.detail),
+    ...optional('href', node.href),
+    ...optional('layer', node.layer),
+    ...optional('span', node.span),
+  }
+}
+
+function buildShapePart(
+  node: ResolvedShapeNode,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  inIso: boolean,
+  z: number,
+  origin: Point,
+): PlannedPart {
+  if (inIso) {
+    const drop = node.shape === 'plate' ? SLAB_DROP * UNIT : undefined
+    return {
+      ...commonPartFields(node),
+      shape: node.shape,
+      rect: { x: x * UNIT, y: y * UNIT, w: w * UNIT, h: h * UNIT },
+      ports: [],
+      plane: isoPlaneTransform(z, origin),
+      z,
+      ...optional('drop', drop),
+    }
+  }
+  return {
+    ...commonPartFields(node),
+    shape: node.shape,
+    rect: { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT },
+    ports: [],
+  }
+}
+
+function buildGroupPart(
+  node: ResolvedContainerNode,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): PlannedPart {
+  return {
+    ...commonPartFields(node),
+    shape: 'box',
+    rect: { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT },
+    ports: [],
+    isGroup: true,
+    border: node.border ?? 'dashed',
+    ...optional('badge', node.badge),
+  }
+}
+
+function emitLaneHeaders(
+  headers: readonly LaneHeaderSpec[] | undefined,
+  wx: number,
+  wy: number,
+  ctx: PlaceContext,
+): void {
+  if (!headers) return
+  for (const h of headers) {
+    ctx.parts.push({
+      key: h.id,
+      scopedId: h.id,
+      shape: 'label',
+      rect: {
+        x: px(wx + h.x),
+        y: px(wy + h.y),
+        w: h.w * UNIT,
+        h: h.h * UNIT,
+      },
+      fill: 'none',
+      accent: false,
+      label: h.label,
+      ports: [],
+      ...optional('layer', h.layer),
+      ...optional('span', h.span),
+    })
+  }
+}
+
+function buildLaneAxisTicks(
+  fromPx: Point,
+  toPxPt: Point,
+  axis: LaneAxisSpec,
+): PlannedMarkTick[] {
+  const out: PlannedMarkTick[] = []
+  const count = Math.max(1, axis.ticks)
+  for (let i = 0; i <= count; i += 1) {
+    const label = axis.labels[i]
+    const tick: PlannedMarkTick = { at: lerp(fromPx, toPxPt, i / count) }
+    out.push(label ? { ...tick, label } : tick)
+  }
+  return out
+}
+
+function emitLaneAxis(
+  axis: LaneAxisSpec | undefined,
+  wx: number,
+  wy: number,
+  ctx: PlaceContext,
+): void {
+  if (!axis) return
+  const fromPx = toPx([wx + axis.from[0], wy + axis.from[1]])
+  const toPxPt = toPx([wx + axis.to[0], wy + axis.to[1]])
+  ctx.extraMarks.push({
+    key: axis.id,
+    kind: 'axis',
+    at: fromPx,
+    to: toPxPt,
+    r: UNIT,
+    ticks: buildLaneAxisTicks(fromPx, toPxPt, axis),
+    accent: false,
+    ...optional('layer', axis.layer),
+  })
+}
+
+function recordAncestors(
+  scopedId: string,
+  ancestorIds: readonly string[],
+  ctx: PlaceContext,
+): void {
+  if (ancestorIds.length > 0) {
+    ctx.ancestors.set(scopedId, new Set(ancestorIds))
+  }
+}
+
+function nextAncestors(
+  node: ResolvedNode,
+  ancestorIds: readonly string[],
+): readonly string[] {
+  const isGroup = node.nodeType === 'container' && node.layout === 'group'
+  const isPlate = node.nodeType === 'shape' && node.shape === 'plate'
+  return isGroup || isPlate ? [...ancestorIds, node.scopedId] : ancestorIds
+}
+
+function emitNodeSelf(
+  measured: MeasuredNode,
+  wx: number,
+  wy: number,
+  w: number,
+  h: number,
+  inIso: boolean,
+  z: number,
+  ctx: PlaceContext,
+): void {
+  const { node } = measured
+  if (node.nodeType === 'shape') {
+    ctx.parts.push(buildShapePart(node, wx, wy, w, h, inIso, z, ctx.origin))
+    return
+  }
+  if (node.layout === 'group') {
+    ctx.groups.push(buildGroupPart(node, wx, wy, w, h))
+  }
+  emitLaneHeaders(measured.meta?.laneHeaders, wx, wy, ctx)
+  emitLaneAxis(measured.meta?.laneAxis, wx, wy, ctx)
+}
+
+function placeChildren(
+  measured: MeasuredNode,
+  wx: number,
+  wy: number,
+  z: number,
+  inIso: boolean,
+  childAnc: readonly string[],
+  ctx: PlaceContext,
+): void {
+  for (const child of measured.children) {
+    placeNode(
+      child.measured,
+      {
+        x: wx + child.x,
+        y: wy + child.y,
+        ...optional('w', child.w),
+        ...optional('h', child.h),
+        z: child.z ?? z,
+        inIso,
+        ancestorIds: childAnc,
+      },
+      ctx,
+    )
+  }
+}
+
+function placeNode(
+  measured: MeasuredNode,
+  frame: PlaceFrame,
+  ctx: PlaceContext,
+): void {
+  const { node } = measured
+  const [wx, wy] = applyNudge(frame.x, frame.y, node.nudge)
+  const w = frame.w ?? measured.w
+  const h = frame.h ?? measured.h
+  const inIso = frame.inIso || Boolean(measured.meta?.isoStack)
+  const z = resolveNodeZ(node, frame.z)
+
+  recordAncestors(node.scopedId, frame.ancestorIds, ctx)
+  emitNodeSelf(measured, wx, wy, w, h, inIso, z, ctx)
+  const childAnc = nextAncestors(node, frame.ancestorIds)
+  placeChildren(measured, wx, wy, z, inIso, childAnc, ctx)
+}
+
+function isoSortRank(part: PlannedPart): number {
+  const base = (part.z ?? 0) * 2
+  return part.shape === 'plate' ? base : base + 1
+}
+
+function sortIsoParts(parts: PlannedPart[]): PlannedPart[] {
+  const indexed = parts.map((part, idx) => ({
+    part,
+    idx,
+    rank: isoSortRank(part),
+  }))
+  indexed.sort((a, b) =>
+    a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx,
+  )
+  return indexed.map((entry) => entry.part)
+}
+
+function attachPorts(
+  parts: readonly PlannedPart[],
+  portsByPart: ReadonlyMap<string, PlannedPart['ports']>,
+): PlannedPart[] {
+  return parts.map((part) => {
+    const ports = portsByPart.get(part.scopedId)
+    return ports ? { ...part, ports } : part
+  })
+}
+
+function buildPartMaps(
+  parts: readonly PlannedPart[],
+  groups: readonly PlannedPart[],
+): {
+  partMap: Map<string, PlannedPart>
+  rectMap: Map<string, Rect>
+} {
+  const partMap = new Map<string, PlannedPart>()
+  const rectMap = new Map<string, Rect>()
+  for (const group of groups) {
+    partMap.set(group.scopedId, group)
+    rectMap.set(group.scopedId, group.rect)
+  }
+  for (const part of parts) {
+    partMap.set(part.scopedId, part)
+    rectMap.set(part.scopedId, part.rect)
+  }
+  return { partMap, rectMap }
+}
+
+function mapSteps(analyzed: AnalyzedBlueprint): PlannedStep[] {
+  return analyzed.steps.map((step) => ({
+    id: step.id,
+    index: step.index,
+    title: step.title,
+    focus: step.focus,
+    wires: step.wires,
+    layers: step.layers,
+    ...optional('caption', step.caption),
+  }))
+}
+
+function mapLayers(analyzed: AnalyzedBlueprint): PlannedLayer[] {
+  return analyzed.layers.map((layer) => ({
+    id: layer.id,
+    label: layer.label,
+    visible: layer.visible,
+  }))
+}
+
+function placeSceneParts(
+  root: MeasuredNode | undefined,
+  iso: boolean,
+  origin: Point,
+): PlaceContext {
+  const ctx: PlaceContext = {
+    iso,
+    origin,
+    parts: [],
+    groups: [],
+    extraMarks: [],
+    ancestors: new Map(),
+  }
+  if (root) {
+    placeNode(root, { x: 0, y: 0, inIso: iso, ancestorIds: [] }, ctx)
+  }
+  return ctx
+}
+
+/**
+ * Runs the complete two-pass composable layout engine, obstacle-aware
+ * orthogonal/isometric wire router, and semantic attachment planner on an
+ * {@link AnalyzedBlueprint}, producing a render-ready {@link BlueprintScene}.
+ */
+export function layoutBlueprint(
+  analyzed: AnalyzedBlueprint,
+): BlueprintScene {
+  const iso =
+    analyzed.projection === 'iso' ||
+    analyzed.analysis.hasIso ||
+    containsStack(analyzed.nodes)
+  const diagnostics: Diagnostic[] = [...analyzed.diagnostics]
+  const measureCtx = createMeasureContext(analyzed, iso, diagnostics)
+  const root = measureRoot(analyzed, measureCtx, iso)
+  const origin = computeIsoOrigin(analyzed, root, iso)
+  const placed = placeSceneParts(root, iso, origin)
+  const orderedParts = iso ? sortIsoParts(placed.parts) : placed.parts
+  const { rectMap } = buildPartMaps(orderedParts, placed.groups)
+  const { portsByPart, wireEnds } = computePorts(
+    analyzed.nodeIndex,
+    rectMap,
+    analyzed.wires,
+  )
+  const partsWithPorts = attachPorts(orderedParts, portsByPart)
+  const groupsWithPorts = attachPorts(placed.groups, portsByPart)
+  const { partMap } = buildPartMaps(partsWithPorts, groupsWithPorts)
+
+  const wires = planWires({
+    wires: analyzed.wires,
+    wireEnds,
+    parts: partsWithPorts,
+    groups: groupsWithPorts,
+    partMap,
+    ancestors: placed.ancestors,
+    iso,
+    origin,
+  })
+  const screenObs = partsWithPorts.map((p) => partScreenRect(p, origin))
+  const attachCtx = { partMap, obstacles: screenObs, origin }
+  const dims = analyzed.dims.map((d) => planDim(d, attachCtx))
+  const notes = analyzed.notes.map((n) => planNote(n, attachCtx))
+  const marks = [
+    ...placed.extraMarks,
+    ...analyzed.marks.map((m) => planMark(m, attachCtx)),
+  ]
+  const fitted = fitSceneBounds({
+    parts: partsWithPorts,
+    groups: groupsWithPorts,
+    wires,
+    dims,
+    notes,
+    marks,
+    origin,
+    ...optional('minGrid', analyzed.grid),
+  })
+
+  return {
+    width: fitted.width,
+    height: fitted.height,
+    field: fitted.field,
+    variant: analyzed.variant,
+    iso,
+    seed: analyzed.seed,
+    parts: fitted.parts,
+    groups: fitted.groups,
+    wires: fitted.wires,
+    dims: fitted.dims,
+    notes: fitted.notes,
+    marks: fitted.marks,
+    steps: mapSteps(analyzed),
+    layers: mapLayers(analyzed),
+    analysis: analyzed.analysis,
+    diagnostics,
+    ...optional('title', analyzed.title),
+    ...optional('label', analyzed.label),
+  }
+}
