@@ -1,0 +1,563 @@
+<!--
+  @component
+  `<Blueprint>` — SSR-complete, interactive technical schematic viewer
+  powered by `@ekesti/blueprint-core`. Accepts Blueprint DSL (`source`),
+  structured `BlueprintSpec` (`spec`), or inline spec props.
+-->
+<script lang="ts">
+  import {
+    clearHover,
+    clearPin,
+    clearStep,
+    getInspectorInfo,
+    getInteractionSnapshot,
+    goToStep,
+    hoverPart,
+    hoverWire,
+    nextStep,
+    pinPart,
+    prevStep,
+    renderSvg,
+    setTraceMode,
+    toggleLayer,
+    togglePinPart,
+  } from '@ekesti/blueprint-core'
+  import type { TraceMode } from '@ekesti/blueprint-core'
+  import type { Attachment } from 'svelte/attachments'
+
+  import ControlsBar from './controls-bar.svelte'
+  import DiagnosticPanel from './diagnostic-panel.svelte'
+  import {
+    createInitialInteraction,
+    findBlueprintTarget,
+    findClickablePartId,
+    hasInspectorContent,
+    resolveBlueprintInput,
+    resolveLabels,
+    syncSvgClasses,
+  } from './dom.ts'
+  import { prefersReducedMotion } from './focus-trap.ts'
+  import FullscreenModal from './fullscreen-modal.svelte'
+  import InspectorBar from './inspector-bar.svelte'
+  import type { BlueprintProps } from './types.ts'
+
+  let {
+    source,
+    spec,
+    title,
+    label,
+    variant,
+    projection,
+    grid,
+    origin,
+    seed,
+    nodes,
+    wires,
+    dims,
+    notes,
+    marks,
+    steps,
+    layers,
+    interactive = true,
+    showControls = true,
+    initialStep,
+    labels,
+    class: className = '',
+    onSelect,
+    onStepChange,
+  }: BlueprintProps = $props()
+
+  const uid = $props.id()
+  const prefix = $derived(`bp-${uid}`)
+  const uiLabels = $derived(resolveLabels(labels))
+
+  const compiled = $derived(
+    resolveBlueprintInput(
+      {
+        source,
+        spec,
+        title,
+        label,
+        variant,
+        projection,
+        grid,
+        origin,
+        seed,
+        nodes,
+        wires,
+        dims,
+        notes,
+        marks,
+        steps,
+        layers,
+      },
+      { idPrefix: prefix, inlineStyles: true },
+    ),
+  )
+
+  const initialSnapshot = $derived(
+    initialStep !== undefined && initialStep >= 0
+      ? getInteractionSnapshot(
+          createInitialInteraction(compiled, initialStep),
+        )
+      : undefined,
+  )
+
+  const svgHtml = $derived(
+    initialSnapshot
+      ? renderSvg(compiled.scene, {
+          idPrefix: prefix,
+          variant,
+          inlineStyles: true,
+          activeState: initialSnapshot,
+        })
+      : compiled.svg,
+  )
+
+  let interaction = $derived(
+    createInitialInteraction(compiled, initialStep),
+  )
+  let keyboardFocusId = $state<string | undefined>()
+  let expanded = $state(false)
+  let hasEntered = $state(false)
+  let stageEl = $state<HTMLDivElement | undefined>()
+  let triggerBtn = $state<HTMLButtonElement | undefined>()
+  let previouslyFocused: HTMLElement | null = null
+
+  const snapshot = $derived(getInteractionSnapshot(interaction))
+  const accessibleTitle = $derived(
+    compiled.scene.title ?? compiled.scene.label ?? label ?? title ?? '',
+  )
+  const hasVisualContent = $derived(
+    compiled.scene.parts.length > 0 ||
+      compiled.scene.groups.length > 0 ||
+      compiled.scene.marks.length > 0 ||
+      compiled.ok,
+  )
+  const hasControlsContent = $derived(
+    compiled.scene.steps.length > 0 ||
+      compiled.scene.layers.length > 0 ||
+      snapshot.pinnedPart !== undefined,
+  )
+  const inspectorId = $derived(snapshot.pinnedPart ?? keyboardFocusId)
+  const inspectorInfo = $derived(
+    inspectorId === undefined
+      ? undefined
+      : getInspectorInfo(compiled.scene, inspectorId),
+  )
+  const showInspector = $derived(
+    interactive && showControls && hasInspectorContent(inspectorInfo),
+  )
+  const fullscreenSvgHtml = $derived(
+    expanded
+      ? renderSvg(compiled.scene, {
+          idPrefix: `${prefix}-fs`,
+          variant,
+          inlineStyles: true,
+          live: true,
+        })
+      : '',
+  )
+
+  function emitStep(nextIndex: number): void {
+    onStepChange?.(nextIndex >= 0 ? nextIndex : undefined)
+  }
+
+  function handleHoverPart(partId: string | undefined): void {
+    interaction = hoverPart(interaction, partId)
+  }
+
+  function handleHoverWire(wireId: string | undefined): void {
+    interaction = hoverWire(interaction, wireId)
+  }
+
+  function handleClearHover(): void {
+    interaction = clearHover(interaction)
+  }
+
+  function handleTogglePin(partId: string): void {
+    interaction = togglePinPart(interaction, partId)
+    onSelect?.(interaction.pinnedPart)
+  }
+
+  function handleJumpPart(partId: string): void {
+    interaction = pinPart(interaction, partId)
+    onSelect?.(interaction.pinnedPart)
+  }
+
+  function handleClearPin(): void {
+    interaction = clearPin(interaction)
+    keyboardFocusId = undefined
+    onSelect?.(undefined)
+  }
+
+  function handleTraceMode(mode: TraceMode): void {
+    interaction = setTraceMode(interaction, mode)
+  }
+
+  function handlePrevStep(): void {
+    interaction = prevStep(interaction)
+    emitStep(interaction.activeStepIndex)
+  }
+
+  function handleNextStep(): void {
+    interaction = nextStep(interaction)
+    emitStep(interaction.activeStepIndex)
+  }
+
+  function handleGoToStep(index: number): void {
+    interaction = goToStep(interaction, index)
+    emitStep(interaction.activeStepIndex)
+  }
+
+  function handleResetStep(): void {
+    interaction = clearStep(interaction)
+    emitStep(interaction.activeStepIndex)
+  }
+
+  function handleToggleLayer(layerId: string): void {
+    interaction = toggleLayer(interaction, layerId)
+  }
+
+  function handleStagePointerOver(event: PointerEvent): void {
+    if (!interactive) return
+    const found = findBlueprintTarget(event.target)
+    if (!found) {
+      handleClearHover()
+      return
+    }
+    if (found.kind === 'part') handleHoverPart(found.id)
+    else handleHoverWire(found.id)
+  }
+
+  function handleStageClick(event: MouseEvent): void {
+    if (!interactive) return
+    const partId = findClickablePartId(event.target)
+    if (partId !== undefined) {
+      handleTogglePin(partId)
+    } else if (interaction.pinnedPart !== undefined) {
+      handleClearPin()
+    }
+  }
+
+  function handleStageDblClick(event: MouseEvent): void {
+    if (!interactive || findBlueprintTarget(event.target)) return
+    openFullscreen()
+  }
+
+  function handleStageFocusIn(event: FocusEvent): void {
+    if (!interactive) return
+    const found = findBlueprintTarget(event.target)
+    if (found?.kind === 'part') {
+      keyboardFocusId = found.id
+      handleHoverPart(found.id)
+    }
+  }
+
+  function handleStageFocusOut(event: FocusEvent): void {
+    if (!interactive) return
+    const next = event.relatedTarget as Node | null
+    if (stageEl && next && stageEl.contains(next)) return
+    keyboardFocusId = undefined
+    handleClearHover()
+  }
+
+  function handlePartKeyActivation(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    const partId = findClickablePartId(event.target)
+    if (partId === undefined) return
+    event.preventDefault()
+    handleTogglePin(partId)
+  }
+
+  function handleStepKey(event: KeyboardEvent): boolean {
+    if (compiled.scene.steps.length === 0) return false
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      handleNextStep()
+      return true
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      handlePrevStep()
+      return true
+    }
+    return false
+  }
+
+  function handleEscapeKey(event: KeyboardEvent): boolean {
+    if (event.key !== 'Escape' || interaction.pinnedPart === undefined) {
+      return false
+    }
+    event.preventDefault()
+    handleClearPin()
+    return true
+  }
+
+  function handleFigureKeydown(event: KeyboardEvent): void {
+    if (!interactive || expanded) return
+    if (handleEscapeKey(event) || handleStepKey(event)) return
+    handlePartKeyActivation(event)
+  }
+
+  function openFullscreen(): void {
+    previouslyFocused =
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    expanded = true
+  }
+
+  function closeFullscreen(): void {
+    expanded = false
+    if (triggerBtn) triggerBtn.focus()
+    else previouslyFocused?.focus()
+    previouslyFocused = null
+  }
+
+  const observeVisibility: Attachment<HTMLElement> = (node) => {
+    if (
+      prefersReducedMotion() ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      hasEntered = true
+      return
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          hasEntered = true
+          observer.disconnect()
+        }
+      },
+      { threshold: 0.2 },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }
+
+  $effect(() => {
+    const _markup = svgHtml
+    void _markup
+    const svg = stageEl?.querySelector<SVGSVGElement>('svg.bp-svg')
+    if (!svg) return
+    if (!prefersReducedMotion()) {
+      svg.classList.add('is-armed')
+    }
+    svg.classList.toggle('is-live', hasEntered)
+    syncSvgClasses(svg, snapshot)
+  })
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<figure
+  class={[
+    'bp-figure',
+    className,
+    { 'is-iso': compiled.scene.iso, 'has-focus': snapshot.dimmed },
+  ]}
+  data-wide=""
+  onkeydown={handleFigureKeydown}
+>
+  {#if !compiled.ok}
+    <DiagnosticPanel diagnostics={compiled.diagnostics} {source} />
+  {/if}
+
+  {#if hasVisualContent}
+    <div class="bp-canvas">
+      <div
+        bind:this={stageEl}
+        class="bp-stage-host"
+        role="presentation"
+        {@attach observeVisibility}
+        onpointerover={handleStagePointerOver}
+        onpointerleave={handleClearHover}
+        onfocusin={handleStageFocusIn}
+        onfocusout={handleStageFocusOut}
+        onclick={handleStageClick}
+        ondblclick={handleStageDblClick}
+      >
+        {@html svgHtml}
+      </div>
+
+      {#if interactive && showControls}
+        <button
+          bind:this={triggerBtn}
+          type="button"
+          class="bp-expand"
+          aria-label={accessibleTitle
+            ? `${uiLabels.expand}: ${accessibleTitle}`
+            : uiLabels.expand}
+          onclick={openFullscreen}
+        >
+          <span class="bp-expand-chip" aria-hidden="true">
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 3h6v6" />
+              <path d="m21 3-7 7" />
+              <path d="m3 21 7-7" />
+              <path d="M9 21H3v-6" />
+            </svg>
+          </span>
+        </button>
+      {/if}
+    </div>
+  {/if}
+
+  {#if interactive && showControls && hasControlsContent}
+    <ControlsBar
+      steps={compiled.scene.steps}
+      layers={compiled.scene.layers}
+      activeStepIndex={snapshot.activeStepIndex}
+      activeStep={snapshot.activeStep}
+      pinnedPart={snapshot.pinnedPart}
+      traceMode={snapshot.traceMode}
+      hiddenLayers={snapshot.hiddenLayers}
+      labels={uiLabels}
+      onPrevStep={handlePrevStep}
+      onNextStep={handleNextStep}
+      onGoToStep={handleGoToStep}
+      onResetStep={handleResetStep}
+      onTraceMode={handleTraceMode}
+      onClearPin={handleClearPin}
+      onToggleLayer={handleToggleLayer}
+    />
+  {/if}
+
+  {#if showInspector && inspectorInfo}
+    <InspectorBar
+      info={inspectorInfo}
+      pinned={snapshot.pinnedPart === inspectorInfo.id}
+      labels={uiLabels}
+      onJumpPart={handleJumpPart}
+      onClearPin={handleClearPin}
+    />
+  {/if}
+</figure>
+
+{#if expanded}
+  <FullscreenModal
+    scene={compiled.scene}
+    svgHtml={fullscreenSvgHtml}
+    title={accessibleTitle}
+    {variant}
+    {snapshot}
+    {interactive}
+    labels={uiLabels}
+    onClose={closeFullscreen}
+    onHoverPart={handleHoverPart}
+    onHoverWire={handleHoverWire}
+    onClearHover={handleClearHover}
+    onTogglePin={handleTogglePin}
+  />
+{/if}
+
+<style>
+  .bp-figure {
+    --_ink: var(--bp-ink, light-dark(#1e1e1e, #e4e4e4));
+    --_paper: var(--bp-paper, light-dark(#ffffff, #181818));
+    --_accent: var(--bp-accent, light-dark(#2563eb, #60a5fa));
+    --_border: var(
+      --bp-border,
+      color-mix(in oklab, var(--_ink) 22%, transparent)
+    );
+    --_muted: var(
+      --bp-muted,
+      color-mix(in oklab, var(--_ink) 58%, var(--_paper))
+    );
+    --_danger: var(--bp-danger, light-dark(#dc2626, #f87171));
+    --_font: var(--bp-font, ui-sans-serif, system-ui, sans-serif);
+    --_mono: var(--bp-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    --_dur: var(--bp-dur, 180ms);
+    --_ease: var(--bp-ease, cubic-bezier(0.2, 0.9, 0.3, 1));
+    container-type: inline-size;
+    position: relative;
+    width: 100%;
+    margin: 0;
+    min-width: 0;
+    color: var(--_ink);
+    font-family: var(--_font);
+  }
+
+  .bp-canvas {
+    position: relative;
+    width: 100%;
+  }
+
+  .bp-stage-host {
+    width: 100%;
+  }
+
+  .bp-expand {
+    display: inline-flex;
+    position: absolute;
+    top: -0.25rem;
+    right: 0;
+    z-index: 2;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.625rem;
+    min-height: 1.625rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--_muted);
+    cursor: zoom-in;
+    opacity: 0.48;
+    transition:
+      opacity var(--_dur) var(--_ease),
+      color var(--_dur) var(--_ease);
+  }
+
+  .bp-expand-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.625rem;
+    height: 1.625rem;
+    border: 1px solid color-mix(in oklab, var(--_border) 82%, transparent);
+    border-radius: 5px;
+    background: color-mix(in oklab, var(--_paper) 88%, transparent);
+    backdrop-filter: blur(4px);
+    transition: border-color var(--_dur) var(--_ease);
+  }
+
+  .bp-canvas:hover .bp-expand,
+  .bp-expand:is(:hover, :focus-visible) {
+    opacity: 1;
+    color: var(--_ink);
+    outline: none;
+  }
+
+  .bp-canvas:hover .bp-expand-chip,
+  .bp-expand:is(:hover, :focus-visible) .bp-expand-chip {
+    border-color: var(--_accent);
+  }
+
+  @media (width < 1024px), (pointer: coarse) {
+    .bp-expand {
+      top: -0.5rem;
+      right: -0.375rem;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      opacity: 0.72;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bp-expand,
+    .bp-expand-chip {
+      transition: none;
+    }
+  }
+</style>
