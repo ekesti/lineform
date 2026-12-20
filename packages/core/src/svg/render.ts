@@ -1,0 +1,779 @@
+/**
+ * Pure, framework-agnostic Blueprint SVG serializer with IR-driven `<defs>`
+ * pruning, 4 curated style variants, isometric Z-order interleaving, and
+ * SSR/static interactive state support.
+ */
+
+import type { InteractionSnapshot } from '../interact/state.ts'
+import {
+  isIdentityViewport,
+  viewportTransform,
+} from '../interact/viewport.ts'
+import type {
+  BlueprintScene,
+  Fill,
+  MarkerKind,
+  PlannedDim,
+  PlannedMark,
+  PlannedNote,
+  PlannedPart,
+  PlannedWire,
+  Rect,
+  Variant,
+} from '../ir/index.ts'
+import {
+  classNames,
+  escapeXml,
+  fmt,
+  formatAttrs,
+  sanitizeIdPrefix,
+} from './escape.ts'
+import { renderPart } from './shapes.ts'
+import {
+  hashSeed,
+  mulberry32,
+  sketchLine,
+  sketchPolyline,
+  sketchRect,
+} from './sketch.ts'
+import { BLUEPRINT_CSS } from './styles.ts'
+import { resolveVariant } from './variants.ts'
+import type { StyleVariantConfig } from './variants.ts'
+
+/**
+ * Options configuring {@link renderSvg}.
+ */
+export interface RenderSvgOptions {
+  /**
+   * Unique `<defs>` ID prefix preventing collisions across multiple
+   * diagrams on the same page.
+   */
+  readonly idPrefix?: string
+  /**
+   * Optional variant override (preset name or custom config).
+   */
+  readonly variant?: Variant | StyleVariantConfig
+  /**
+   * Embeds {@link BLUEPRINT_CSS} inside `<style>` for standalone SVG
+   * export.
+   */
+  readonly inlineStyles?: boolean
+  /**
+   * Optional interaction snapshot for SSR or static highlight/step exports.
+   */
+  readonly activeState?: InteractionSnapshot
+  /**
+   * Extra CSS class names appended to the root `<svg>` element.
+   */
+  readonly className?: string
+  /**
+   * Adds `.is-armed` for scroll-reveal draw-in choreography.
+   */
+  readonly armed?: boolean
+  /**
+   * Adds `.is-live` to activate animations immediately.
+   */
+  readonly live?: boolean
+}
+
+interface RenderEnv {
+  readonly scene: BlueprintScene
+  readonly prefix: string
+  readonly variant: StyleVariantConfig
+  readonly active?: InteractionSnapshot
+  readonly plateTurns: ReadonlyMap<string, number>
+}
+
+function computePlateTurns(
+  parts: readonly PlannedPart[],
+): ReadonlyMap<string, number> {
+  const plates = parts.filter(
+    (part) => Boolean(part.plane) && part.shape !== 'label',
+  )
+  const map = new Map<string, number>()
+  const last = plates.length - 1
+  for (let i = 0; i < plates.length; i += 1) {
+    const plate = plates[i]
+    if (plate) {
+      map.set(plate.scopedId, last - i)
+    }
+  }
+  return map
+}
+
+function isLayerHidden(
+  layer: string | undefined,
+  active: InteractionSnapshot | undefined,
+): boolean {
+  if (!layer || !active) return false
+  return active.hiddenLayers.has(layer)
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`
+}
+
+function buildAccessibleDesc(scene: BlueprintScene): string {
+  const kind = scene.iso ? 'Isometric blueprint' : 'Blueprint'
+  const groups =
+    scene.groups.length > 0
+      ? `, ${plural(scene.groups.length, 'group')}`
+      : ''
+  return `${kind} diagram with ${plural(scene.parts.length, 'part')}, ${plural(scene.wires.length, 'connection')}${groups}.`
+}
+
+function renderPaperDefs(field: Rect, prefix: string): string {
+  const fx = fmt(field.x)
+  const fy = fmt(field.y)
+  const fw = fmt(field.w)
+  const fh = fmt(field.h)
+  return [
+    `<pattern id="${prefix}-minor" width="20" height="20" patternUnits="userSpaceOnUse" x="${fx}" y="${fy}"><path d="M 20 0 V 20 M 0 20 H 20" class="bp-minor" /></pattern>`,
+    `<pattern id="${prefix}-major" width="80" height="80" patternUnits="userSpaceOnUse" x="${fx}" y="${fy}"><path d="M 80 0 V 80 M 0 80 H 80" class="bp-major" /></pattern>`,
+    `<radialGradient id="${prefix}-glow" cx="50%" cy="50%" r="62%"><stop offset="0.45" stop-color="#fff" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></radialGradient>`,
+    `<mask id="${prefix}-fade" maskContentUnits="userSpaceOnUse"><rect x="${fx}" y="${fy}" width="${fw}" height="${fh}" fill="url(#${prefix}-glow)" /></mask>`,
+  ].join('')
+}
+
+function renderHatchPattern(
+  prefix: string,
+  handDrawn: boolean,
+  accent: boolean,
+): string {
+  if (accent) {
+    const stroke = handDrawn ? 'M 0 0 Q -0.3 2.5 0.2 5' : 'M 0 0 V 5'
+    return `<pattern id="${prefix}-accent" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><path d="${stroke}" class="bp-hatch is-accent" /></pattern>`
+  }
+  const stroke = handDrawn ? 'M 0 0 Q 0.4 3 -0.2 6' : 'M 0 0 V 6'
+  return `<pattern id="${prefix}-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(${handDrawn ? 42 : 45})"><path d="${stroke}" class="bp-hatch" /></pattern>`
+}
+
+function renderPatternDef(
+  fill: Fill,
+  prefix: string,
+  handDrawn: boolean,
+): string {
+  if (fill === 'hatch') return renderHatchPattern(prefix, handDrawn, false)
+  if (fill === 'accent') return renderHatchPattern(prefix, handDrawn, true)
+  if (fill === 'dots') {
+    return `<pattern id="${prefix}-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="0.9" class="bp-dot" /></pattern>`
+  }
+  if (fill === 'grid') {
+    return `<pattern id="${prefix}-grid" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M 8 0 V 8 M 0 8 H 8" class="bp-hatch" /></pattern>`
+  }
+  return ''
+}
+
+function renderMarkerDef(kind: MarkerKind, prefix: string): string {
+  if (kind === 'arrow') {
+    return `<marker id="${prefix}-arrow" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 1 1.5 L 8 4.5 L 1 7.5" class="bp-arrow" /></marker>`
+  }
+  if (kind === 'arrow-accent') {
+    return `<marker id="${prefix}-arrow-accent" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 1 1.5 L 8 4.5 L 1 7.5" class="bp-arrow is-accent" /></marker>`
+  }
+  return `<marker id="${prefix}-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.5" class="bp-marker-dot" /></marker>`
+}
+
+function collectPatternDefs(env: RenderEnv): string[] {
+  const out: string[] = []
+  for (const fill of new Set(env.scene.analysis.usedPatterns)) {
+    const def = renderPatternDef(fill, env.prefix, env.variant.handDrawn)
+    if (def) out.push(def)
+  }
+  return out
+}
+
+function collectMarkerDefs(env: RenderEnv): string[] {
+  return [...new Set(env.scene.analysis.usedMarkers)].map((marker) =>
+    renderMarkerDef(marker, env.prefix),
+  )
+}
+
+function renderDefs(env: RenderEnv): string {
+  const items: string[] = []
+  if (env.variant.showGridPaper) {
+    items.push(renderPaperDefs(env.scene.field, env.prefix))
+  }
+  items.push(...collectPatternDefs(env), ...collectMarkerDefs(env))
+  return items.length === 0 ? '' : `<defs>${items.join('')}</defs>`
+}
+
+function renderGridPaper(env: RenderEnv): string {
+  if (!env.variant.showGridPaper) return ''
+  const { x, y, w, h } = env.scene.field
+  const attrs = `x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}"`
+  return [
+    `<g class="bp-paper" mask="url(#${env.prefix}-fade)" aria-hidden="true">`,
+    `<rect ${attrs} fill="url(#${env.prefix}-minor)" />`,
+    `<rect ${attrs} fill="url(#${env.prefix}-major)" />`,
+    '</g>',
+  ].join('')
+}
+
+function renderMarginTicks(env: RenderEnv): string {
+  if (!env.variant.showMarginTicks) return ''
+  const { x, y, w, h } = env.scene.field
+  const step = 80
+  const ticks: string[] = []
+  const labels: string[] = []
+
+  for (let col = 0; col * step <= w; col += 1) {
+    const tx = x + col * step
+    ticks.push(`M ${fmt(tx)} ${fmt(y)} V ${fmt(y - 5)}`)
+    labels.push(
+      `<text class="bp-ruler-label" x="${fmt(tx)}" y="${fmt(y - 8)}" text-anchor="middle">${col}</text>`,
+    )
+  }
+
+  for (let row = 0; row * step <= h; row += 1) {
+    const ty = y + row * step
+    ticks.push(`M ${fmt(x)} ${fmt(ty)} H ${fmt(x - 5)}`)
+    labels.push(
+      `<text class="bp-ruler-label" x="${fmt(x - 8)}" y="${fmt(ty + 3)}" text-anchor="end">${row}</text>`,
+    )
+  }
+
+  return `<g class="bp-margin-ticks" aria-hidden="true"><path class="bp-ruler-tick" d="${ticks.join(' ')}" />${labels.join('')}</g>`
+}
+
+const GROUP_PATTERNS = new Set<Fill>(['hatch', 'dots', 'grid', 'accent'])
+
+function groupClasses(
+  group: PlannedPart,
+  active: InteractionSnapshot | undefined,
+): string {
+  const border = group.border ?? 'dashed'
+  return classNames(
+    ['bp-group'],
+    [
+      ['is-dashed', border === 'dashed'],
+      ['is-borderless', border === 'none'],
+      ['is-accent', group.accent],
+      ['is-hidden-layer', isLayerHidden(group.layer, active)],
+    ],
+  )
+}
+
+function renderGroupBadge(group: PlannedPart): string {
+  if (!group.badge) return ''
+  const badgeW = Math.max(28, group.badge.length * 6.4 + 12)
+  const bx = group.rect.x + group.rect.w - badgeW - 8
+  const by = group.rect.y - 8
+  const cx = bx + badgeW / 2
+  const cy = by + 11
+  return [
+    `<rect class="bp-group-badge-bg" x="${fmt(bx)}" y="${fmt(by)}" width="${fmt(badgeW)}" height="16" rx="3" />`,
+    `<text class="bp-group-badge" x="${fmt(cx)}" y="${fmt(cy)}">${escapeXml(group.badge)}</text>`,
+  ].join('')
+}
+
+function renderGroupFill(
+  group: PlannedPart,
+  rx: number,
+  prefix: string,
+): string {
+  if (!GROUP_PATTERNS.has(group.fill)) return ''
+  const { x, y, w, h } = group.rect
+  return `<rect class="bp-fill" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" fill="url(#${prefix}-${group.fill})" />`
+}
+
+function renderGroupFrame(group: PlannedPart, env: RenderEnv): string {
+  const { x, y, w, h } = group.rect
+  const rx = Math.min(4, Math.max(0, env.variant.cornerRadius))
+  const fillEl = renderGroupFill(group, rx, env.prefix)
+
+  if (env.variant.handDrawn && group.border !== 'none') {
+    const rand = mulberry32(hashSeed(env.scene.seed, `grp:${group.key}`))
+    const d = sketchRect(x, y, w, h, rand, { doubleStroke: false })
+    return `${fillEl}<path class="bp-group-frame" d="${d}" />`
+  }
+
+  return `${fillEl}<rect class="bp-group-frame" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
+}
+
+function renderGroup(group: PlannedPart, env: RenderEnv): string {
+  const attrs = formatAttrs({
+    'class': groupClasses(group, env.active),
+    'data-bp-group': group.scopedId,
+    'data-bp-layer': group.layer,
+  })
+  const frame = renderGroupFrame(group, env)
+  const label = group.label
+    ? `<text class="bp-group-label bp-halo" x="${fmt(group.rect.x + 10)}" y="${fmt(group.rect.y + 4)}" aria-hidden="true">${escapeXml(group.label)}</text><text class="bp-group-label" x="${fmt(group.rect.x + 10)}" y="${fmt(group.rect.y + 4)}">${escapeXml(group.label)}</text>`
+    : ''
+  const badge = renderGroupBadge(group)
+  return `<g${attrs}>${frame}${label}${badge}</g>`
+}
+
+function renderMarkBody(mark: PlannedMark): string {
+  const [ax, ay] = mark.at
+  if (mark.kind === 'orbit') {
+    const sx = ax + mark.r * Math.SQRT1_2
+    const sy = ay - mark.r * Math.SQRT1_2
+    return `<circle class="bp-draw" cx="${fmt(ax)}" cy="${fmt(ay)}" r="${fmt(mark.r)}" pathLength="1" /><circle class="bp-satellite" cx="${fmt(sx)}" cy="${fmt(sy)}" r="3" style="transform-origin:${fmt(ax)}px ${fmt(ay)}px" />`
+  }
+  if (mark.kind === 'target') {
+    const cross = `M ${fmt(ax - mark.r)} ${fmt(ay)} H ${fmt(ax + mark.r)} M ${fmt(ax)} ${fmt(ay - mark.r)} V ${fmt(ay + mark.r)}`
+    return `<circle cx="${fmt(ax)}" cy="${fmt(ay)}" r="${fmt(mark.r / 2)}" /><path d="${cross}" />`
+  }
+  if (mark.kind === 'cross') {
+    const d = `M ${fmt(ax - 5)} ${fmt(ay)} H ${fmt(ax + 5)} M ${fmt(ax)} ${fmt(ay - 5)} V ${fmt(ay + 5)}`
+    return `<path d="${d}" />`
+  }
+  return renderAxisMark(mark)
+}
+
+function renderAxisMark(mark: PlannedMark): string {
+  if (!mark.to) return ''
+  const [ax, ay] = mark.at
+  const [tx, ty] = mark.to
+  const out = [
+    `<path class="bp-draw" d="M ${fmt(ax)} ${fmt(ay)} L ${fmt(tx)} ${fmt(ty)}" pathLength="1" />`,
+  ]
+  for (const tick of mark.ticks) {
+    const [px, py] = tick.at
+    out.push(`<path d="M ${fmt(px)} ${fmt(py - 4)} V ${fmt(py + 4)}" />`)
+    if (tick.label) {
+      out.push(
+        `<text class="bp-tick" x="${fmt(px)}" y="${fmt(py + 16)}">${escapeXml(tick.label)}</text>`,
+      )
+    }
+  }
+  return out.join('')
+}
+
+function renderMark(
+  mark: PlannedMark,
+  index: number,
+  env: RenderEnv,
+): string {
+  const classes = ['bp-mark', `is-${mark.kind}`]
+  if (mark.accent) classes.push('is-accent')
+  if (isLayerHidden(mark.layer, env.active)) classes.push('is-hidden-layer')
+  const attrs = formatAttrs({
+    'class': classes.join(' '),
+    'data-bp-layer': mark.layer,
+    'style': `--i:${index}`,
+  })
+  return `<g${attrs}>${renderMarkBody(mark)}</g>`
+}
+
+function resolveArrowRef(wire: PlannedWire, env: RenderEnv): string {
+  const hasAccent = env.scene.analysis.usedMarkers.includes('arrow-accent')
+  const suffix = wire.accent && hasAccent ? 'arrow-accent' : 'arrow'
+  return `url(#${env.prefix}-${suffix})`
+}
+
+function wireMarkers(
+  wire: PlannedWire,
+  env: RenderEnv,
+): { readonly start?: string; readonly end?: string } {
+  if (wire.arrow === 'none') return {}
+  const ref = resolveArrowRef(wire, env)
+  if (wire.arrow === 'start') return { start: ref }
+  if (wire.arrow === 'both') return { start: ref, end: ref }
+  return { end: ref }
+}
+
+function wirePathD(wire: PlannedWire, env: RenderEnv): string {
+  if (env.variant.handDrawn && wire.points.length >= 2) {
+    const rand = mulberry32(hashSeed(env.scene.seed, `wire:${wire.id}`))
+    return sketchPolyline(wire.points, rand)
+  }
+  return wire.d
+}
+
+function renderWireLabel(wire: PlannedWire): string {
+  if (!wire.label || !wire.labelAt) return ''
+  const [lx, ly] = wire.labelAt
+  const pillW = Math.max(24, wire.label.length * 6.5 + 12)
+  const pillH = 16
+  const rx = lx - pillW / 2
+  const ry = ly - pillH / 2 - 2
+  return [
+    `<rect class="bp-wire-pill" x="${fmt(rx)}" y="${fmt(ry)}" width="${fmt(pillW)}" height="${pillH}" rx="8" />`,
+    `<text class="bp-wire-label" x="${fmt(lx)}" y="${fmt(ly - 2)}">${escapeXml(wire.label)}</text>`,
+  ].join('')
+}
+
+function wireClasses(
+  wire: PlannedWire,
+  active: InteractionSnapshot | undefined,
+): string {
+  const lit = active?.activeWires.has(wire.id) ?? false
+  return classNames(
+    ['bp-wire', 'bp-link', `is-${wire.style}`],
+    [
+      ['is-accent', wire.accent],
+      ['is-lit', lit],
+      ['is-dim', Boolean(active?.dimmed) && !lit],
+      ['is-hidden-layer', isLayerHidden(wire.layer, active)],
+    ],
+  )
+}
+
+function renderWire(
+  wire: PlannedWire,
+  index: number,
+  env: RenderEnv,
+): string {
+  const d = wirePathD(wire, env)
+  const markers = wireMarkers(wire, env)
+  const [from, to] = wire.ends
+  const groupAttrs = formatAttrs({
+    'class': wireClasses(wire, env.active),
+    'data-bp-wire': wire.id,
+    'data-bp-ends': `${from} ${to}`,
+    'data-bp-layer': wire.layer,
+    'style': `--i:${index}`,
+  })
+  const pathAttrs = formatAttrs({
+    'class': 'bp-draw',
+    d,
+    'pathLength': 1,
+    'marker-start': markers.start,
+    'marker-end': markers.end,
+  })
+  const pulse =
+    wire.style === 'signal'
+      ? `<path class="bp-pulse" d="${escapeXml(d)}" pathLength="1" />`
+      : ''
+  return `<g${groupAttrs}><path${pathAttrs} />${pulse}${renderWireLabel(wire)}</g>`
+}
+
+function renderMatchingUnderWires(
+  part: PlannedPart,
+  partIndex: number,
+  underWires: readonly PlannedWire[],
+  rendered: Set<string>,
+  env: RenderEnv,
+): string {
+  const out: string[] = []
+  for (let j = 0; j < underWires.length; j += 1) {
+    const wire = underWires[j] as PlannedWire
+    if (wire.under === part.scopedId || wire.under === part.key) {
+      rendered.add(wire.id)
+      out.push(renderWire(wire, partIndex + j, env))
+    }
+  }
+  return out.join('')
+}
+
+function partHighlightFlags(
+  partId: string,
+  active: InteractionSnapshot | undefined,
+): {
+  readonly lit: boolean
+  readonly pinned: boolean
+  readonly dimmed: boolean
+} {
+  if (!active) return { lit: false, pinned: false, dimmed: false }
+  const lit = active.activeParts.has(partId)
+  return {
+    lit,
+    pinned: active.pinnedPart === partId,
+    dimmed: active.dimmed && !lit,
+  }
+}
+
+function renderSinglePart(
+  part: PlannedPart,
+  index: number,
+  env: RenderEnv,
+): string {
+  const flags = partHighlightFlags(part.scopedId, env.active)
+  return renderPart(part, {
+    prefix: env.prefix,
+    variant: env.variant,
+    seed: env.scene.seed,
+    index,
+    turn: env.plateTurns.get(part.scopedId),
+    ...flags,
+    hiddenLayer: isLayerHidden(part.layer, env.active),
+  })
+}
+
+function indexIsoPlaneLayers(parts: readonly PlannedPart[]): {
+  readonly zByPart: ReadonlyMap<string, number>
+  readonly lastPartByZ: ReadonlyMap<number, number>
+} {
+  const zByPart = new Map<string, number>()
+  const lastPartByZ = new Map<number, number>()
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i] as PlannedPart
+    if (part.z !== undefined) {
+      zByPart.set(part.scopedId, part.z)
+      lastPartByZ.set(part.z, i)
+    }
+  }
+  return { zByPart, lastPartByZ }
+}
+
+function resolveIsoWireLayerIndex(
+  wire: PlannedWire,
+  zByPart: ReadonlyMap<string, number>,
+  lastPartByZ: ReadonlyMap<number, number>,
+): number | undefined {
+  const z = zByPart.get(wire.ends[0]) ?? zByPart.get(wire.ends[1])
+  return z === undefined ? undefined : lastPartByZ.get(z)
+}
+
+function bucketIsoPlaneWires(
+  scene: BlueprintScene,
+  planeWires: readonly PlannedWire[],
+): {
+  readonly afterPart: ReadonlyMap<number, PlannedWire[]>
+  readonly trailing: readonly PlannedWire[]
+} {
+  const { zByPart, lastPartByZ } = indexIsoPlaneLayers(scene.parts)
+  const afterPart = new Map<number, PlannedWire[]>()
+  const trailing: PlannedWire[] = []
+  for (const wire of planeWires) {
+    const idx = resolveIsoWireLayerIndex(wire, zByPart, lastPartByZ)
+    if (idx === undefined) {
+      trailing.push(wire)
+    } else {
+      const list = afterPart.get(idx) ?? []
+      list.push(wire)
+      afterPart.set(idx, list)
+    }
+  }
+  return { afterPart, trailing }
+}
+
+function renderWireBatch(
+  wires: readonly PlannedWire[] | undefined,
+  baseIndex: number,
+  env: RenderEnv,
+): string {
+  if (!wires || wires.length === 0) return ''
+  return wires.map((w, idx) => renderWire(w, baseIndex + idx, env)).join('')
+}
+
+function renderPartsAndUnderWires(env: RenderEnv): string {
+  const out: string[] = []
+  const rendered = new Set<string>()
+  const underWires = env.scene.wires.filter((wire) => Boolean(wire.under))
+  const isoPlane = env.scene.iso
+    ? bucketIsoPlaneWires(
+        env.scene,
+        env.scene.wires.filter((wire) => !wire.under),
+      )
+    : undefined
+
+  for (let i = 0; i < env.scene.parts.length; i += 1) {
+    const part = env.scene.parts[i] as PlannedPart
+    out.push(renderMatchingUnderWires(part, i, underWires, rendered, env))
+    out.push(renderSinglePart(part, i, env))
+    out.push(renderWireBatch(isoPlane?.afterPart.get(i), i, env))
+  }
+
+  const remaining = underWires.filter((wire) => !rendered.has(wire.id))
+  out.push(renderWireBatch(remaining, env.scene.parts.length, env))
+  out.push(
+    renderWireBatch(
+      isoPlane?.trailing,
+      env.scene.parts.length + remaining.length,
+      env,
+    ),
+  )
+
+  return out.join('')
+}
+
+function renderDimLabel(dim: PlannedDim): string {
+  if (!dim.label) return ''
+  const [lx, ly] = dim.labelAt
+  const rot = dim.vertical
+    ? ` transform="rotate(-90 ${fmt(lx)} ${fmt(ly)})"`
+    : ''
+  const txt = escapeXml(dim.label)
+  return `<text class="bp-dim-label bp-halo" x="${fmt(lx)}" y="${fmt(ly)}"${rot} aria-hidden="true">${txt}</text><text class="bp-dim-label" x="${fmt(lx)}" y="${fmt(ly)}"${rot}>${txt}</text>`
+}
+
+function renderDim(dim: PlannedDim, index: number, env: RenderEnv): string {
+  const attrs = formatAttrs({
+    'class': classNames(
+      ['bp-dim'],
+      [
+        ['is-accent', dim.accent],
+        ['is-hidden-layer', isLayerHidden(dim.layer, env.active)],
+      ],
+    ),
+    'data-bp-layer': dim.layer,
+    'style': `--i:${index}`,
+  })
+  const extensions = dim.extensions
+    .map(
+      ([from, to]) =>
+        `<path class="bp-ext" d="M ${fmt(from[0])} ${fmt(from[1])} L ${fmt(to[0])} ${fmt(to[1])}" />`,
+    )
+    .join('')
+  const [p0, p1] = dim.line
+  const main = `<path class="bp-draw" d="M ${fmt(p0[0])} ${fmt(p0[1])} L ${fmt(p1[0])} ${fmt(p1[1])}" pathLength="1" />`
+  const ticks = `<path d="M ${fmt(p0[0] - 4)} ${fmt(p0[1] + 4)} L ${fmt(p0[0] + 4)} ${fmt(p0[1] - 4)} M ${fmt(p1[0] - 4)} ${fmt(p1[1] + 4)} L ${fmt(p1[0] + 4)} ${fmt(p1[1] - 4)}" />`
+  return `<g${attrs}>${extensions}${main}${ticks}${renderDimLabel(dim)}</g>`
+}
+
+function isNoteLit(
+  note: PlannedNote,
+  active: InteractionSnapshot | undefined,
+): boolean {
+  if (!active || note.part === undefined) return false
+  return active.activeParts.has(note.part)
+}
+
+function noteClasses(
+  note: PlannedNote,
+  active: InteractionSnapshot | undefined,
+): string {
+  const lit = isNoteLit(note, active)
+  const dimmed = active ? active.dimmed && !lit : false
+  return classNames(
+    ['bp-callout'],
+    [
+      ['is-flip', note.flip],
+      ['is-lit', lit],
+      ['is-dim', dimmed],
+      ['is-hidden-layer', isLayerHidden(note.layer, active)],
+    ],
+  )
+}
+
+function renderNoteBadge(note: PlannedNote): string {
+  if (!note.n) return ''
+  const [ax, ay] = note.anchor
+  const bx = ax + (note.flip ? -9 : 9)
+  return `<circle class="bp-badge" cx="${fmt(bx)}" cy="${fmt(ay)}" r="8" /><text class="bp-badge-n" x="${fmt(bx)}" y="${fmt(ay + 3.5)}">${escapeXml(note.n)}</text>`
+}
+
+function noteLeaderPath(note: PlannedNote, env: RenderEnv): string {
+  const [tx, ty] = note.target
+  const [ax, ay] = note.anchor
+  if (!env.variant.handDrawn) {
+    return `M ${fmt(tx)} ${fmt(ty)} L ${fmt(ax)} ${fmt(ay)}`
+  }
+  const rand = mulberry32(hashSeed(env.scene.seed, `note:${note.key}`))
+  return sketchLine(tx, ty, ax, ay, rand, {
+    overshoot: 0,
+    doubleStroke: false,
+  })
+}
+
+function renderNote(
+  note: PlannedNote,
+  index: number,
+  env: RenderEnv,
+): string {
+  const [tx, ty] = note.target
+  const [ax, ay] = note.anchor
+  const turn = note.part ? (env.plateTurns.get(note.part) ?? index) : index
+  const attrs = formatAttrs({
+    'class': noteClasses(note, env.active),
+    'data-bp-layer': note.layer,
+    'style': `--i:${index};--k:${turn}`,
+  })
+  const textX = ax + (note.flip ? -1 : 1) * (note.n ? 23 : 6)
+  const textY = ay + 4
+  const escapedText = escapeXml(note.text)
+
+  return [
+    `<g${attrs}>`,
+    `<path class="bp-draw" d="${noteLeaderPath(note, env)}" pathLength="1" />`,
+    `<circle class="bp-ping" cx="${fmt(tx)}" cy="${fmt(ty)}" r="2.5" style="transform-origin:${fmt(tx)}px ${fmt(ty)}px" />`,
+    `<circle class="bp-pin" cx="${fmt(tx)}" cy="${fmt(ty)}" r="2.5" />`,
+    renderNoteBadge(note),
+    `<text class="bp-callout-text bp-halo" x="${fmt(textX)}" y="${fmt(textY)}" aria-hidden="true">${escapedText}</text>`,
+    `<text class="bp-callout-text" x="${fmt(textX)}" y="${fmt(textY)}">${escapedText}</text>`,
+    '</g>',
+  ].join('')
+}
+
+function rootClasses(
+  scene: BlueprintScene,
+  variant: StyleVariantConfig,
+  options: RenderSvgOptions,
+): string {
+  const base = ['bp-svg', `bp-variant-${variant.name}`]
+  if (options.className) base.push(options.className)
+  return classNames(base, [
+    ['is-iso', scene.iso],
+    ['is-armed', Boolean(options.armed)],
+    ['is-live', Boolean(options.live)],
+    ['has-focus', Boolean(options.activeState?.dimmed)],
+  ])
+}
+
+function wrapStage(
+  inner: string,
+  active: InteractionSnapshot | undefined,
+): string {
+  if (!active || isIdentityViewport(active.viewport)) {
+    return inner
+  }
+  return `<g class="bp-stage" transform="${escapeXml(viewportTransform(active.viewport))}">${inner}</g>`
+}
+
+function renderSceneBody(env: RenderEnv): string {
+  const { scene } = env
+  const baseWires = scene.iso
+    ? ''
+    : scene.wires
+        .filter((wire) => !wire.under)
+        .map((wire, index) => renderWire(wire, index, env))
+        .join('')
+  return [
+    renderGridPaper(env),
+    renderMarginTicks(env),
+    scene.groups.map((group) => renderGroup(group, env)).join(''),
+    scene.marks.map((mark, index) => renderMark(mark, index, env)).join(''),
+    baseWires,
+    renderPartsAndUnderWires(env),
+    scene.dims.map((dim, index) => renderDim(dim, index, env)).join(''),
+    scene.notes.map((note, index) => renderNote(note, index, env)).join(''),
+  ].join('')
+}
+
+/**
+ * Serializes a laid-out {@link BlueprintScene} into a complete, accessible,
+ * framework-agnostic SVG string.
+ */
+export function renderSvg(
+  scene: BlueprintScene,
+  options: RenderSvgOptions = {},
+): string {
+  const prefix = sanitizeIdPrefix(options.idPrefix)
+  const variant = resolveVariant(options.variant, scene.variant)
+  const env: RenderEnv = {
+    scene,
+    prefix,
+    variant,
+    active: options.activeState,
+    plateTurns: computePlateTurns(scene.parts),
+  }
+
+  const titleText = scene.title ?? scene.label ?? 'Blueprint diagram'
+  const styles = options.inlineStyles
+    ? `<style>${BLUEPRINT_CSS}</style>`
+    : ''
+  const rootAttrs = formatAttrs({
+    'xmlns': 'http://www.w3.org/2000/svg',
+    'viewBox': `0 0 ${fmt(scene.width)} ${fmt(scene.height)}`,
+    'width': fmt(scene.width),
+    'height': fmt(scene.height),
+    'class': rootClasses(scene, variant, options),
+    'role': 'img',
+    'aria-label': titleText,
+    'data-bp-variant': variant.name,
+  })
+
+  return [
+    `<svg${rootAttrs}>`,
+    `<title>${escapeXml(titleText)}</title>`,
+    `<desc>${escapeXml(buildAccessibleDesc(scene))}</desc>`,
+    styles,
+    renderDefs(env),
+    wrapStage(renderSceneBody(env), env.active),
+    '</svg>',
+  ].join('')
+}
