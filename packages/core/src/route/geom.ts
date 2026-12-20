@@ -1,0 +1,423 @@
+/**
+ * Core geometric primitives, coordinate transforms, and intersection tests
+ * shared by the Blueprint layout engine and orthogonal/isometric router.
+ */
+
+import type { Point, Rect, Side } from '#src/ir/index.ts'
+
+/**
+ * One grid unit, in SVG pixels.
+ */
+export const UNIT = 20
+
+/**
+ * Margin around the grid field, in SVG pixels.
+ */
+export const MARGIN = 16
+
+/**
+ * Default corner rounding radius for orthogonal wires, in SVG pixels.
+ */
+export const CORNER = 6
+
+/**
+ * Isometric horizontal cosine factor (`cos(30deg)`).
+ */
+export const COS = Math.cos(Math.PI / 6)
+
+/**
+ * Isometric vertical sine factor (`sin(30deg)`).
+ */
+export const SIN = Math.sin(Math.PI / 6)
+
+/**
+ * Default isometric plate slab drop, in grid units.
+ */
+export const SLAB_DROP = 0.45
+
+/**
+ * Rounds a number to 3 decimal places for deterministic SVG output.
+ */
+export function round(value: number): number {
+  return Math.round(value * 1000) / 1000
+}
+
+/**
+ * Converts a scalar grid coordinate to an SVG pixel coordinate.
+ */
+export function px(value: number): number {
+  return MARGIN + value * UNIT
+}
+
+/**
+ * Converts a grid point to an SVG pixel point.
+ */
+export function toPx(point: Point): Point {
+  return [px(point[0]), px(point[1])]
+}
+
+/**
+ * Projects an isometric plane point `[x, y]` at elevation `z` (in grid
+ * units) to SVG pixel coordinates relative to `origin`.
+ */
+export function isoPoint(point: Point, z: number, origin: Point): Point {
+  const [x, y] = point
+  const [ox, oy] = toPx(origin)
+  return [ox + (x - y) * COS * UNIT, oy + ((x + y) * SIN - z) * UNIT]
+}
+
+/**
+ * Builds the SVG `transform` attribute string laying a 2D plane at
+ * elevation `z` into isometric projection.
+ */
+export function isoPlaneTransform(z: number, origin: Point): string {
+  const [ox, oy] = isoPoint([0, 0], z, origin)
+  const c = round(COS)
+  const s = round(SIN)
+  return `translate(${round(ox)} ${round(oy)}) matrix(${c} ${s} ${-c} ${s} 0 0)`
+}
+
+/**
+ * Computes the screen-space bounding box of an isometric plane rectangle
+ * including optional slab drop thickness.
+ */
+export function isoScreenRect(
+  rectPx: Rect,
+  z: number,
+  origin: Point,
+  dropPx = 0,
+): Rect {
+  const x0 = rectPx.x / UNIT
+  const y0 = rectPx.y / UNIT
+  const x1 = (rectPx.x + rectPx.w) / UNIT
+  const y1 = (rectPx.y + rectPx.h) / UNIT
+  const corners = [
+    isoPoint([x0, y0], z, origin),
+    isoPoint([x1, y0], z, origin),
+    isoPoint([x0, y1], z, origin),
+    isoPoint([x1, y1], z, origin),
+  ]
+  return pointsBoundingRect(corners, dropPx)
+}
+
+function pointsBoundingRect(
+  points: readonly Point[],
+  extraY: number,
+): Rect {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of points) {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY + extraY }
+}
+
+/**
+ * Returns the geometric center of a rectangle.
+ */
+export function rectCenter(rect: Rect): Point {
+  return [rect.x + rect.w / 2, rect.y + rect.h / 2]
+}
+
+/**
+ * Returns a point on a side of `rect` at normalized offset `along` (`0..1`,
+ * default `0.5`).
+ */
+export function sidePoint(rect: Rect, side: Side, along = 0.5): Point {
+  const x = rect.x + rect.w * along
+  const y = rect.y + rect.h * along
+  const table: Record<Side, Point> = {
+    n: [x, rect.y],
+    e: [rect.x + rect.w, y],
+    s: [x, rect.y + rect.h],
+    w: [rect.x, y],
+  }
+  return table[side]
+}
+
+/**
+ * Returns the side of `from` that faces `to`.
+ */
+export function facing(from: Rect, to: Rect): Side {
+  const [fx, fy] = rectCenter(from)
+  const [tx, ty] = rectCenter(to)
+  const dx = tx - fx
+  const dy = ty - fy
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0 ? 'e' : 'w'
+  }
+  return dy >= 0 ? 's' : 'n'
+}
+
+/**
+ * Returns the point on or inside `rect` closest to `point`.
+ */
+export function nearestOnRect(rect: Rect, point: Point): Point {
+  const x = Math.min(Math.max(point[0], rect.x), rect.x + rect.w)
+  const y = Math.min(Math.max(point[1], rect.y), rect.y + rect.h)
+  return [x, y]
+}
+
+/**
+ * Euclidean distance between two points.
+ */
+export function distance(a: Point, b: Point): number {
+  return Math.hypot(b[0] - a[0], b[1] - a[1])
+}
+
+/**
+ * Linear interpolation between two points.
+ */
+export function lerp(a: Point, b: Point, t: number): Point {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+/**
+ * Unit direction vector pointing outward from a box side.
+ */
+export function sideNormal(side: Side): Point {
+  const table: Record<Side, Point> = {
+    n: [0, -1],
+    e: [1, 0],
+    s: [0, 1],
+    w: [-1, 0],
+  }
+  return table[side]
+}
+
+/**
+ * Formats a point as `x y` rounded to 3 decimals.
+ */
+export function formatPoint(point: Point): string {
+  return `${round(point[0])} ${round(point[1])}`
+}
+
+function moveToward(from: Point, to: Point, length: number): Point {
+  const total = distance(from, to)
+  const t = total === 0 ? 0 : Math.min(1, length / total)
+  return lerp(from, to, t)
+}
+
+function cornerSegment(before: Point, corner: Point, after: Point): string {
+  const radius = Math.min(
+    CORNER,
+    distance(before, corner) / 2,
+    distance(corner, after) / 2,
+  )
+  const p1 = formatPoint(moveToward(corner, before, radius))
+  const p2 = formatPoint(moveToward(corner, after, radius))
+  return `L ${p1} Q ${formatPoint(corner)} ${p2}`
+}
+
+/**
+ * Returns `{ [key]: value }` when `value` is defined and non-empty, or `{}`
+ * otherwise, for clean optional property spreading.
+ */
+export function optional<Key extends string, Value>(
+  key: Key,
+  value: Value | undefined,
+): Partial<Record<Key, Value>> {
+  return value === undefined || value === ''
+    ? {}
+    : ({ [key]: value } as Record<Key, Value>)
+}
+
+function roundedSegments(points: readonly Point[], first: Point): string[] {
+  const out: string[] = []
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const before = points[i - 1] ?? first
+    const corner = points[i] ?? first
+    const after = points[i + 1] ?? corner
+    out.push(cornerSegment(before, corner, after))
+  }
+  return out
+}
+
+/**
+ * Converts a polyline into an SVG path string with crisp rounded corners.
+ */
+export function roundedPath(points: readonly Point[]): string {
+  const [first] = points
+  if (!first) return ''
+  if (points.length === 1) return `M ${formatPoint(first)}`
+  const last = points.at(-1) ?? first
+  const middle = roundedSegments(points, first)
+  return [
+    `M ${formatPoint(first)}`,
+    ...middle,
+    `L ${formatPoint(last)}`,
+  ].join(' ')
+}
+
+/**
+ * Returns `true` when two axis-aligned rectangles strictly overlap.
+ */
+export function rectsOverlap(a: Rect, b: Rect, eps = 0.001): boolean {
+  const xOverlap = a.x < b.x + b.w - eps && a.x + a.w > b.x + eps
+  const yOverlap = a.y < b.y + b.h - eps && a.y + a.h > b.y + eps
+  return xOverlap && yOverlap
+}
+
+/**
+ * Returns `true` when `point` lies strictly inside `rect` (inflated by
+ * `pad`).
+ */
+export function pointInRect(point: Point, rect: Rect, pad = 0): boolean {
+  const [x, y] = point
+  const inX = x > rect.x - pad && x < rect.x + rect.w + pad
+  const inY = y > rect.y - pad && y < rect.y + rect.h + pad
+  return inX && inY
+}
+
+function rangesOverlap(
+  a0: number,
+  a1: number,
+  b0: number,
+  b1: number,
+  eps: number,
+): boolean {
+  const lo = Math.min(a0, a1)
+  const hi = Math.max(a0, a1)
+  return hi > b0 + eps && lo < b1 - eps
+}
+
+function horizontalHitsRect(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  eps: number,
+): boolean {
+  const [, y] = a
+  if (y <= rect.y + eps || y >= rect.y + rect.h - eps) return false
+  return rangesOverlap(a[0], b[0], rect.x, rect.x + rect.w, eps)
+}
+
+function verticalHitsRect(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  eps: number,
+): boolean {
+  const [x] = a
+  if (x <= rect.x + eps || x >= rect.x + rect.w - eps) return false
+  return rangesOverlap(a[1], b[1], rect.y, rect.y + rect.h, eps)
+}
+
+/**
+ * Returns `true` when axis-aligned (or diagonal) segment `a -> b` enters
+ * the interior of `rect`.
+ */
+export function segmentIntersectsRect(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  eps = 0.5,
+): boolean {
+  if (Math.abs(a[1] - b[1]) <= 0.01) {
+    return horizontalHitsRect(a, b, rect, eps)
+  }
+  if (Math.abs(a[0] - b[0]) <= 0.01) {
+    return verticalHitsRect(a, b, rect, eps)
+  }
+  return diagonalHitsRect(a, b, rect, eps)
+}
+
+function clipSlab(
+  p0: number,
+  delta: number,
+  minB: number,
+  maxB: number,
+  bounds: [number, number],
+): boolean {
+  if (Math.abs(delta) < 1e-9) {
+    return p0 > minB && p0 < maxB
+  }
+  const t1 = (minB - p0) / delta
+  const t2 = (maxB - p0) / delta
+  bounds[0] = Math.max(bounds[0], Math.min(t1, t2))
+  bounds[1] = Math.min(bounds[1], Math.max(t1, t2))
+  return bounds[0] < bounds[1]
+}
+
+function diagonalHitsRect(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  eps: number,
+): boolean {
+  const bounds: [number, number] = [0, 1]
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const okX = clipSlab(
+    a[0],
+    dx,
+    rect.x + eps,
+    rect.x + rect.w - eps,
+    bounds,
+  )
+  if (!okX) return false
+  return clipSlab(a[1], dy, rect.y + eps, rect.y + rect.h - eps, bounds)
+}
+
+/**
+ * Removes redundant consecutive duplicate or collinear points from a
+ * polyline.
+ */
+export function simplifyPolyline(points: readonly Point[]): Point[] {
+  if (points.length <= 2) return [...points]
+  const deduped = dedupePoints(points)
+  return dropCollinear(deduped)
+}
+
+function dedupePoints(points: readonly Point[]): Point[] {
+  const out: Point[] = []
+  for (const pt of points) {
+    const prev = out.at(-1)
+    if (!prev || distance(prev, pt) > 0.01) {
+      out.push(pt)
+    }
+  }
+  return out
+}
+
+function isCollinear(a: Point, b: Point, c: Point): boolean {
+  const sameX = Math.abs(a[0] - b[0]) < 0.01 && Math.abs(b[0] - c[0]) < 0.01
+  const sameY = Math.abs(a[1] - b[1]) < 0.01 && Math.abs(b[1] - c[1]) < 0.01
+  return sameX || sameY
+}
+
+function pushIfCorner(
+  out: Point[],
+  curr: Point | undefined,
+  next: Point | undefined,
+): void {
+  const prev = out.at(-1)
+  if (prev && curr && next && !isCollinear(prev, curr, next)) {
+    out.push(curr)
+  }
+}
+
+function collectNonCollinear(
+  points: readonly Point[],
+  first: Point,
+): Point[] {
+  const out: Point[] = [first]
+  for (let i = 1; i < points.length - 1; i += 1) {
+    pushIfCorner(out, points[i], points[i + 1])
+  }
+  return out
+}
+
+function dropCollinear(points: readonly Point[]): Point[] {
+  const [first] = points
+  if (!first || points.length <= 2) return [...points]
+  const out = collectNonCollinear(points, first)
+  const last = points.at(-1)
+  if (last) out.push(last)
+  return out
+}
