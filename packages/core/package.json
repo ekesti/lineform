@@ -17,6 +17,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./analyze": "./src/analyze/index.ts",
     "./dsl": "./src/dsl/index.ts",
     "./interact": "./src/interact/index.ts",
     "./ir": "./src/ir/index.ts",
