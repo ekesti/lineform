@@ -1,0 +1,36 @@
+{
+  "name": "@ekesti/blueprint-svelte",
+  "version": "0.1.0",
+  "description": "Svelte 5 wrapper and interactive schematic viewer for @ekesti/blueprint-core.",
+  "keywords": [
+    "blueprint",
+    "diagram",
+    "isometric",
+    "schematic",
+    "svelte",
+    "svg"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ekesti/blueprint-core": "workspace:*"
+  },
+  "devDependencies": {
+    "svelte": "^5.60.2"
+  },
+  "peerDependencies": {
+    "svelte": "^5.0.0"
+  }
+}

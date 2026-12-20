@@ -1,0 +1,16 @@
+# rt
+node_modules
+
+# dev
+.svelte-kit
+/.direnv
+/packages/*/dist
+.env
+.env.*
+!.env.example
+
+# agents
+/.claude
+
+# os
+.DS_Store

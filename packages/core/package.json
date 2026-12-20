@@ -1,0 +1,32 @@
+{
+  "name": "@ekesti/blueprint-core",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript technical schematic IR, DSL compiler, layout engine, router, and SVG renderer.",
+  "keywords": [
+    "blueprint",
+    "diagram",
+    "isometric",
+    "schematic",
+    "svg"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./dsl": "./src/dsl/index.ts",
+    "./interact": "./src/interact/index.ts",
+    "./ir": "./src/ir/index.ts",
+    "./layout": "./src/layout/index.ts",
+    "./package.json": "./package.json",
+    "./route": "./src/route/index.ts",
+    "./svg": "./src/svg/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  }
+}
