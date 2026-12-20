@@ -219,17 +219,17 @@ function renderMarginTicks(env: RenderEnv): string {
 
   for (let col = 0; col * step <= w; col += 1) {
     const tx = x + col * step
-    ticks.push(`M ${fmt(tx)} ${fmt(y)} V ${fmt(y - 5)}`)
+    ticks.push(`M ${fmt(tx)} ${fmt(y - 4)} V ${fmt(y - 9)}`)
     labels.push(
-      `<text class="bp-ruler-label" x="${fmt(tx)}" y="${fmt(y - 8)}" text-anchor="middle">${col}</text>`,
+      `<text class="bp-ruler-label" x="${fmt(tx)}" y="${fmt(y - 12)}" text-anchor="middle">${col}</text>`,
     )
   }
 
   for (let row = 0; row * step <= h; row += 1) {
     const ty = y + row * step
-    ticks.push(`M ${fmt(x)} ${fmt(ty)} H ${fmt(x - 5)}`)
+    ticks.push(`M ${fmt(x - 4)} ${fmt(ty)} H ${fmt(x - 9)}`)
     labels.push(
-      `<text class="bp-ruler-label" x="${fmt(x - 8)}" y="${fmt(ty + 3)}" text-anchor="end">${row}</text>`,
+      `<text class="bp-ruler-label" x="${fmt(x - 12)}" y="${fmt(ty + 3)}" text-anchor="end">${row}</text>`,
     )
   }
 
@@ -389,10 +389,10 @@ function renderWireLabel(wire: PlannedWire): string {
   const pillW = Math.max(24, wire.label.length * 6.5 + 12)
   const pillH = 16
   const rx = lx - pillW / 2
-  const ry = ly - pillH / 2 - 2
+  const ry = ly - pillH / 2
   return [
     `<rect class="bp-wire-pill" x="${fmt(rx)}" y="${fmt(ry)}" width="${fmt(pillW)}" height="${pillH}" rx="8" />`,
-    `<text class="bp-wire-label" x="${fmt(lx)}" y="${fmt(ly - 2)}">${escapeXml(wire.label)}</text>`,
+    `<text class="bp-wire-label" x="${fmt(lx)}" y="${fmt(ly)}">${escapeXml(wire.label)}</text>`,
   ].join('')
 }
 
@@ -410,6 +410,55 @@ function wireClasses(
       ['is-hidden-layer', isLayerHidden(wire.layer, active)],
     ],
   )
+}
+
+function renderRiserCollars(wire: PlannedWire): string {
+  if (!wire.under || wire.points.length < 2) return ''
+  const [start] = wire.points
+  const end = wire.points.at(-1)
+  if (!start || !end) return ''
+  return [
+    `<circle class="bp-riser-pin" cx="${fmt(start[0])}" cy="${fmt(start[1])}" r="2.6" />`,
+    `<circle class="bp-riser-pin" cx="${fmt(end[0])}" cy="${fmt(end[1])}" r="2.6" />`,
+  ].join('')
+}
+
+function wireLabelGroupClasses(
+  wire: PlannedWire,
+  active: InteractionSnapshot | undefined,
+): string {
+  const lit = active?.activeWires.has(wire.id) ?? false
+  return classNames(
+    ['bp-wire-label-group'],
+    [
+      ['is-accent', wire.accent],
+      ['is-lit', lit],
+      ['is-dim', Boolean(active?.dimmed) && !lit],
+      ['is-hidden-layer', isLayerHidden(wire.layer, active)],
+    ],
+  )
+}
+
+function renderWireLabelGroup(wire: PlannedWire, env: RenderEnv): string {
+  const inner = renderWireLabel(wire)
+  if (!inner) return ''
+  const attrs = formatAttrs({
+    'class': wireLabelGroupClasses(wire, env.active),
+    'data-bp-wire': wire.id,
+    'data-bp-layer': wire.layer,
+  })
+  return `<g${attrs}>${inner}</g>`
+}
+
+function renderWireLabelLayer(env: RenderEnv): string {
+  const items: string[] = []
+  for (const wire of env.scene.wires) {
+    const group = renderWireLabelGroup(wire, env)
+    if (group) items.push(group)
+  }
+  return items.length === 0
+    ? ''
+    : `<g class="bp-wire-labels">${items.join('')}</g>`
 }
 
 function renderWire(
@@ -438,7 +487,7 @@ function renderWire(
     wire.style === 'signal'
       ? `<path class="bp-pulse" d="${escapeXml(d)}" pathLength="1" />`
       : ''
-  return `<g${groupAttrs}><path${pathAttrs} />${pulse}${renderWireLabel(wire)}</g>`
+  return `<g${groupAttrs}><path${pathAttrs} />${pulse}${renderRiserCollars(wire)}</g>`
 }
 
 function renderMatchingUnderWires(
@@ -729,6 +778,7 @@ function renderSceneBody(env: RenderEnv): string {
     scene.marks.map((mark, index) => renderMark(mark, index, env)).join(''),
     baseWires,
     renderPartsAndUnderWires(env),
+    renderWireLabelLayer(env),
     scene.dims.map((dim, index) => renderDim(dim, index, env)).join(''),
     scene.notes.map((note, index) => renderNote(note, index, env)).join(''),
   ].join('')

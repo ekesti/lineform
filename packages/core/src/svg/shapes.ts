@@ -69,6 +69,21 @@ function storeOutlinePath(rect: Rect): {
   return { body, cap }
 }
 
+function sanitizeClipKey(key: string): string {
+  return key.replace(/[^a-zA-Z0-9_-]/g, '-')
+}
+
+function renderClippedSketchFill(
+  clipId: string,
+  clipShape: string,
+  part: PlannedPart,
+  rand: () => number,
+): string {
+  const hatch = renderSketchFill(part.rect, part.accent, rand, clipId)
+  if (!hatch) return ''
+  return `<clipPath id="${clipId}">${clipShape}</clipPath>${hatch}`
+}
+
 function renderStoreGeometry(
   part: PlannedPart,
   ctx: ShapeRenderContext,
@@ -79,9 +94,10 @@ function renderStoreGeometry(
   const fillEl = pat
     ? `<path class="bp-fill" d="${body}" fill="${pat}" />`
     : ''
+  const clipId = `${ctx.prefix}-clip-${sanitizeClipKey(part.key)}`
   const hatchOverlay =
     ctx.variant.handDrawn && part.fill === 'hatch'
-      ? renderSketchFill(part.rect, part.accent, rand)
+      ? renderClippedSketchFill(clipId, `<path d="${body}" />`, part, rand)
       : fillEl
   return [
     `<path class="bp-face" d="${body}" />`,
@@ -94,6 +110,7 @@ function renderSketchFill(
   rect: Rect,
   accent: boolean,
   rand: () => number,
+  clipId?: string,
 ): string {
   const d = sketchHatch(
     rect.x + 2,
@@ -104,7 +121,27 @@ function renderSketchFill(
   )
   if (!d) return ''
   const cls = accent ? 'bp-hatch is-accent' : 'bp-hatch'
-  return `<path class="${cls}" d="${d}" />`
+  const clip = clipId ? ` clip-path="url(#${clipId})"` : ''
+  return `<path class="${cls}" d="${d}"${clip} />`
+}
+
+function renderCircleFill(
+  part: PlannedPart,
+  ctx: ShapeRenderContext,
+  cx: number,
+  cy: number,
+  r: number,
+  rand: () => number,
+): string {
+  if (ctx.variant.handDrawn && part.fill === 'hatch') {
+    const clipId = `${ctx.prefix}-clip-${sanitizeClipKey(part.key)}`
+    const shape = `<circle cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}" />`
+    return renderClippedSketchFill(clipId, shape, part, rand)
+  }
+  const pat = patternUrl(part.fill, ctx.prefix)
+  return pat
+    ? `<circle class="bp-fill" cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}" fill="${pat}" />`
+    : ''
 }
 
 function renderCircleGeometry(
@@ -116,10 +153,7 @@ function renderCircleGeometry(
   const cx = x + w / 2
   const cy = y + h / 2
   const r = Math.min(w, h) / 2
-  const pat = patternUrl(part.fill, ctx.prefix)
-  const fillEl = pat
-    ? `<circle class="bp-fill" cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}" fill="${pat}" />`
-    : ''
+  const fillEl = renderCircleFill(part, ctx, cx, cy, r, rand)
 
   if (ctx.variant.handDrawn) {
     const d = sketchCircle(cx, cy, r, rand)

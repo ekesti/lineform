@@ -280,6 +280,9 @@ api -> metrics layer=obs
     expect(out.body).toContain('Observability')
     expect(out.body).toContain('aria-pressed="true"')
     expect(out.body).toContain('aria-pressed="false"')
+    expect(out.body).toContain(
+      '.bp-svg.is-armed.is-live .bp-part.is-hidden-layer',
+    )
   })
 
   test('renders actionable diagnostic panel on invalid DSL alongside partial SVG', () => {

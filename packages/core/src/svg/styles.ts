@@ -10,7 +10,7 @@ export const BLUEPRINT_CSS = `
   --_paper: var(--bp-paper, light-dark(#ffffff, #181818));
   --_accent: var(--bp-accent, light-dark(#2563eb, #60a5fa));
   --_border: var(--bp-border, color-mix(in oklab, var(--_ink) 22%, transparent));
-  --_muted: var(--bp-muted, color-mix(in oklab, var(--_ink) 58%, var(--_paper)));
+  --_muted: var(--bp-muted, color-mix(in oklab, var(--_ink) 64%, var(--_paper)));
   --_overlay: var(--bp-overlay, #0f1115);
   --_overlay-fg: var(--bp-overlay-fg, #f4f4f5);
   --_font: var(--bp-font, ui-sans-serif, system-ui, sans-serif);
@@ -60,7 +60,7 @@ export const BLUEPRINT_CSS = `
 }
 
 .bp-ruler-label {
-  fill: var(--bp-soft);
+  fill: var(--_muted);
   font-family: var(--_mono);
   font-size: 9px;
   font-variant-numeric: tabular-nums;
@@ -116,7 +116,7 @@ export const BLUEPRINT_CSS = `
 }
 
 .bp-group-label {
-  fill: var(--bp-soft);
+  fill: var(--_muted);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -156,7 +156,7 @@ export const BLUEPRINT_CSS = `
 }
 
 .bp-tick {
-  fill: var(--bp-soft);
+  fill: var(--_muted);
   font-size: 10.5px;
   text-anchor: middle;
 }
@@ -193,6 +193,17 @@ export const BLUEPRINT_CSS = `
   opacity: 0;
 }
 
+.bp-riser-pin {
+  fill: var(--_paper);
+  stroke: var(--bp-line);
+  stroke-width: calc(1.25 * var(--bp-sw));
+}
+
+.bp-wire.is-accent .bp-riser-pin,
+.bp-wire.is-lit .bp-riser-pin {
+  stroke: var(--_accent);
+}
+
 .bp-wire-pill {
   fill: var(--_paper);
   stroke: var(--_border);
@@ -201,7 +212,7 @@ export const BLUEPRINT_CSS = `
 
 .bp-wire-label,
 .bp-link-label {
-  fill: var(--bp-soft);
+  fill: var(--_muted);
   font-size: 10.5px;
   font-weight: 500;
   text-anchor: middle;
@@ -251,7 +262,7 @@ export const BLUEPRINT_CSS = `
 }
 
 .bp-port-label {
-  fill: var(--bp-soft);
+  fill: var(--_muted);
   font-family: var(--_mono);
   font-size: 9px;
   font-weight: 500;
@@ -274,7 +285,7 @@ export const BLUEPRINT_CSS = `
   fill: var(--_ink);
 }
 
-.fill-solid :is(.bp-label, .bp-note, .bp-port-label) {
+.fill-solid :is(.bp-label, .bp-note) {
   fill: var(--_paper);
 }
 
@@ -301,13 +312,13 @@ export const BLUEPRINT_CSS = `
 }
 
 .bp-note {
-  fill: var(--bp-soft);
+  fill: var(--_muted);
   font-size: 11px;
   stroke: none;
 }
 
 .bp-lane {
-  fill: var(--bp-soft);
+  fill: var(--_muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -407,6 +418,7 @@ export const BLUEPRINT_CSS = `
 .bp-part,
 .bp-group,
 .bp-wire,
+.bp-wire-label-group,
 .bp-callout,
 .bp-dim,
 .bp-mark {
@@ -438,7 +450,8 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
-.bp-wire.is-lit .bp-wire-pill {
+.bp-wire.is-lit .bp-wire-pill,
+.bp-wire-label-group.is-lit .bp-wire-pill {
   stroke: var(--_accent);
 }
 
@@ -499,8 +512,20 @@ export const BLUEPRINT_CSS = `
   translate: 0 0;
 }
 
-.is-armed.is-live .bp-part.is-dim {
+.is-armed.is-live .bp-part.is-dim,
+.is-armed.is-live.is-iso .bp-part.is-dim {
   opacity: 0.28;
+}
+
+.bp-svg .is-hidden-layer,
+.bp-svg.is-armed.is-live .is-hidden-layer,
+.bp-svg.is-armed.is-live .bp-part.is-hidden-layer,
+.bp-svg.is-armed.is-live.is-iso .bp-part.is-hidden-layer,
+.bp-svg.is-armed.is-live .bp-group.is-hidden-layer,
+.bp-svg.is-armed.is-live .bp-wire.is-hidden-layer,
+.bp-svg.is-armed.is-live .bp-wire-label-group.is-hidden-layer {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .is-live .bp-pulse {
@@ -600,6 +625,7 @@ export const BLUEPRINT_CSS = `
   .bp-face,
   .bp-part,
   .bp-group,
+  .bp-wire-label-group,
   .bp-callout,
   .bp-dim,
   .bp-mark,

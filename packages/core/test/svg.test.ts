@@ -537,3 +537,135 @@ describe('XSS safety and XML escaping', () => {
     expect(svg).toContain('<title>A &lt;B&gt; &amp; &quot;C&quot;</title>')
   })
 })
+
+describe('visual quality regressions — wire pill overlay, sketch clipPath, contrast, and hidden-layer CSS', () => {
+  test('renders wire label pills in top overlay layer after parts and before dims/notes', () => {
+    const svg = renderSvg(makeRichScene(), { idPrefix: 'ov' })
+    const lastPartIdx = svg.lastIndexOf('data-bp-id=')
+    const labelsLayerIdx = svg.indexOf('class="bp-wire-labels"')
+    const dimIdx = svg.indexOf('class="bp-dim')
+    expect(lastPartIdx).toBeGreaterThan(-1)
+    expect(labelsLayerIdx).toBeGreaterThan(lastPartIdx)
+    expect(dimIdx).toBeGreaterThan(labelsLayerIdx)
+    expect(svg).toContain(
+      'class="bp-wire-label-group is-accent" data-bp-wire="w1" data-bp-layer="edge"',
+    )
+  })
+
+  test('clips sketch hatch fills on store cylinders and circles with unique clipPath IDs', () => {
+    const scene = makeRichScene({
+      parts: [
+        {
+          key: 'disk',
+          scopedId: 'disk',
+          shape: 'store',
+          rect: { x: 40, y: 40, w: 100, h: 50 },
+          fill: 'hatch',
+          accent: false,
+          label: 'Local DB',
+          ports: [],
+        },
+        {
+          key: 'node.hub',
+          scopedId: 'node.hub',
+          shape: 'circle',
+          rect: { x: 180, y: 40, w: 60, h: 60 },
+          fill: 'hatch',
+          accent: false,
+          label: 'Hub',
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(scene, { variant: 'sketch', idPrefix: 'sk' })
+    expect(svg).toContain('<clipPath id="sk-clip-disk">')
+    expect(svg).toContain('clip-path="url(#sk-clip-disk)"')
+    expect(svg).toContain('<clipPath id="sk-clip-node-hub">')
+    expect(svg).toContain('clip-path="url(#sk-clip-node-hub)"')
+  })
+
+  test('renders riser pin collars on isometric under-wires', () => {
+    const isoScene = makeRichScene({
+      iso: true,
+      parts: [
+        {
+          key: 'bottom',
+          scopedId: 'bottom',
+          shape: 'plate',
+          rect: { x: 40, y: 120, w: 200, h: 100 },
+          fill: 'none',
+          accent: false,
+          plane: 'translate(200 180) matrix(0.866 0.5 -0.866 0.5 0 0)',
+          drop: 9,
+          z: 0,
+          ports: [],
+        },
+        {
+          key: 'top',
+          scopedId: 'top',
+          shape: 'plate',
+          rect: { x: 40, y: 40, w: 200, h: 100 },
+          fill: 'none',
+          accent: false,
+          plane: 'translate(200 60) matrix(0.866 0.5 -0.866 0.5 0 0)',
+          drop: 9,
+          z: 6,
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [
+        {
+          id: 'riser',
+          points: [
+            [200, 100],
+            [200, 220],
+          ],
+          d: 'M 200 100 L 200 220',
+          style: 'line',
+          arrow: 'end',
+          ends: ['top', 'bottom'],
+          under: 'top',
+          accent: false,
+        },
+      ],
+    })
+    const svg = renderSvg(isoScene)
+    expect(svg).toContain('class="bp-riser-pin"')
+  })
+
+  test('CSS guarantees hidden-layer specificity beats is-armed.is-live and uses WCAG AA --_muted text fills', () => {
+    const liveIdx = BLUEPRINT_CSS.indexOf('.is-armed.is-live .bp-part')
+    const hiddenIdx = BLUEPRINT_CSS.indexOf(
+      '.bp-svg.is-armed.is-live .bp-part.is-hidden-layer',
+    )
+    expect(liveIdx).toBeGreaterThan(-1)
+    expect(hiddenIdx).toBeGreaterThan(liveIdx)
+    expect(BLUEPRINT_CSS).toContain(
+      '.bp-svg.is-armed.is-live .bp-wire-label-group.is-hidden-layer',
+    )
+    expect(BLUEPRINT_CSS).toContain(
+      '.bp-svg.is-armed.is-live.is-iso .bp-part.is-hidden-layer',
+    )
+    expect(BLUEPRINT_CSS).toContain(
+      '.fill-solid :is(.bp-label, .bp-note) {\n  fill: var(--_paper);\n}',
+    )
+    expect(BLUEPRINT_CSS).not.toContain(
+      '.fill-solid :is(.bp-label, .bp-note, .bp-port-label)',
+    )
+    expect(BLUEPRINT_CSS).toMatch(
+      /\.bp-wire-label,\s*\.bp-link-label\s*\{[^}]*fill:\s*var\(--_muted\)/,
+    )
+    expect(BLUEPRINT_CSS).toMatch(
+      /\.bp-group-label\s*\{[^}]*fill:\s*var\(--_muted\)/,
+    )
+    expect(BLUEPRINT_CSS).toMatch(
+      /\.bp-port-label\s*\{[^}]*fill:\s*var\(--_muted\)/,
+    )
+  })
+})
