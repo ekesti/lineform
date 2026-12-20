@@ -1,0 +1,911 @@
+/**
+ * Error-recovering recursive-descent parser for the Blueprint DSL.
+ */
+
+import { findClosest } from '#src/analyze/levenshtein.ts'
+import { setSubSpan } from '#src/analyze/spans.ts'
+import { mergeSpans } from '#src/ir/index.ts'
+import type {
+  BlueprintSpec,
+  Diagnostic,
+  DimSpec,
+  LayerSpec,
+  LayoutKind,
+  MarkKind,
+  MarkSpec,
+  NodeSpec,
+  NoteSide,
+  NoteSpec,
+  Point,
+  Projection,
+  ShapeKind,
+  Span,
+  StepSpec,
+  Variant,
+  WireSpec,
+} from '#src/ir/index.ts'
+
+import { lexBlueprint } from './lexer.ts'
+import {
+  asBoolean,
+  asEnum,
+  asNumber,
+  asPoint,
+  asString,
+  asStringList,
+  asTargetValue,
+  reportUnknownAttr,
+} from './parser-attrs.ts'
+import {
+  ParserCursor,
+  isWireStart,
+  parseAttrs,
+  parseNumber,
+  parsePoint,
+  parseTarget,
+} from './parser-cursor.ts'
+import type { ParsedAttr, Spanned } from './parser-cursor.ts'
+import {
+  parseContainerNode,
+  parseShapeNode,
+  parseWireChain,
+} from './parser-nodes.ts'
+import {
+  CONTAINER_KINDS,
+  MARK_KINDS,
+  NOTE_SIDES,
+  PROJECTIONS,
+  SHAPE_KINDS,
+  VARIANTS,
+} from './tokens.ts'
+
+/**
+ * Output of {@link parseBlueprint}: parsed {@link BlueprintSpec} plus all
+ * lexing and parsing diagnostics.
+ */
+export interface ParseResult {
+  readonly spec: BlueprintSpec
+  readonly diagnostics: readonly Diagnostic[]
+}
+
+interface MutableBlueprint {
+  title?: string
+  label?: string
+  variant?: Variant
+  projection?: Projection
+  grid?: Point
+  origin?: Point
+  seed?: number
+  nodes: NodeSpec[]
+  wires: WireSpec[]
+  dims: DimSpec[]
+  notes: NoteSpec[]
+  marks: MarkSpec[]
+  steps: StepSpec[]
+  layers: LayerSpec[]
+}
+
+const ACCENT_FLAGS: ReadonlySet<string> = new Set(['accent'])
+const LAYER_FLAGS: ReadonlySet<string> = new Set(['visible'])
+const EMPTY_FLAGS: ReadonlySet<string> = new Set()
+
+const DIM_ATTRS = new Set(['label', 'offset', 'accent', 'layer'])
+const NOTE_ATTRS = new Set(['at', 'side', 'dist', 'text', 'n', 'layer'])
+const MARK_ATTRS = new Set([
+  'r',
+  'to',
+  'ticks',
+  'labels',
+  'accent',
+  'layer',
+])
+const STEP_ATTRS = new Set([
+  'id',
+  'title',
+  'caption',
+  'focus',
+  'wires',
+  'layers',
+])
+const LAYER_ATTRS = new Set(['label', 'visible'])
+
+const ALL_NODE_KINDS = new Set<string>([...CONTAINER_KINDS, ...SHAPE_KINDS])
+
+function readOptionalString(cursor: ParserCursor): string | undefined {
+  return cursor.at('string') ? cursor.advance().value : undefined
+}
+
+function parseBlockBody(
+  cursor: ParserCursor,
+  nodes: NodeSpec[],
+  wires: WireSpec[],
+  platePrefix?: string,
+): Span {
+  const open = cursor.advance()
+  cursor.skipSeparators()
+  while (!cursor.at('rbrace') && !cursor.at('eof')) {
+    parseMemberStatement(cursor, nodes, wires, platePrefix)
+    cursor.skipSeparators()
+  }
+  const close = cursor.match('rbrace')
+  if (!close) {
+    cursor.error('BP1015', "unclosed block: expected '}'", open.span)
+    return cursor.peek().span
+  }
+  return close.span
+}
+
+function parseNamedNode(
+  cursor: ParserCursor,
+  nodes: NodeSpec[],
+  wires: WireSpec[],
+): void {
+  const idTok = cursor.advance()
+  cursor.advance() // ':'
+  const kindTok = cursor.peek()
+  const prefixId: Spanned<string> = { value: idTok.value, span: idTok.span }
+
+  if (
+    kindTok.kind === 'ident' &&
+    CONTAINER_KINDS.has(kindTok.value as LayoutKind)
+  ) {
+    cursor.advance()
+    nodes.push(
+      parseContainerNode(
+        cursor,
+        kindTok.value as LayoutKind,
+        idTok.span,
+        prefixId,
+        parseBlockBody,
+      ),
+    )
+    return
+  }
+  if (
+    kindTok.kind === 'ident' &&
+    SHAPE_KINDS.has(kindTok.value as ShapeKind)
+  ) {
+    cursor.advance()
+    nodes.push(
+      parseShapeNode(
+        cursor,
+        kindTok.value as ShapeKind,
+        idTok.span,
+        prefixId,
+        parseBlockBody,
+        wires,
+      ),
+    )
+    return
+  }
+  reportInvalidKind(cursor, kindTok.value, kindTok.span)
+  cursor.syncToStmtEnd()
+}
+
+function reportInvalidKind(
+  cursor: ParserCursor,
+  raw: string,
+  span: Span,
+): void {
+  const suggestion = raw ? findClosest(raw, ALL_NODE_KINDS) : undefined
+  const hint = suggestion
+    ? `did you mean '${suggestion}'?`
+    : 'expected a shape or container kind after ":"'
+  const fix = suggestion
+    ? {
+        message: `replace '${raw}' with '${suggestion}'`,
+        span,
+        replacement: suggestion,
+      }
+    : undefined
+  cursor.error('BP1010', `unknown node kind '${raw}'`, span, hint, fix)
+}
+
+function tryParseKeywordNode(
+  cursor: ParserCursor,
+  nodes: NodeSpec[],
+  wires: WireSpec[],
+): boolean {
+  const tok = cursor.peek()
+  if (tok.kind !== 'ident') return false
+  if (CONTAINER_KINDS.has(tok.value as LayoutKind)) {
+    cursor.advance()
+    nodes.push(
+      parseContainerNode(
+        cursor,
+        tok.value as LayoutKind,
+        tok.span,
+        undefined,
+        parseBlockBody,
+      ),
+    )
+    return true
+  }
+  if (SHAPE_KINDS.has(tok.value as ShapeKind)) {
+    cursor.advance()
+    nodes.push(
+      parseShapeNode(
+        cursor,
+        tok.value as ShapeKind,
+        tok.span,
+        undefined,
+        parseBlockBody,
+        wires,
+      ),
+    )
+    return true
+  }
+  return false
+}
+
+function isNamedNodeStart(cursor: ParserCursor): boolean {
+  return cursor.at('ident') && cursor.peek(1).kind === 'colon'
+}
+
+function parseMemberStatement(
+  cursor: ParserCursor,
+  nodes: NodeSpec[],
+  wires: WireSpec[],
+  platePrefix?: string,
+): void {
+  if (isWireStart(cursor)) {
+    parseWireChain(cursor, wires, platePrefix)
+    return
+  }
+  if (isNamedNodeStart(cursor)) {
+    parseNamedNode(cursor, nodes, wires)
+    return
+  }
+  if (tryParseKeywordNode(cursor, nodes, wires)) return
+  const tok = cursor.peek()
+  cursor.error(
+    'BP1010',
+    `unexpected token '${tok.value || tok.kind}' inside block`,
+    tok.span,
+  )
+  cursor.syncToStmtEnd()
+}
+
+function parseInlineTextAndAttrs(
+  cursor: ParserCursor,
+  flags: ReadonlySet<string>,
+): {
+  readonly text: string | undefined
+  readonly attrs: readonly ParsedAttr[]
+} {
+  const preText = readOptionalString(cursor)
+  const preAttrs = parseAttrs(cursor, flags)
+  if (preText !== undefined) return { text: preText, attrs: preAttrs }
+  const postText = readOptionalString(cursor)
+  if (postText === undefined) return { text: undefined, attrs: preAttrs }
+  const postAttrs = parseAttrs(cursor, flags)
+  return { text: postText, attrs: [...preAttrs, ...postAttrs] }
+}
+
+function parseDimStmt(cursor: ParserCursor, bp: MutableBlueprint): void {
+  const kw = cursor.advance()
+  const from = parseTarget(cursor)
+  if (!from || !cursor.match('range')) {
+    cursor.error(
+      'BP1011',
+      "expected 'dim <from> .. <to>'",
+      mergeSpans(kw.span, cursor.peek().span),
+      'example: dim a.w .. b.e "12u" [offset=-1.5]',
+    )
+    cursor.syncToStmtEnd()
+    return
+  }
+  const to = parseTarget(cursor)
+  if (!to) {
+    cursor.error('BP1011', "expected target after '..'", cursor.peek().span)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const { text: label, attrs } = parseInlineTextAndAttrs(
+    cursor,
+    ACCENT_FLAGS,
+  )
+  const dim = buildDimSpec(cursor, from, to, label, attrs, kw.span)
+  bp.dims.push(dim)
+}
+
+function buildDimSpec(
+  cursor: ParserCursor,
+  from: Spanned<string | Point>,
+  to: Spanned<string | Point>,
+  inlineLabel: string | undefined,
+  attrs: readonly ParsedAttr[],
+  startSpan: Span,
+): DimSpec {
+  const dim: {
+    from: string | Point
+    to: string | Point
+    label?: string
+    offset?: number
+    accent?: boolean
+    layer?: string
+    span?: Span
+  } = {
+    from: from.value,
+    to: to.value,
+    ...(inlineLabel !== undefined ? { label: inlineLabel } : {}),
+    span: mergeSpans(startSpan, to.span),
+  }
+  setSubSpan(dim, 'from', from.span)
+  setSubSpan(dim, 'to', to.span)
+
+  for (const attr of attrs) {
+    applyDimAttr(cursor, dim, attr)
+  }
+  return dim
+}
+
+interface MutableDim {
+  from: string | Point
+  to: string | Point
+  label?: string
+  offset?: number
+  accent?: boolean
+  layer?: string
+  span?: Span
+}
+
+const DIM_HANDLERS: Readonly<
+  Record<string, (c: ParserCursor, d: MutableDim, a: ParsedAttr) => void>
+> = {
+  label: (c, d, a) => {
+    d.label = asString(c, a.value, a.rawKey) ?? d.label
+  },
+  offset: (c, d, a) => {
+    d.offset = asNumber(c, a.value, a.rawKey) ?? d.offset
+  },
+  accent: (c, d, a) => {
+    d.accent = asBoolean(c, a.value, a.rawKey) ?? d.accent
+  },
+  layer: (c, d, a) => {
+    const v = asString(c, a.value, a.rawKey)
+    if (v) {
+      d.layer = v
+      setSubSpan(d, 'layer', a.value.span)
+    }
+  },
+}
+
+function applyDimAttr(
+  cursor: ParserCursor,
+  dim: MutableDim,
+  attr: ParsedAttr,
+): void {
+  const handler = DIM_HANDLERS[attr.key]
+  if (handler) handler(cursor, dim, attr)
+  else reportUnknownAttr(cursor, attr, DIM_ATTRS, 'dim')
+}
+
+function parseNoteStmt(cursor: ParserCursor, bp: MutableBlueprint): void {
+  const kw = cursor.advance()
+  const target = parseTarget(cursor)
+  if (!target) {
+    cursor.error('BP1011', 'expected target after note', kw.span)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const { text, attrs } = parseInlineTextAndAttrs(cursor, EMPTY_FLAGS)
+  const note = buildNoteSpec(cursor, target, text, attrs, kw.span)
+  if (note) bp.notes.push(note)
+}
+
+interface MutableNote {
+  to: string | Point
+  at?: Point
+  side?: NoteSide
+  dist?: number
+  text: string
+  n?: number | string
+  layer?: string
+  span?: Span
+}
+
+const NOTE_HANDLERS: Readonly<
+  Record<string, (c: ParserCursor, n: MutableNote, a: ParsedAttr) => void>
+> = {
+  at: (c, n, a) => {
+    n.at = asPoint(c, a.value, a.rawKey) ?? n.at
+  },
+  side: (c, n, a) => {
+    n.side = asEnum(c, a.value, NOTE_SIDES, 'note side') ?? n.side
+  },
+  dist: (c, n, a) => {
+    n.dist = asNumber(c, a.value, a.rawKey) ?? n.dist
+  },
+  text: (c, n, a) => {
+    n.text = asString(c, a.value, a.rawKey) ?? n.text
+  },
+  n: (c, n, a) => {
+    if (a.value.kind === 'number') {
+      n.n = a.value.value
+    } else {
+      n.n = asString(c, a.value, a.rawKey) ?? n.n
+    }
+  },
+  layer: (c, n, a) => {
+    const v = asString(c, a.value, a.rawKey)
+    if (v) {
+      n.layer = v
+      setSubSpan(n, 'layer', a.value.span)
+    }
+  },
+}
+
+function buildNoteSpec(
+  cursor: ParserCursor,
+  target: Spanned<string | Point>,
+  inlineText: string | undefined,
+  attrs: readonly ParsedAttr[],
+  startSpan: Span,
+): NoteSpec | undefined {
+  const note: MutableNote = {
+    to: target.value,
+    text: inlineText ?? '',
+    span: mergeSpans(startSpan, target.span),
+  }
+  setSubSpan(note, 'to', target.span)
+  for (const attr of attrs) {
+    const handler = NOTE_HANDLERS[attr.key]
+    if (handler) handler(cursor, note, attr)
+    else reportUnknownAttr(cursor, attr, NOTE_ATTRS, 'note')
+  }
+  if (!note.text) {
+    cursor.error('BP1011', 'note requires text string', startSpan)
+    return undefined
+  }
+  return note
+}
+
+interface MutableMark {
+  kind: MarkKind
+  at: string | Point
+  r?: number
+  to?: string | Point
+  ticks?: number
+  labels?: readonly string[]
+  accent?: boolean
+  layer?: string
+  span?: Span
+}
+
+const MARK_HANDLERS: Readonly<
+  Record<string, (c: ParserCursor, m: MutableMark, a: ParsedAttr) => void>
+> = {
+  r: (c, m, a) => {
+    m.r = asNumber(c, a.value, a.rawKey) ?? m.r
+  },
+  to: (c, m, a) => {
+    const v = asTargetValue(c, a.value, a.rawKey)
+    if (v !== undefined) {
+      m.to = v
+      setSubSpan(m, 'to', a.value.span)
+    }
+  },
+  ticks: (c, m, a) => {
+    m.ticks = asNumber(c, a.value, a.rawKey) ?? m.ticks
+  },
+  labels: (c, m, a) => {
+    m.labels = asStringList(c, a.value, a.rawKey) ?? m.labels
+  },
+  accent: (c, m, a) => {
+    m.accent = asBoolean(c, a.value, a.rawKey) ?? m.accent
+  },
+  layer: (c, m, a) => {
+    const v = asString(c, a.value, a.rawKey)
+    if (v) {
+      m.layer = v
+      setSubSpan(m, 'layer', a.value.span)
+    }
+  },
+}
+
+function readMarkKind(cursor: ParserCursor): MarkKind | undefined {
+  const tok = cursor.peek()
+  if (tok.kind !== 'ident') {
+    cursor.error(
+      'BP1011',
+      'expected mark kind (orbit, target, cross, axis)',
+      tok.span,
+    )
+    return undefined
+  }
+  cursor.advance()
+  return asEnum(
+    cursor,
+    { kind: 'ident', value: tok.value, span: tok.span },
+    MARK_KINDS,
+    'mark kind',
+  )
+}
+
+function parseMarkStmt(cursor: ParserCursor, bp: MutableBlueprint): void {
+  const kw = cursor.advance()
+  const kind = readMarkKind(cursor)
+  if (!kind) {
+    cursor.syncToStmtEnd()
+    return
+  }
+  const at = parseTarget(cursor)
+  if (!at) {
+    cursor.error('BP1011', `expected target after 'mark ${kind}'`, kw.span)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const mark: MutableMark = {
+    kind,
+    at: at.value,
+    span: mergeSpans(kw.span, at.span),
+  }
+  setSubSpan(mark, 'at', at.span)
+  for (const attr of parseAttrs(cursor, ACCENT_FLAGS)) {
+    const handler = MARK_HANDLERS[attr.key]
+    if (handler) handler(cursor, mark, attr)
+    else reportUnknownAttr(cursor, attr, MARK_ATTRS, 'mark')
+  }
+  bp.marks.push(mark)
+}
+
+interface MutableStep {
+  id?: string
+  title: string
+  caption?: string
+  focus?: readonly string[]
+  wires?: readonly string[]
+  layers?: readonly string[]
+  span?: Span
+}
+
+const STEP_HANDLERS: Readonly<
+  Record<string, (c: ParserCursor, s: MutableStep, a: ParsedAttr) => void>
+> = {
+  id: (c, s, a) => {
+    s.id = asString(c, a.value, a.rawKey) ?? s.id
+  },
+  title: (c, s, a) => {
+    s.title = asString(c, a.value, a.rawKey) ?? s.title
+  },
+  caption: (c, s, a) => {
+    s.caption = asString(c, a.value, a.rawKey) ?? s.caption
+  },
+  focus: (c, s, a) => {
+    s.focus = asStringList(c, a.value, a.rawKey) ?? s.focus
+  },
+  wires: (c, s, a) => {
+    s.wires = asStringList(c, a.value, a.rawKey) ?? s.wires
+  },
+  layers: (c, s, a) => {
+    s.layers = asStringList(c, a.value, a.rawKey) ?? s.layers
+  },
+}
+
+function readOptionalStepId(cursor: ParserCursor): string | undefined {
+  if (cursor.at('ident') && cursor.peek(1).kind === 'string') {
+    return cursor.advance().value
+  }
+  return undefined
+}
+
+function applyStepAttrs(
+  cursor: ParserCursor,
+  step: MutableStep,
+  attrs: readonly ParsedAttr[],
+): void {
+  for (const attr of attrs) {
+    const handler = STEP_HANDLERS[attr.key]
+    if (handler) handler(cursor, step, attr)
+    else reportUnknownAttr(cursor, attr, STEP_ATTRS, 'step')
+  }
+}
+
+function finalizeStep(
+  cursor: ParserCursor,
+  step: MutableStep,
+  attrs: readonly ParsedAttr[],
+  kwSpan: Span,
+  bp: MutableBlueprint,
+): void {
+  applyStepAttrs(cursor, step, attrs)
+  if (!step.title) {
+    cursor.error('BP1011', 'step requires a title string', kwSpan)
+    return
+  }
+  bp.steps.push(step)
+}
+
+function parseStepStmt(cursor: ParserCursor, bp: MutableBlueprint): void {
+  const kw = cursor.advance()
+  const id = readOptionalStepId(cursor)
+  const titleTok = cursor.match('string')
+  const attrs = parseAttrs(cursor, EMPTY_FLAGS)
+  const trailingCaption = readOptionalString(cursor)
+  const step: MutableStep = {
+    title: titleTok?.value ?? '',
+    span: mergeSpans(kw.span, cursor.prevSpan(kw.span)),
+  }
+  if (id !== undefined) step.id = id
+  if (trailingCaption !== undefined) step.caption = trailingCaption
+  finalizeStep(cursor, step, attrs, kw.span, bp)
+}
+
+function parseLayerStmt(cursor: ParserCursor, bp: MutableBlueprint): void {
+  const kw = cursor.advance()
+  const idTok =
+    cursor.at('ident') || cursor.at('string') ? cursor.advance() : undefined
+  if (!idTok) {
+    cursor.error('BP1011', 'expected layer id', kw.span)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const label = readOptionalString(cursor)
+  const attrs = parseAttrs(cursor, LAYER_FLAGS)
+  const layer: {
+    id: string
+    label?: string
+    visible?: boolean
+    span?: Span
+  } = {
+    id: idTok.value,
+    ...(label !== undefined ? { label } : {}),
+    span: mergeSpans(kw.span, idTok.span),
+  }
+  applyLayerAttrs(cursor, layer, attrs)
+  bp.layers.push(layer)
+}
+
+const LAYER_HANDLERS: Readonly<
+  Record<
+    string,
+    (
+      c: ParserCursor,
+      l: { label?: string; visible?: boolean },
+      a: ParsedAttr,
+    ) => void
+  >
+> = {
+  label: (c, l, a) => {
+    l.label = asString(c, a.value, a.rawKey) ?? l.label
+  },
+  visible: (c, l, a) => {
+    l.visible = asBoolean(c, a.value, a.rawKey) ?? l.visible
+  },
+}
+
+function applyLayerAttrs(
+  cursor: ParserCursor,
+  layer: { label?: string; visible?: boolean },
+  attrs: readonly ParsedAttr[],
+): void {
+  for (const attr of attrs) {
+    const handler = LAYER_HANDLERS[attr.key]
+    if (handler) handler(cursor, layer, attr)
+    else reportUnknownAttr(cursor, attr, LAYER_ATTRS, 'layer')
+  }
+}
+
+function parseEnumDirective<T extends string>(
+  cursor: ParserCursor,
+  allowed: ReadonlySet<T>,
+  label: string,
+): T | undefined {
+  cursor.advance()
+  cursor.match('equals')
+  const tok = cursor.peek()
+  if (tok.kind !== 'ident' && tok.kind !== 'string') {
+    cursor.error('BP1011', `expected ${label} value`, tok.span)
+    cursor.syncToStmtEnd()
+    return undefined
+  }
+  cursor.advance()
+  return asEnum(
+    cursor,
+    { kind: tok.kind, value: tok.value, span: tok.span },
+    allowed,
+    label,
+  )
+}
+
+function parseStringDirective(
+  cursor: ParserCursor,
+  name: string,
+): string | undefined {
+  const kw = cursor.advance()
+  cursor.match('equals')
+  const tok = cursor.match('string')
+  if (!tok) {
+    cursor.error('BP1011', `expected string after '${name}'`, kw.span)
+    cursor.syncToStmtEnd()
+    return undefined
+  }
+  return tok.value
+}
+
+function parsePointDirective(
+  cursor: ParserCursor,
+  name: string,
+): Point | undefined {
+  const kw = cursor.advance()
+  cursor.match('equals')
+  const pt = parsePoint(cursor)
+  if (!pt) {
+    cursor.error('BP1011', `expected [x, y] after '${name}'`, kw.span)
+    cursor.syncToStmtEnd()
+    return undefined
+  }
+  return pt.value
+}
+
+function isGridDirective(cursor: ParserCursor): boolean {
+  if (!cursor.atIdent('grid')) return false
+  if (cursor.peek(1).kind === 'equals') return true
+  return (
+    cursor.peek(1).kind === 'lbracket' && cursor.peek(2).kind === 'number'
+  )
+}
+
+const LABEL_DIR_END: ReadonlySet<string> = new Set([
+  'newline',
+  'semi',
+  'eof',
+])
+
+function isLabelDirective(cursor: ParserCursor): boolean {
+  if (!cursor.atIdent('label')) return false
+  if (cursor.peek(1).kind === 'equals') return true
+  if (cursor.peek(1).kind !== 'string') return false
+  return LABEL_DIR_END.has(cursor.peek(2).kind)
+}
+
+function parseSeedDirective(cursor: ParserCursor): number | undefined {
+  const kw = cursor.advance()
+  cursor.match('equals')
+  const num = parseNumber(cursor)
+  if (!num) {
+    cursor.error('BP1011', "expected numeric seed after 'seed'", kw.span)
+    cursor.syncToStmtEnd()
+    return undefined
+  }
+  return num.value
+}
+
+const DIRECTIVE_HANDLERS: Readonly<
+  Record<string, (c: ParserCursor, bp: MutableBlueprint) => void>
+> = {
+  title: (c, bp) => {
+    bp.title = parseStringDirective(c, 'title') ?? bp.title
+  },
+  variant: (c, bp) => {
+    bp.variant = parseEnumDirective(c, VARIANTS, 'variant') ?? bp.variant
+  },
+  projection: (c, bp) => {
+    bp.projection =
+      parseEnumDirective(c, PROJECTIONS, 'projection') ?? bp.projection
+  },
+  origin: (c, bp) => {
+    bp.origin = parsePointDirective(c, 'origin') ?? bp.origin
+  },
+  seed: (c, bp) => {
+    bp.seed = parseSeedDirective(c) ?? bp.seed
+  },
+}
+
+function tryParseAmbiguousDirective(
+  cursor: ParserCursor,
+  bp: MutableBlueprint,
+): boolean {
+  if (isLabelDirective(cursor)) {
+    bp.label = parseStringDirective(cursor, 'label') ?? bp.label
+    return true
+  }
+  if (isGridDirective(cursor)) {
+    bp.grid = parsePointDirective(cursor, 'grid') ?? bp.grid
+    return true
+  }
+  return false
+}
+
+function tryParseDirective(
+  cursor: ParserCursor,
+  bp: MutableBlueprint,
+): boolean {
+  if (tryParseAmbiguousDirective(cursor, bp)) return true
+  const tok = cursor.peek()
+  const handler =
+    tok.kind === 'ident' ? DIRECTIVE_HANDLERS[tok.value] : undefined
+  if (!handler) return false
+  handler(cursor, bp)
+  return true
+}
+
+const TOP_STATEMENT_HANDLERS: Readonly<
+  Record<string, (c: ParserCursor, bp: MutableBlueprint) => void>
+> = {
+  dim: parseDimStmt,
+  note: parseNoteStmt,
+  mark: parseMarkStmt,
+  step: parseStepStmt,
+  layer: parseLayerStmt,
+}
+
+function parseTopLevelStatement(
+  cursor: ParserCursor,
+  bp: MutableBlueprint,
+): void {
+  if (isWireStart(cursor)) {
+    parseWireChain(cursor, bp.wires)
+    return
+  }
+  if (tryParseDirective(cursor, bp)) return
+  const tok = cursor.peek()
+  const special =
+    tok.kind === 'ident' ? TOP_STATEMENT_HANDLERS[tok.value] : undefined
+  if (special) {
+    special(cursor, bp)
+    return
+  }
+  parseMemberStatement(cursor, bp.nodes, bp.wires)
+}
+
+function nonEmpty<T>(list: readonly T[]): readonly T[] | undefined {
+  return list.length > 0 ? list : undefined
+}
+
+function buildSpec(bp: MutableBlueprint): BlueprintSpec {
+  const raw: Record<string, unknown> = {
+    title: bp.title,
+    label: bp.label,
+    variant: bp.variant,
+    projection: bp.projection,
+    grid: bp.grid,
+    origin: bp.origin,
+    seed: bp.seed,
+    nodes: bp.nodes,
+    wires: nonEmpty(bp.wires),
+    dims: nonEmpty(bp.dims),
+    notes: nonEmpty(bp.notes),
+    marks: nonEmpty(bp.marks),
+    steps: nonEmpty(bp.steps),
+    layers: nonEmpty(bp.layers),
+  }
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (v !== undefined) out[k] = v
+  }
+  return out as unknown as BlueprintSpec
+}
+
+/**
+ * Parses Blueprint DSL source text into a canonical {@link BlueprintSpec}
+ * with multi-error recovery and structured diagnostics.
+ */
+export function parseBlueprint(
+  source: string,
+  sourceName?: string,
+): ParseResult {
+  const lexed = lexBlueprint(source, sourceName)
+  const diagnostics = [...lexed.diagnostics]
+  const cursor = new ParserCursor(lexed.tokens, diagnostics)
+  const bp: MutableBlueprint = {
+    nodes: [],
+    wires: [],
+    dims: [],
+    notes: [],
+    marks: [],
+    steps: [],
+    layers: [],
+  }
+
+  cursor.skipSeparators()
+  while (!cursor.at('eof')) {
+    const before = cursor.pos
+    parseTopLevelStatement(cursor, bp)
+    if (cursor.pos === before) cursor.advance()
+    cursor.skipSeparators()
+  }
+
+  return { spec: buildSpec(bp), diagnostics }
+}
