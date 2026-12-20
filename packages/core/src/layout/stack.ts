@@ -1,10 +1,11 @@
 /**
  * Isometric `stack` elevation container layout: auto-elevates stacked
- * `plate` children along `z` using `dz` (default `3`) while aligning their
- * footprints cleanly in plane coordinates.
+ * `plate` children along `z` using explicit `dz` or an auto-clear minimum
+ * elevation while aligning their footprints cleanly in plane coordinates.
  */
 
 import type { ResolvedContainerNode, ResolvedNode } from '#src/ir/index.ts'
+import { SIN } from '#src/route/index.ts'
 
 import type {
   MeasureContext,
@@ -12,7 +13,11 @@ import type {
   MeasuredNode,
 } from './types.ts'
 
-const DEFAULT_DZ = 3
+const MIN_AUTO_DZ = 6
+
+function autoClearDz(maxDepth: number): number {
+  return Math.max(MIN_AUTO_DZ, Math.ceil(maxDepth * SIN * 1.45 + 3))
+}
 
 function explicitZ(node: ResolvedNode): number | undefined {
   return node.nodeType === 'shape' ? node.z : undefined
@@ -49,11 +54,11 @@ export function measureStack(
   node: ResolvedContainerNode,
   ctx: MeasureContext,
 ): MeasuredNode {
-  const dz = node.dz ?? DEFAULT_DZ
   const measuredList = node.children.map((child) =>
     ctx.measure(child, false),
   )
   const { maxW, maxH } = maxFootprint(measuredList)
+  const dz = node.dz ?? autoClearDz(maxH)
   const children: MeasuredChild[] = measuredList.map((measured, index) => {
     const child = measured.node
     const z = explicitZ(child) ?? index * dz

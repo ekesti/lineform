@@ -47,6 +47,7 @@ export interface SceneElements {
   readonly marks: readonly PlannedMark[]
   readonly origin: Point
   readonly minGrid?: Point
+  readonly margin?: number
 }
 
 /**
@@ -111,7 +112,12 @@ function includeDims(bounds: BoxBounds, dims: readonly PlannedDim[]): void {
   for (const dim of dims) {
     includePoint(bounds, dim.line[0])
     includePoint(bounds, dim.line[1])
-    includePoint(bounds, dim.labelAt)
+    includeRect(bounds, {
+      x: dim.labelAt[0] - 8,
+      y: dim.labelAt[1] - 8,
+      w: 16,
+      h: 16,
+    })
     for (const [a, b] of dim.extensions) {
       includePoint(bounds, a)
       includePoint(bounds, b)
@@ -247,12 +253,13 @@ function shiftMark(mark: PlannedMark, dx: number, dy: number): PlannedMark {
   }
 }
 
-function computeShift(bounds: BoxBounds): Point {
-  if (!Number.isFinite(bounds.minX)) return [0, 0]
+function computeShift(bounds: BoxBounds, margin: number): Point {
+  const extra = Math.max(0, margin - MARGIN)
+  if (!Number.isFinite(bounds.minX)) return [extra, extra]
   const needX = MARGIN - bounds.minX
   const needY = MARGIN - bounds.minY
-  const dx = needX > 0 ? Math.ceil(needX / UNIT) * UNIT : 0
-  const dy = needY > 0 ? Math.ceil(needY / UNIT) * UNIT : 0
+  const dx = (needX > 0 ? Math.ceil(needX / UNIT) * UNIT : 0) + extra
+  const dy = (needY > 0 ? Math.ceil(needY / UNIT) * UNIT : 0) + extra
   return [dx, dy]
 }
 
@@ -266,6 +273,7 @@ function computeFieldColsRows(
   bounds: BoxBounds,
   dx: number,
   dy: number,
+  margin: number,
   minGrid?: Point,
 ): Point {
   if (!Number.isFinite(bounds.maxX)) return emptyGridSize(minGrid)
@@ -274,12 +282,12 @@ function computeFieldColsRows(
   const cols = Math.max(
     1,
     minCols,
-    Math.ceil((bounds.maxX + dx - MARGIN) / UNIT),
+    Math.ceil((bounds.maxX + dx - margin) / UNIT),
   )
   const rows = Math.max(
     1,
     minRows,
-    Math.ceil((bounds.maxY + dy - MARGIN) / UNIT),
+    Math.ceil((bounds.maxY + dy - margin) / UNIT),
   )
   return [cols, rows]
 }
@@ -290,17 +298,24 @@ function computeFieldColsRows(
  * respecting `minGrid` as a minimum floor.
  */
 export function fitSceneBounds(el: SceneElements): FittedScene {
+  const margin = el.margin ?? MARGIN
   const bounds = computeSceneBounds(el)
-  const [dx, dy] = computeShift(bounds)
-  const [cols, rows] = computeFieldColsRows(bounds, dx, dy, el.minGrid)
+  const [dx, dy] = computeShift(bounds, margin)
+  const [cols, rows] = computeFieldColsRows(
+    bounds,
+    dx,
+    dy,
+    margin,
+    el.minGrid,
+  )
   const field: Rect = {
-    x: MARGIN,
-    y: MARGIN,
+    x: margin,
+    y: margin,
     w: round(cols * UNIT),
     h: round(rows * UNIT),
   }
-  const width = field.w + 2 * MARGIN
-  const height = field.h + 2 * MARGIN
+  const width = field.w + 2 * margin
+  const height = field.h + 2 * margin
   if (dx === 0 && dy === 0) {
     return {
       width,

@@ -17,6 +17,7 @@ import type {
   MeasuredChild,
   MeasuredNode,
 } from './types.ts'
+import { buildLabeledPairGaps, pairGapBetween } from './wire-gap.ts'
 
 const DEFAULT_GAP = 2
 const MAX_SWEEPS = 4
@@ -388,12 +389,44 @@ function orderLayersForDir(layers: number[][], dir: AutoDir): number[][] {
   return dir === 'rl' || dir === 'bt' ? [...layers].reverse() : layers
 }
 
+function gapBetweenLayers(
+  layerA: readonly number[],
+  layerB: readonly number[],
+  baseGap: number,
+  pairGaps: ReadonlyMap<string, number>,
+): number {
+  let maxGap = baseGap
+  for (const a of layerA) {
+    for (const b of layerB) {
+      maxGap = Math.max(maxGap, pairGapBetween(a, b, baseGap, pairGaps))
+    }
+  }
+  return maxGap
+}
+
+function computeLayerGaps(
+  ordered: readonly (readonly number[])[],
+  baseGap: number,
+  pairGaps: ReadonlyMap<string, number>,
+): number[] {
+  const gaps: number[] = []
+  for (let i = 0; i < ordered.length - 1; i += 1) {
+    const curr = ordered[i]
+    const next = ordered[i + 1]
+    if (curr && next) {
+      gaps.push(gapBetweenLayers(curr, next, baseGap, pairGaps))
+    }
+  }
+  return gaps
+}
+
 function placeOrderedLayers(
   ordered: readonly (readonly number[])[],
   metrics: readonly LayerMetric[],
   maxCross: number,
   horiz: boolean,
   gap: number,
+  layerGaps: readonly number[],
   measured: readonly MeasuredNode[],
 ): { totalMain: number; children: MeasuredChild[] } {
   const siblingGap = Math.max(1, gap)
@@ -414,9 +447,9 @@ function placeOrderedLayers(
         measured,
       }),
     )
-    mainCursor += metric.main + gap
+    mainCursor += metric.main + (layerGaps[i] ?? 0)
   }
-  return { totalMain: Math.max(0, mainCursor - gap), children }
+  return { totalMain: mainCursor, children }
 }
 
 function computeLayerLayout(
@@ -424,9 +457,11 @@ function computeLayerLayout(
   measured: readonly MeasuredNode[],
   dir: AutoDir,
   gap: number,
+  pairGaps: ReadonlyMap<string, number>,
 ): { w: number; h: number; children: MeasuredChild[] } {
   const horiz = dir === 'lr' || dir === 'rl'
   const ordered = orderLayersForDir(layers, dir)
+  const layerGaps = computeLayerGaps(ordered, gap, pairGaps)
   const metrics = ordered.map((layer) =>
     measureLayer(layer, measured, horiz, Math.max(1, gap)),
   )
@@ -438,6 +473,7 @@ function computeLayerLayout(
     maxCross,
     horiz,
     gap,
+    layerGaps,
     measured,
   )
   return {
@@ -473,11 +509,15 @@ export function measureAuto(
   const acyclic = breakCycles(measured.length, induced)
   const layers = groupIntoLayers(assignRanks(measured.length, acyclic))
   reduceCrossings(layers, measured.length, acyclic)
+  const dir = node.dir ?? 'lr'
+  const horiz = dir === 'lr' || dir === 'rl'
+  const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, horiz)
   const placed = computeLayerLayout(
     layers,
     measured,
-    node.dir ?? 'lr',
+    dir,
     node.gap ?? DEFAULT_GAP,
+    pairGaps,
   )
   const { w, h } = autoFinalSize(node.size, placed.w, placed.h)
   return { node, w, h, children: placed.children }

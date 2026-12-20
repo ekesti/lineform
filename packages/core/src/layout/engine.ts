@@ -54,6 +54,8 @@ import type {
   MeasuredNode,
 } from './types.ts'
 
+const TECHNICAL_MARGIN = MARGIN + 12
+
 function containsStack(nodes: readonly ResolvedNode[]): boolean {
   for (const node of nodes) {
     if (node.nodeType === 'container' && node.layout === 'stack') {
@@ -598,13 +600,21 @@ export function layoutBlueprint(
     origin,
   })
   const screenObs = partsWithPorts.map((p) => partScreenRect(p, origin))
-  const attachCtx = { partMap, obstacles: screenObs, origin }
+  const groupObs = groupsWithPorts.map((g) => partScreenRect(g, origin))
+  const attachCtx = {
+    partMap,
+    obstacles: screenObs,
+    groups: groupObs,
+    origin,
+  }
   const dims = analyzed.dims.map((d) => planDim(d, attachCtx))
   const notes = analyzed.notes.map((n) => planNote(n, attachCtx))
   const marks = [
     ...placed.extraMarks,
     ...analyzed.marks.map((m) => planMark(m, attachCtx)),
   ]
+  const margin =
+    analyzed.variant === 'technical' ? TECHNICAL_MARGIN : MARGIN
   const fitted = fitSceneBounds({
     parts: partsWithPorts,
     groups: groupsWithPorts,
@@ -613,6 +623,7 @@ export function layoutBlueprint(
     notes,
     marks,
     origin,
+    margin,
     ...optional('minGrid', analyzed.grid),
   })
 

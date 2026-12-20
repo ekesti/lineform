@@ -21,7 +21,7 @@ import {
   isoPoint,
   lerp,
   optional,
-  pointInRect,
+  rectsOverlap,
   roundedPath,
   segmentIntersectsRect,
   sideNormal,
@@ -199,61 +199,158 @@ export function routeWire(input: RouteWireInput): Point[] {
   return fast ?? fallbackRoute(input, obstacles)
 }
 
-interface LabelBest {
-  clear?: Point
-  clearLen: number
-  any?: Point
-  anyLen: number
+interface LabelCandidate {
+  readonly point: Point
+  readonly tier: number
+  readonly centered: number
+  readonly len: number
 }
 
-function considerLabelSegment(
+const LABEL_T_SAMPLES: readonly number[] = [
+  0.5, 0.4, 0.6, 0.3, 0.7, 0.25, 0.75,
+]
+
+function pillRectAt(point: Point, label: string | undefined): Rect {
+  const w = label ? Math.max(24, label.length * 6.5 + 12) : 24
+  const h = 16
+  return { x: point[0] - w / 2, y: point[1] - h / 2, w, h }
+}
+
+function inflateRect(rect: Rect, pad: number): Rect {
+  return {
+    x: rect.x - pad,
+    y: rect.y - pad,
+    w: rect.w + pad * 2,
+    h: rect.h + pad * 2,
+  }
+}
+
+function pillHitsParts(pill: Rect, obstacles: readonly Rect[]): boolean {
+  for (const rect of obstacles) {
+    if (rectsOverlap(pill, inflateRect(rect, 2), 0)) return true
+  }
+  return false
+}
+
+function groupEdges(rect: Rect): readonly (readonly [Point, Point])[] {
+  const x2 = rect.x + rect.w
+  const y2 = rect.y + rect.h
+  return [
+    [
+      [rect.x, rect.y],
+      [x2, rect.y],
+    ],
+    [
+      [rect.x, y2],
+      [x2, y2],
+    ],
+    [
+      [rect.x, rect.y],
+      [rect.x, y2],
+    ],
+    [
+      [x2, rect.y],
+      [x2, y2],
+    ],
+  ]
+}
+
+function pillHitsSingleGroup(pill: Rect, group: PlannedPart): boolean {
+  for (const [a, b] of groupEdges(group.rect)) {
+    if (segmentIntersectsRect(a, b, pill, 0.5)) return true
+  }
+  if (!group.label) return false
+  const headerRect: Rect = {
+    x: group.rect.x + 10,
+    y: group.rect.y - 6,
+    w: Math.max(24, group.label.length * 7),
+    h: 12,
+  }
+  return rectsOverlap(pill, headerRect, 0.5)
+}
+
+function pillHitsGroups(
+  pill: Rect,
+  groups: readonly PlannedPart[],
+): boolean {
+  for (const group of groups) {
+    if (pillHitsSingleGroup(pill, group)) return true
+  }
+  return false
+}
+
+function scoreLabelTier(
+  point: Point,
+  label: string | undefined,
+  obstacles: readonly Rect[],
+  groups: readonly PlannedPart[],
+): number {
+  const pill = pillRectAt(point, label)
+  if (pillHitsParts(pill, obstacles)) return 0
+  return pillHitsGroups(pill, groups) ? 1 : 2
+}
+
+function isBetterCandidate(
+  next: LabelCandidate,
+  curr: LabelCandidate | undefined,
+): boolean {
+  if (!curr) return true
+  if (next.tier !== curr.tier) return next.tier > curr.tier
+  if (next.centered !== curr.centered) return next.centered > curr.centered
+  return next.len > curr.len
+}
+
+function evalSegmentSamples(
   a: Point,
   b: Point,
+  label: string | undefined,
   obstacles: readonly Rect[],
-  best: LabelBest,
-): void {
+  groups: readonly PlannedPart[],
+  best: LabelCandidate | undefined,
+): LabelCandidate | undefined {
   const len = distance(a, b)
-  const mid = lerp(a, b, 0.5)
-  if (len > best.anyLen) {
-    best.anyLen = len
-    best.any = mid
+  let current = best
+  for (const t of LABEL_T_SAMPLES) {
+    const point = lerp(a, b, t)
+    const tier = scoreLabelTier(point, label, obstacles, groups)
+    const centered = Math.abs(t - 0.5) < 0.01 ? 1 : 0
+    const cand: LabelCandidate = { point, tier, centered, len }
+    if (isBetterCandidate(cand, current)) current = cand
   }
-  if (len > best.clearLen && !midBlocked(mid, obstacles)) {
-    best.clearLen = len
-    best.clear = mid
-  }
+  return current
 }
 
-function scanLabelSegments(
+function evalSegmentAt(
   points: readonly Point[],
+  index: number,
+  label: string | undefined,
   obstacles: readonly Rect[],
-): LabelBest {
-  const best: LabelBest = { clearLen: -1, anyLen: -1 }
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const a = points[i]
-    const b = points[i + 1]
-    if (a && b) considerLabelSegment(a, b, obstacles, best)
-  }
-  return best
+  groups: readonly PlannedPart[],
+  best: LabelCandidate | undefined,
+): LabelCandidate | undefined {
+  const a = points[index]
+  const b = points[index + 1]
+  if (!a || !b) return best
+  return evalSegmentSamples(a, b, label, obstacles, groups, best)
 }
 
 /**
- * Picks the midpoint of the longest unobstructed segment for a wire label.
+ * Picks the cleanest unobstructed segment point for a wire label,
+ * preferring segment midpoints whose full pill rectangle clears all parts
+ * and group borders.
  */
 export function pickLabelPoint(
   points: readonly Point[],
   obstacles: readonly Rect[],
+  label?: string,
+  groups: readonly PlannedPart[] = [],
 ): Point | undefined {
   if (points.length < 2) return undefined
-  const best = scanLabelSegments(points, obstacles)
-  return best.clear ?? best.any
-}
-
-function midBlocked(point: Point, obstacles: readonly Rect[]): boolean {
-  for (const rect of obstacles) {
-    if (pointInRect(point, rect, 6)) return true
+  let best: LabelCandidate | undefined
+  for (let i = 0; i < points.length - 1; i += 1) {
+    best = evalSegmentAt(points, i, label, obstacles, groups, best)
   }
-  return false
+  return best?.point
 }
 
 function recordUsedSegments(
@@ -483,6 +580,8 @@ function buildPlanWire(
   wire: ResolvedWire,
   ends: ResolvedWireEnds,
   obstacles: readonly Rect[],
+  partRects: readonly Rect[],
+  groups: readonly PlannedPart[],
   used: Set<string>,
 ): PlannedWire {
   const viaPx = wire.via?.map(toPx)
@@ -496,7 +595,7 @@ function buildPlanWire(
     usedSegments: used,
   })
   recordUsedSegments(points, used)
-  const labelAt = pickLabelPoint(points, obstacles)
+  const labelAt = pickLabelPoint(points, partRects, wire.label, groups)
   const base: PlannedWire = {
     id: wire.id,
     points,
@@ -535,7 +634,8 @@ function planSingleWire(
     wire.to.nodeId,
     ctx,
   )
-  return buildPlanWire(wire, ends, obstacles, used)
+  const partRects = ctx.parts.map((part) => part.rect)
+  return buildPlanWire(wire, ends, obstacles, partRects, ctx.groups, used)
 }
 
 /**

@@ -12,11 +12,13 @@ import type {
   PlannedMarkTick,
   PlannedNote,
   PlannedPart,
+  PlannedPort,
   Point,
   Rect,
   ResolvedDim,
   ResolvedMark,
   ResolvedNote,
+  Side,
 } from '#src/ir/index.ts'
 
 import {
@@ -38,6 +40,7 @@ import {
 export interface AttachmentContext {
   readonly partMap: ReadonlyMap<string, PlannedPart>
   readonly obstacles: readonly Rect[]
+  readonly groups?: readonly Rect[]
   readonly origin: Point
 }
 
@@ -108,27 +111,139 @@ export function resolveAttachmentPoint(
   return resolveRefOnPart(target, part, ctx.origin)
 }
 
+function collectDimObstacles(ctx: AttachmentContext): Rect[] {
+  if (ctx.groups) return [...ctx.obstacles, ...ctx.groups]
+  const out = [...ctx.obstacles]
+  for (const part of ctx.partMap.values()) {
+    if (part.isGroup) out.push(partScreenRect(part, ctx.origin))
+  }
+  return out
+}
+
+function rectOverlapsSpan(
+  rect: Rect,
+  lo: number,
+  hi: number,
+  vertical: boolean,
+): boolean {
+  const start = vertical ? rect.y : rect.x
+  const end = start + (vertical ? rect.h : rect.w)
+  return start < hi - 0.5 && end > lo + 0.5
+}
+
+interface EdgeBounds {
+  minEdge?: number
+  maxEdge?: number
+}
+
+function rectPerpEdges(
+  rect: Rect,
+  vertical: boolean,
+): readonly [number, number] {
+  const start = vertical ? rect.x : rect.y
+  return [start, start + (vertical ? rect.w : rect.h)]
+}
+
+function mergeEdgeBounds(
+  bounds: EdgeBounds,
+  edgeMin: number,
+  edgeMax: number,
+): void {
+  bounds.minEdge =
+    bounds.minEdge === undefined
+      ? edgeMin
+      : Math.min(bounds.minEdge, edgeMin)
+  bounds.maxEdge =
+    bounds.maxEdge === undefined
+      ? edgeMax
+      : Math.max(bounds.maxEdge, edgeMax)
+}
+
+function spanObstacleBounds(
+  obstacles: readonly Rect[],
+  lo: number,
+  hi: number,
+  vertical: boolean,
+): EdgeBounds {
+  const bounds: EdgeBounds = {}
+  for (const rect of obstacles) {
+    if (!rectOverlapsSpan(rect, lo, hi, vertical)) continue
+    const [edgeMin, edgeMax] = rectPerpEdges(rect, vertical)
+    mergeEdgeBounds(bounds, edgeMin, edgeMax)
+  }
+  return bounds
+}
+
+function pointAxisPair(
+  a: Point,
+  b: Point,
+  vertical: boolean,
+): {
+  readonly spanLo: number
+  readonly spanHi: number
+  readonly ca: number
+  readonly cb: number
+} {
+  const sa = vertical ? a[1] : a[0]
+  const sb = vertical ? b[1] : b[0]
+  return {
+    spanLo: Math.min(sa, sb),
+    spanHi: Math.max(sa, sb),
+    ca: vertical ? a[0] : a[1],
+    cb: vertical ? b[0] : b[1],
+  }
+}
+
+function offsetClearCoord(
+  ca: number,
+  cb: number,
+  offset: number,
+  edges: EdgeBounds,
+): number {
+  if (offset >= 0) {
+    const base = Math.max(ca, cb)
+    const clear = Math.max(base, edges.maxEdge ?? base)
+    return clear + Math.max(offset, 1) * UNIT
+  }
+  const base = Math.min(ca, cb)
+  const clear = Math.min(base, edges.minEdge ?? base)
+  return clear + offset * UNIT
+}
+
+function computeClearDimCoord(
+  a: Point,
+  b: Point,
+  vertical: boolean,
+  offset: number,
+  obstacles: readonly Rect[],
+): number {
+  const { spanLo, spanHi, ca, cb } = pointAxisPair(a, b, vertical)
+  const edges = spanObstacleBounds(obstacles, spanLo, spanHi, vertical)
+  return offsetClearCoord(ca, cb, offset, edges)
+}
+
 function dimLineEndpoints(
   a: Point,
   b: Point,
   vertical: boolean,
-  shift: number,
+  lineCoord: number,
 ): readonly [Point, Point] {
   if (vertical) {
     return [
-      [a[0] + shift, a[1]],
-      [a[0] + shift, b[1]],
+      [lineCoord, a[1]],
+      [lineCoord, b[1]],
     ]
   }
   return [
-    [a[0], a[1] + shift],
-    [b[0], a[1] + shift],
+    [a[0], lineCoord],
+    [b[0], lineCoord],
   ]
 }
 
 /**
  * Plans an engineering dimension line with extension lines and centered
- * label anchor.
+ * label anchor, automatically clearing any parts or groups spanning its
+ * extent.
  */
 export function planDim(
   dim: ResolvedDim,
@@ -138,8 +253,15 @@ export function planDim(
   const toPt = resolveAttachmentPoint(dim.to, ctx)
   const vertical =
     Math.abs(toPt[0] - fromPt[0]) < Math.abs(toPt[1] - fromPt[1])
-  const shift = (dim.offset ?? 1) * UNIT
-  const [a, b] = dimLineEndpoints(fromPt, toPt, vertical, shift)
+  const offset = dim.offset ?? 1
+  const lineCoord = computeClearDimCoord(
+    fromPt,
+    toPt,
+    vertical,
+    offset,
+    collectDimObstacles(ctx),
+  )
+  const [a, b] = dimLineEndpoints(fromPt, toPt, vertical, lineCoord)
   const base: PlannedDim = {
     key: dim.id,
     line: [a, b],
@@ -249,6 +371,45 @@ function resolveExplicitNoteTarget(
   return nearestOnRect(partScreenRect(part, ctx.origin), anchor)
 }
 
+const PORT_DODGE_ALONGS: readonly number[] = [0.78, 0.22, 0.85, 0.15]
+const PORT_COLLISION_PX = 10
+
+function isNearAnyPort(pt: Point, ports: readonly PlannedPort[]): boolean {
+  for (const port of ports) {
+    if (distance(pt, port.at) < PORT_COLLISION_PX) return true
+  }
+  return false
+}
+
+function asCardinalSide(side: NoteSide): Side | undefined {
+  if (side === 'n' || side === 's' || side === 'e' || side === 'w') {
+    return side
+  }
+  return undefined
+}
+
+function dodgePortPins(
+  target: Point,
+  rect: Rect,
+  side: Side,
+  ports: readonly PlannedPort[],
+): Point {
+  if (!isNearAnyPort(target, ports)) return target
+  for (const along of PORT_DODGE_ALONGS) {
+    const candidate = sidePoint(rect, side, along)
+    if (!isNearAnyPort(candidate, ports)) return candidate
+  }
+  return target
+}
+
+function noteTargetPorts(
+  to: EndpointRef | Point,
+  ctx: AttachmentContext,
+): readonly PlannedPort[] {
+  if (isPoint(to) || to.portId) return []
+  return ctx.partMap.get(to.nodeId)?.ports ?? []
+}
+
 function resolveDirectionalNote(
   note: ResolvedNote,
   ctx: AttachmentContext,
@@ -257,7 +418,13 @@ function resolveDirectionalNote(
   const distPx = (note.dist ?? 2) * UNIT
   const side =
     note.side ?? pickBestNoteSide(rect, distPx, note.text, ctx.obstacles)
-  const target = sideAnchorOnRect(rect, side)
+  const rawTarget = sideAnchorOnRect(rect, side)
+  const cardinal = asCardinalSide(side)
+  const ports = noteTargetPorts(note.to, ctx)
+  const target =
+    cardinal && ports.length > 0
+      ? dodgePortPins(rawTarget, rect, cardinal, ports)
+      : rawTarget
   const [vx, vy] = NOTE_VECTORS[side]
   return {
     target,

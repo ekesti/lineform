@@ -638,3 +638,122 @@ describe('manual layout, relative anchors, nudge, and auto-fit', () => {
     expect(scene.field.h).toBeGreaterThanOrEqual(12 * UNIT)
   })
 })
+
+describe('visual quality regressions — labeled-wire auto-gaps, lanes, iso stacks, and technical margin', () => {
+  test('auto-expands sibling gaps for labeled wires across row, col, auto, and manual layouts', () => {
+    const rowRoot = container(
+      'r',
+      'row',
+      [
+        shape('a', 'box', { size: [4, 2] }),
+        shape('b', 'box', { size: [4, 2] }),
+      ],
+      { gap: 2 },
+    )
+    const rowScene = layoutBlueprint(
+      makeAnalyzed([rowRoot], {
+        wires: [wire('w1', 'a', 'b', { label: 'xDS config' })],
+      }),
+    )
+    const ra = findPart(rowScene, 'a')
+    const rb = findPart(rowScene, 'b')
+    expect(rb.rect.x - (ra.rect.x + ra.rect.w)).toBeGreaterThanOrEqual(
+      6 * UNIT,
+    )
+
+    const colRoot = container(
+      'c',
+      'col',
+      [
+        shape('top', 'box', { size: [4, 2] }),
+        shape('bot', 'box', { size: [4, 2] }),
+      ],
+      { gap: 1 },
+    )
+    const colScene = layoutBlueprint(
+      makeAnalyzed([colRoot], {
+        wires: [wire('w2', 'top', 'bot', { label: 'SQL' })],
+      }),
+    )
+    const top = findPart(colScene, 'top')
+    const bot = findPart(colScene, 'bot')
+    expect(bot.rect.y - (top.rect.y + top.rect.h)).toBeGreaterThanOrEqual(
+      2.5 * UNIT,
+    )
+
+    const manualRoot = container('m', 'manual', [
+      shape('host', 'box', { at: [0, 0], size: [4, 2] }),
+      shape('worker', 'box', {
+        size: [4, 2],
+        anchor: { rightOf: 'host' },
+      }),
+    ])
+    const manualScene = layoutBlueprint(
+      makeAnalyzed([manualRoot], {
+        wires: [wire('w3', 'host', 'worker', { label: 'dispatch' })],
+      }),
+    )
+    const host = findPart(manualScene, 'host')
+    const worker = findPart(manualScene, 'worker')
+    expect(
+      worker.rect.x - (host.rect.x + host.rect.w),
+    ).toBeGreaterThanOrEqual(5 * UNIT)
+  })
+
+  test('keeps lanes track width balanced for large numeric domains (0..100 and 0..1000) with 1.5u bar height', () => {
+    const tl100 = container(
+      't100',
+      'lanes',
+      [
+        container(
+          'l1',
+          'lane',
+          [shape('b1', 'bar', { from: 0, to: 100, label: 'Work' })],
+          { label: 'Client' },
+        ),
+      ],
+      { ticks: ['0', '20', '40', '60', '80', '100'] },
+    )
+    const scene100 = layoutBlueprint(makeAnalyzed([tl100]))
+    expect(scene100.width).toBeLessThan(800)
+    expect(scene100.width).toBeGreaterThanOrEqual(500)
+    expect(findPart(scene100, 'b1').rect.h).toBe(1.5 * UNIT)
+
+    const tl1000 = container(
+      't1000',
+      'lanes',
+      [
+        container(
+          'l1',
+          'lane',
+          [shape('b2', 'bar', { from: 0, to: 1000, label: 'Batch' })],
+          { label: 'Worker' },
+        ),
+      ],
+      { ticks: ['0', '250', '500', '750', '1000'] },
+    )
+    const scene1000 = layoutBlueprint(makeAnalyzed([tl1000]))
+    expect(scene1000.width).toBeLessThan(800)
+  })
+
+  test('auto-clears isometric stack elevation when dz is omitted and adds technical ruler margin', () => {
+    const stackNode = container('st', 'stack', [
+      shape('bot', 'plate', { size: [10, 6] }),
+      shape('top', 'plate', { size: [10, 6] }),
+    ])
+    const isoScene = layoutBlueprint(
+      makeAnalyzed([stackNode], { projection: 'iso' }),
+    )
+    const bot = findPart(isoScene, 'bot')
+    const top = findPart(isoScene, 'top')
+    expect((top.z ?? 0) - (bot.z ?? 0)).toBeGreaterThanOrEqual(6)
+
+    const techAnalyzed: AnalyzedBlueprint = {
+      ...makeAnalyzed([shape('a', 'box', { label: 'CRDT Sync' })]),
+      variant: 'technical',
+    }
+    const techScene = layoutBlueprint(techAnalyzed)
+    expect(techScene.field.x).toBeGreaterThan(MARGIN)
+    expect(techScene.field.y).toBeGreaterThan(MARGIN)
+  })
+})

@@ -24,6 +24,9 @@ const DEFAULT_LANE_GAP = 1
 const HEADER_GAP = 1
 const AXIS_HEIGHT = 1.5
 const BAR_ROW_GAP = 0.5
+const DEFAULT_BAR_HEIGHT = 1.5
+const MIN_TRACK_WIDTH = 18
+const MAX_TRACK_WIDTH = 34
 
 interface Scale {
   readonly domainMin: number
@@ -138,13 +141,12 @@ function computeTrackWidth(
   node: ResolvedContainerNode,
   ticks: readonly string[] | undefined,
   headerW: number,
-  domainSpan: number,
 ): number {
   const offset = headerW > 0 ? headerW + HEADER_GAP : 0
   if (node.size) return Math.max(4, node.size[0] - offset)
   const tickSegments = ticks && ticks.length >= 2 ? ticks.length - 1 : 0
-  const byTicks = tickSegments * 4
-  return snapHalf(Math.max(12, byTicks, domainSpan))
+  const byTicks = Math.max(tickSegments, 4) * 5
+  return Math.max(MIN_TRACK_WIDTH, Math.min(MAX_TRACK_WIDTH, byTicks))
 }
 
 interface PlacedBar {
@@ -202,9 +204,12 @@ function computeRowMetrics(
   placed: readonly PlacedBar[],
   rowCount: number,
 ): { rowY: number[]; totalH: number } {
-  const rowH = Array.from({ length: Math.max(1, rowCount) }, () => 1)
+  const rowH = Array.from(
+    { length: Math.max(1, rowCount) },
+    () => DEFAULT_BAR_HEIGHT,
+  )
   for (const item of placed) {
-    rowH[item.row] = Math.max(rowH[item.row] ?? 1, item.h)
+    rowH[item.row] = Math.max(rowH[item.row] ?? DEFAULT_BAR_HEIGHT, item.h)
   }
   const rowY: number[] = []
   let cursor = 0
@@ -212,7 +217,10 @@ function computeRowMetrics(
     rowY.push(cursor)
     cursor += h + BAR_ROW_GAP
   }
-  return { rowY, totalH: Math.max(1, cursor - BAR_ROW_GAP) }
+  return {
+    rowY,
+    totalH: Math.max(DEFAULT_BAR_HEIGHT, cursor - BAR_ROW_GAP),
+  }
 }
 
 function finalizeLaneRows(
@@ -339,7 +347,7 @@ export function measureLanes(
   const span = Math.max(0.001, domainMax - domainMin)
   const headerW = measureHeaderWidth(node.children)
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = computeTrackWidth(node, node.ticks, headerW, span)
+  const trackW = computeTrackWidth(node, node.ticks, headerW)
   const scale: Scale = { domainMin, span, trackX, trackW }
   const { children, headers, cursorY } = layoutLanesRows(
     node,
@@ -375,7 +383,7 @@ export function measureStandaloneLane(
     ? snapHalf(Math.max(4, estimateTextWidth(node.label) + 0.8))
     : 0
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = snapHalf(Math.max(12, span))
+  const trackW = computeTrackWidth(node, undefined, headerW)
   const scale: Scale = { domainMin, span, trackX, trackW }
   const { children, height } = placeLaneChildren(node, scale, ctx)
   const header = buildLaneHeader(node, 0, height, headerW)

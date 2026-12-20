@@ -522,4 +522,84 @@ describe('semantic attachments (dim, note, mark)', () => {
     expect(must(m1, 'm1').kind).toBe('orbit')
     expect(must(m1, 'm1').r).toBe(2 * UNIT)
   })
+
+  test('planDim automatically clears intermediate boxes and groups', () => {
+    const grp = container(
+      'edge',
+      'group',
+      [
+        shape('edge.waf', 'box', { size: [4, 2] }),
+        shape('edge.cdn', 'box', { size: [4, 2] }),
+        shape('edge.auth', 'box', { size: [4, 2] }),
+      ],
+      { label: 'Edge Layer', padding: 1 },
+    )
+    const root = container(
+      'r',
+      'row',
+      [
+        shape('client', 'box', { size: [4, 2] }),
+        grp,
+        shape('api', 'box', { size: [4, 2] }),
+      ],
+      { gap: 2, align: 'center' },
+    )
+    const dims: ResolvedDim[] = [
+      {
+        id: 'd-span',
+        from: { raw: 'client.w', nodeId: 'client', side: 'w' },
+        to: { raw: 'api.e', nodeId: 'api', side: 'e' },
+        label: 'request path',
+        accent: false,
+      },
+    ]
+    const scene = layoutBlueprint(makeAnalyzed([root], { dims }))
+    const dim = must(scene.dims[0], 'dim')
+    const edgeGroup = must(
+      scene.groups.find((g) => g.scopedId === 'edge'),
+      'edge group',
+    )
+    expect(dim.line[0][1]).toBeGreaterThanOrEqual(
+      edgeGroup.rect.y + edgeGroup.rect.h + UNIT,
+    )
+    for (const part of scene.parts) {
+      expect(
+        segmentIntersectsRect(dim.line[0], dim.line[1], part.rect, 0.5),
+      ).toBe(false)
+    }
+  })
+
+  test('planNote dodges port pins on the targeted part edge', () => {
+    const root = container('m', 'manual', [
+      shape('api', 'box', {
+        at: [2, 4],
+        size: [4, 3],
+        ports: [{ id: 'err', side: 'n', along: 0.5 }],
+      }),
+    ])
+    const notes: ResolvedNote[] = [
+      {
+        id: 'n-api',
+        to: { raw: 'api', nodeId: 'api' },
+        side: 'n',
+        text: 'Primary handler',
+        n: '1',
+      },
+    ]
+    const scene = layoutBlueprint(makeAnalyzed([root], { notes }))
+    const api = must(
+      scene.parts.find((p) => p.scopedId === 'api'),
+      'api',
+    )
+    const errPort = must(
+      api.ports.find((p) => p.id === 'err'),
+      'err port',
+    )
+    const note = must(scene.notes[0], 'note')
+    const dist = Math.hypot(
+      note.target[0] - errPort.at[0],
+      note.target[1] - errPort.at[1],
+    )
+    expect(dist).toBeGreaterThanOrEqual(10)
+  })
 })

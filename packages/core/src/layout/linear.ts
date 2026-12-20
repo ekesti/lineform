@@ -14,11 +14,13 @@ import type {
   MeasuredChild,
   MeasuredNode,
 } from './types.ts'
+import { buildLabeledPairGaps, pairGapBetween } from './wire-gap.ts'
 
 const DEFAULT_GAP = 2
 const DEFAULT_WRAP_LIMIT = 24
 
 interface LineItem {
+  readonly index: number
   readonly measured: MeasuredNode
   readonly main: number
   readonly cross: number
@@ -26,6 +28,7 @@ interface LineItem {
 
 interface Line {
   readonly items: readonly LineItem[]
+  readonly gaps: readonly number[]
   readonly mainSum: number
   readonly crossMax: number
 }
@@ -44,47 +47,79 @@ function wrapLimit(node: ResolvedContainerNode, isRow: boolean): number {
   return node.cols ? node.cols * 6 : DEFAULT_WRAP_LIMIT
 }
 
-function flushLine(items: LineItem[], gap: number): Line {
+function computeLineGaps(
+  items: readonly LineItem[],
+  gap: number,
+  pairGaps: ReadonlyMap<string, number>,
+): number[] {
+  const gaps: number[] = []
+  for (let i = 0; i < items.length - 1; i += 1) {
+    const a = items[i]
+    const b = items[i + 1]
+    if (a && b) gaps.push(pairGapBetween(a.index, b.index, gap, pairGaps))
+  }
+  return gaps
+}
+
+function flushLine(
+  items: LineItem[],
+  gap: number,
+  pairGaps: ReadonlyMap<string, number>,
+): Line {
+  const gaps = computeLineGaps(items, gap, pairGaps)
   let mainSum = 0
   let crossMax = 0
   for (const item of items) {
     mainSum += item.main
     crossMax = Math.max(crossMax, item.cross)
   }
-  const totalMain =
-    items.length > 1 ? mainSum + gap * (items.length - 1) : mainSum
-  return { items, mainSum: totalMain, crossMax }
+  for (const g of gaps) mainSum += g
+  return { items, gaps, mainSum, crossMax }
 }
 
 function canFitInLine(
   currLen: number,
   currMain: number,
   itemMain: number,
-  gap: number,
+  nextGap: number,
   limit: number,
 ): boolean {
   if (currLen === 0) return true
-  return currMain + gap + itemMain <= limit
+  return currMain + nextGap + itemMain <= limit
+}
+
+function nextBucketGap(
+  bucket: readonly LineItem[],
+  item: LineItem,
+  gap: number,
+  pairGaps: ReadonlyMap<string, number>,
+): number {
+  const prev = bucket.at(-1)
+  if (!prev) return 0
+  return pairGapBetween(prev.index, item.index, gap, pairGaps)
 }
 
 function buildWrappedLines(
   items: readonly LineItem[],
   gap: number,
   limit: number,
+  pairGaps: ReadonlyMap<string, number>,
 ): Line[] {
   const lines: Line[] = []
   let bucket: LineItem[] = []
   let currMain = 0
   for (const item of items) {
-    if (!canFitInLine(bucket.length, currMain, item.main, gap, limit)) {
-      lines.push(flushLine(bucket, gap))
+    const stepGap = nextBucketGap(bucket, item, gap, pairGaps)
+    if (!canFitInLine(bucket.length, currMain, item.main, stepGap, limit)) {
+      lines.push(flushLine(bucket, gap, pairGaps))
       bucket = []
       currMain = 0
     }
-    currMain += (bucket.length > 0 ? gap : 0) + item.main
+    const addedGap = nextBucketGap(bucket, item, gap, pairGaps)
+    currMain += addedGap + item.main
     bucket.push(item)
   }
-  if (bucket.length > 0) lines.push(flushLine(bucket, gap))
+  if (bucket.length > 0) lines.push(flushLine(bucket, gap, pairGaps))
   return lines
 }
 
@@ -93,10 +128,11 @@ function buildLines(
   items: readonly LineItem[],
   isRow: boolean,
   gap: number,
+  pairGaps: ReadonlyMap<string, number>,
 ): Line[] {
   if (items.length === 0) return []
-  if (!node.wrap) return [flushLine([...items], gap)]
-  return buildWrappedLines(items, gap, wrapLimit(node, isRow))
+  if (!node.wrap) return [flushLine([...items], gap, pairGaps)]
+  return buildWrappedLines(items, gap, wrapLimit(node, isRow), pairGaps)
 }
 
 function alignOffset(
@@ -113,15 +149,14 @@ function justifyParams(
   justify: Justify,
   containerMain: number,
   line: Line,
-  gap: number,
-): { start: number; stepGap: number } {
+): { start: number; extraGap: number } {
   const extra = Math.max(0, containerMain - line.mainSum)
-  if (justify === 'center') return { start: extra / 2, stepGap: gap }
-  if (justify === 'end') return { start: extra, stepGap: gap }
+  if (justify === 'center') return { start: extra / 2, extraGap: 0 }
+  if (justify === 'end') return { start: extra, extraGap: 0 }
   if (justify === 'between' && line.items.length > 1) {
-    return { start: 0, stepGap: gap + extra / (line.items.length - 1) }
+    return { start: 0, extraGap: extra / (line.items.length - 1) }
   }
-  return { start: 0, stepGap: gap }
+  return { start: 0, extraGap: 0 }
 }
 
 function makeChildPlacement(
@@ -157,16 +192,17 @@ function placeLine(
   crossOffset: number,
   cfg: PlaceLineConfig,
 ): MeasuredChild[] {
-  const { start, stepGap } = justifyParams(
+  const { start, extraGap } = justifyParams(
     cfg.justify,
     cfg.containerMain,
     line,
-    cfg.gap,
   )
   const stretch = cfg.align === 'stretch'
   let cursor = start
   const out: MeasuredChild[] = []
-  for (const item of line.items) {
+  for (let i = 0; i < line.items.length; i += 1) {
+    const item = line.items[i]
+    if (!item) continue
     const cross =
       crossOffset + alignOffset(cfg.align, line.crossMax, item.cross)
     out.push(
@@ -179,6 +215,7 @@ function placeLine(
         stretch,
       ),
     )
+    const stepGap = (line.gaps[i] ?? cfg.gap) + extraGap
     cursor += item.main + stepGap
   }
   return out
@@ -189,10 +226,10 @@ function measureItems(
   isRow: boolean,
   ctx: MeasureContext,
 ): LineItem[] {
-  return node.children.map((child) => {
+  return node.children.map((child, index) => {
     const measured = ctx.measure(child, false)
     const { main, cross } = dimsFor(measured, isRow)
-    return { measured, main, cross }
+    return { index, measured, main, cross }
   })
 }
 
@@ -258,8 +295,9 @@ export function measureLinear(
 ): MeasuredNode {
   const isRow = node.layout === 'row'
   const gap = node.gap ?? DEFAULT_GAP
+  const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, isRow)
   const items = measureItems(node, isRow, ctx)
-  const lines = buildLines(node, items, isRow, gap)
+  const lines = buildLines(node, items, isRow, gap, pairGaps)
   const { totalMain, totalCross } = computeTotals(
     lines,
     gap,

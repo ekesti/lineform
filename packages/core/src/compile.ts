@@ -107,6 +107,20 @@ function toRenderOptions(
   return options
 }
 
+function applyVariantOverride(
+  analyzed: AnalyzedBlueprint,
+  options: CompileOptions | undefined,
+): AnalyzedBlueprint {
+  const optVariant = options?.variant
+  if (typeof optVariant === 'string') {
+    return { ...analyzed, variant: optVariant }
+  }
+  if (optVariant?.showMarginTicks) {
+    return { ...analyzed, variant: 'technical' }
+  }
+  return analyzed
+}
+
 /**
  * Compiles either a Blueprint DSL string or a structured
  * {@link BlueprintSpec} through the full parse -> analyze -> layout -> route
@@ -124,7 +138,10 @@ export function compileBlueprint(
   options?: CompileOptions,
 ): CompileResult {
   const { spec, parseDiagnostics } = resolveSpecInput(input)
-  const analyzed = analyzeBlueprint(spec, parseDiagnostics)
+  const analyzed = applyVariantOverride(
+    analyzeBlueprint(spec, parseDiagnostics),
+    options,
+  )
   const scene = layoutBlueprint(analyzed)
   const diagnostics = dedupeDiagnostics([
     parseDiagnostics,

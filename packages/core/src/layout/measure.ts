@@ -17,8 +17,8 @@ import type {
   MeasuredNode,
 } from './types.ts'
 
-const CHAR_WIDTH = 0.38
-const NOTE_CHAR_WIDTH = 0.32
+const CHAR_WIDTH = 0.43
+const NOTE_CHAR_WIDTH = 0.34
 const PORT_SPACING = 0.8
 
 /**
@@ -83,13 +83,13 @@ interface ShapeBaseMetric {
 }
 
 const SHAPE_METRICS: Record<ShapeKind, ShapeBaseMetric> = {
-  box: { minW: 4, minH: 2, padX: 1.2, noteExtraH: 0.5 },
+  box: { minW: 4, minH: 2, padX: 1.4, noteExtraH: 0.5 },
   plate: { minW: 6, minH: 6, padX: 1.5, noteExtraH: 0.5 },
-  store: { minW: 4, minH: 2.5, padX: 1.2, noteExtraH: 0.5 },
+  store: { minW: 4, minH: 2.5, padX: 1.4, noteExtraH: 0.5 },
   bus: { minW: 6, minH: 1.5, padX: 1.2, noteExtraH: 0.5 },
   chip: { minW: 4, minH: 2.5, padX: 1.5, noteExtraH: 0.5 },
   circle: { minW: 2.5, minH: 2.5, padX: 1.0, noteExtraH: 0.5 },
-  bar: { minW: 4, minH: 1, padX: 0.8, noteExtraH: 0 },
+  bar: { minW: 4, minH: 1.5, padX: 0.8, noteExtraH: 0 },
   label: { minW: 2, minH: 1, padX: 0.5, noteExtraH: 0.5 },
 }
 
@@ -111,7 +111,7 @@ function measureBarSize(node: ResolvedShapeNode): Point {
   const rangeW = hasRange
     ? Math.max(0.5, Math.abs((node.to ?? 0) - (node.from ?? 0)))
     : 4
-  return [snapHalf(rangeW), 1]
+  return [snapHalf(rangeW), 1.5]
 }
 
 function measureStandardShape(node: ResolvedShapeNode): Point {
