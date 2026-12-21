@@ -44,7 +44,7 @@ const BASE_ANALYSIS: BlueprintAnalysis = {
   usedPatterns: [],
   usedMarkers: [],
   usedShapes: [],
-  usedTones: [],
+  usedColors: [],
   hasSequence: false,
   hasSmoothCurves: false,
   nodeCount: 0,

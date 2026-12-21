@@ -1,19 +1,16 @@
 /**
- * Self-contained Blueprint SVG stylesheet with OKLab-harmonized `--bp-*`
- * semantic tone tokens, variant styling, glyph-tight text halos, natural
- * display scale caps, smooth drafting animations, interactive focus/dim
- * states, and `prefers-reduced-motion` support.
+ * Self-contained Blueprint SVG stylesheet with Cosmofi default & 8 curated
+ * ANSI color themes, custom CSS color support, variant styling, glyph-tight
+ * text halos, natural display scale caps, smooth drafting animations,
+ * interactive focus/dim states, and `prefers-reduced-motion` support.
  */
+
+import { BUILTIN_THEMES_CSS } from './themes.ts'
 
 export const BLUEPRINT_CSS = `
 .bp-svg {
   --_ink: var(--bp-ink, light-dark(#1e1e1e, #e4e4e4));
   --_paper: var(--bp-paper, light-dark(#ffffff, #181818));
-  --_accent: var(--bp-accent, light-dark(#2563eb, #60a5fa));
-  --_ok: var(--bp-ok, light-dark(#15803d, #4ade80));
-  --_warn: var(--bp-warn, light-dark(#b45309, #fbbf24));
-  --_danger: var(--bp-danger, light-dark(#b91c1c, #f87171));
-  --_info: var(--bp-info, light-dark(#0369a1, #38bdf8));
   --_border: var(--bp-border, color-mix(in oklab, var(--_ink) 22%, transparent));
   --_muted: var(--bp-muted, color-mix(in oklab, var(--_ink) 64%, var(--_paper)));
   --_overlay: var(--bp-overlay, #0f1115);
@@ -40,6 +37,8 @@ export const BLUEPRINT_CSS = `
   font-family: var(--_font);
 }
 
+${BUILTIN_THEMES_CSS}
+
 .bp-fs-canvas .bp-svg,
 .bp-fs-stage .bp-svg {
   max-width: none;
@@ -47,24 +46,33 @@ export const BLUEPRINT_CSS = `
   height: 100%;
 }
 
-/* Harmonized semantic tone bindings (WCAG AA >= 4.5:1 light & dark) */
-.tone-accent {
-  --_tone: var(--_accent);
+/* Standard ANSI & accent color bindings */
+.color-black {
+  --_color: var(--bp-ansi-black);
 }
-.tone-ok {
-  --_tone: var(--_ok);
+.color-red {
+  --_color: var(--bp-ansi-red);
 }
-.tone-warn {
-  --_tone: var(--_warn);
+.color-green {
+  --_color: var(--bp-ansi-green);
 }
-.tone-danger {
-  --_tone: var(--_danger);
+.color-yellow {
+  --_color: var(--bp-ansi-yellow);
 }
-.tone-info {
-  --_tone: var(--_info);
+.color-blue {
+  --_color: var(--bp-ansi-blue);
 }
-.tone-muted {
-  --_tone: var(--_muted);
+.color-magenta {
+  --_color: var(--bp-ansi-magenta);
+}
+.color-cyan {
+  --_color: var(--bp-ansi-cyan);
+}
+.color-white {
+  --_color: var(--bp-ansi-white);
+}
+.color-accent {
+  --_color: var(--_accent);
 }
 
 .bp-variant-technical {
@@ -152,8 +160,8 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
-.bp-arrow:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted) {
-  stroke: var(--_tone);
+.bp-arrow.has-color {
+  stroke: var(--_color);
 }
 
 .bp-marker-dot {
@@ -178,9 +186,8 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
-.bp-group:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-group-frame {
-  stroke: var(--_tone);
+.bp-group.has-color .bp-group-frame {
+  stroke: var(--_color);
 }
 
 .bp-group-label {
@@ -191,9 +198,8 @@ export const BLUEPRINT_CSS = `
   dominant-baseline: central;
 }
 
-.bp-group:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-group-label {
-  fill: var(--_tone);
+.bp-group.has-color .bp-group-label {
+  fill: var(--_color);
 }
 
 .bp-group-badge-bg,
@@ -213,19 +219,15 @@ export const BLUEPRINT_CSS = `
   dominant-baseline: central;
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-node-badge-bg,
-.bp-group:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-group-badge-bg {
-  fill: color-mix(in oklab, var(--_paper) 94%, var(--_tone));
-  stroke: color-mix(in oklab, var(--_tone) 55%, var(--_paper));
+.bp-part.has-color .bp-node-badge-bg,
+.bp-group.has-color .bp-group-badge-bg {
+  fill: color-mix(in oklab, var(--_paper) 94%, var(--_color));
+  stroke: color-mix(in oklab, var(--_color) 55%, var(--_paper));
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-node-badge,
-.bp-group:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-group-badge {
-  fill: var(--_tone);
+.bp-part.has-color .bp-node-badge,
+.bp-group.has-color .bp-group-badge {
+  fill: var(--_color);
 }
 
 .bp-mark :is(circle, path) {
@@ -249,9 +251,8 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
-.bp-mark:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  :is(circle, path) {
-  stroke: var(--_tone);
+.bp-mark.has-color :is(circle, path) {
+  stroke: var(--_color);
 }
 
 .bp-mark .bp-satellite {
@@ -284,9 +285,8 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
-.bp-wire:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-draw {
-  stroke: var(--_tone);
+.bp-wire.has-color .bp-draw {
+  stroke: var(--_color);
 }
 
 .bp-wire.is-dashed .bp-draw,
@@ -304,9 +304,8 @@ export const BLUEPRINT_CSS = `
   opacity: 0;
 }
 
-.bp-wire:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-pulse {
-  stroke: var(--_tone);
+.bp-wire.has-color .bp-pulse {
+  stroke: var(--_color);
 }
 
 .bp-riser-pin {
@@ -320,9 +319,8 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
-.bp-wire:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-riser-pin {
-  stroke: var(--_tone);
+.bp-wire.has-color .bp-riser-pin {
+  stroke: var(--_color);
 }
 
 .bp-wire-pill {
@@ -340,14 +338,12 @@ export const BLUEPRINT_CSS = `
   dominant-baseline: central;
 }
 
-.bp-wire-label-group:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-wire-pill {
-  stroke: color-mix(in oklab, var(--_tone) 55%, var(--_paper));
+.bp-wire-label-group.has-color .bp-wire-pill {
+  stroke: color-mix(in oklab, var(--_color) 55%, var(--_paper));
 }
 
-.bp-wire-label-group:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-wire-label {
-  fill: var(--_tone);
+.bp-wire-label-group.has-color .bp-wire-label {
+  fill: var(--_color);
 }
 
 .bp-face {
@@ -509,7 +505,7 @@ export const BLUEPRINT_CSS = `
 }
 
 .bp-packet-cell-tint {
-  fill: color-mix(in oklab, var(--_tone, var(--_accent)) 8%, transparent);
+  fill: color-mix(in oklab, var(--_color, var(--_accent)) 8%, transparent);
   stroke: none;
 }
 
@@ -524,9 +520,8 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
-.bp-lifeline:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-lifeline-rail {
-  stroke: var(--_tone);
+.bp-lifeline.has-color .bp-lifeline-rail {
+  stroke: var(--_color);
 }
 
 .bp-seq-frame-box {
@@ -569,14 +564,13 @@ export const BLUEPRINT_CSS = `
   stroke-dasharray: 4 3;
 }
 
-.bp-seq-frame:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
+.bp-seq-frame.has-color
   :is(.bp-seq-frame-box, .bp-seq-frame-tab, .bp-seq-frame-div) {
-  stroke: var(--_tone);
+  stroke: var(--_color);
 }
 
-.bp-seq-frame:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-seq-frame-tab {
-  fill: color-mix(in oklab, var(--_tone) 12%, var(--_paper));
+.bp-seq-frame.has-color .bp-seq-frame-tab {
+  fill: color-mix(in oklab, var(--_color) 12%, var(--_paper));
 }
 
 .bp-port-pin {
@@ -644,51 +638,42 @@ export const BLUEPRINT_CSS = `
   stroke: color-mix(in oklab, var(--_accent) 65%, var(--_paper));
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-face {
-  stroke: var(--_tone);
+.bp-part.has-color .bp-face {
+  stroke: var(--_color);
   stroke-width: calc(1.65 * var(--bp-sw));
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted):not(.fill-solid)
-  .bp-face {
-  fill: color-mix(in oklab, var(--_tone) 6%, var(--_paper));
+.bp-part.has-color:not(.fill-solid) .bp-face {
+  fill: color-mix(in oklab, var(--_color) 6%, var(--_paper));
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted):not(.fill-solid)
-  :is(.bp-label, .bp-note) {
-  stroke: color-mix(in oklab, var(--_tone) 6%, var(--_paper));
+.bp-part.has-color:not(.fill-solid) :is(.bp-label, .bp-note) {
+  stroke: color-mix(in oklab, var(--_color) 6%, var(--_paper));
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-record-header {
-  fill: color-mix(in oklab, var(--_tone) 12%, var(--_paper));
+.bp-part.has-color .bp-record-header {
+  fill: color-mix(in oklab, var(--_color) 12%, var(--_paper));
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  :is(.bp-slab, .bp-slab-wall) {
-  fill: color-mix(in oklab, var(--_tone) 32%, var(--_paper));
+.bp-part.has-color :is(.bp-slab, .bp-slab-wall) {
+  fill: color-mix(in oklab, var(--_color) 32%, var(--_paper));
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  :is(.bp-slab, .bp-slab-edge) {
-  stroke: var(--_tone);
+.bp-part.has-color :is(.bp-slab, .bp-slab-edge) {
+  stroke: var(--_color);
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-iso-band {
-  stroke: color-mix(in oklab, var(--_tone) 65%, var(--_paper));
+.bp-part.has-color .bp-iso-band {
+  stroke: color-mix(in oklab, var(--_color) 65%, var(--_paper));
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  :is(.bp-state-dot) {
-  fill: var(--_tone);
-  stroke: var(--_tone);
+.bp-part.has-color .bp-state-dot {
+  fill: var(--_color);
+  stroke: var(--_color);
 }
 
-.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-state-ring {
-  stroke: var(--_tone);
+.bp-part.has-color .bp-state-ring {
+  stroke: var(--_color);
 }
 
 .bp-label {
@@ -759,11 +744,9 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
-.bp-dim:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  path,
-.bp-dim-ext-group:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  path {
-  stroke: var(--_tone);
+.bp-dim.has-color path,
+.bp-dim-ext-group.has-color path {
+  stroke: var(--_color);
 }
 
 .bp-dim-label {
@@ -779,9 +762,8 @@ export const BLUEPRINT_CSS = `
   fill: var(--_accent);
 }
 
-.bp-dim:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-dim-label {
-  fill: var(--_tone);
+.bp-dim.has-color .bp-dim-label {
+  fill: var(--_color);
 }
 
 .bp-callout path {

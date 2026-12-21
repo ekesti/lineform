@@ -35,7 +35,13 @@ import {
 } from './sketch.ts'
 import { BLUEPRINT_CSS } from './styles.ts'
 import { renderGlyphText } from './text.ts'
-import { resolveTone, toneClass } from './tone.ts'
+import {
+  BLUEPRINT_THEMES,
+  BUILTIN_THEMES_CSS,
+  createTheme,
+  renderThemeCss,
+  resolveTheme,
+} from './themes.ts'
 import {
   STYLE_VARIANTS,
   createVariant,
@@ -46,10 +52,13 @@ export const SVG_MODULE_READY = true as const
 
 export {
   BLUEPRINT_CSS,
+  BLUEPRINT_THEMES,
+  BUILTIN_THEMES_CSS,
   ISO_SLAB_RADIUS,
   ISO_STORE_LIFT_PX,
   ISO_STORE_MAX_RADIUS,
   STYLE_VARIANTS,
+  createTheme,
   createVariant,
   escapeXml,
   fmt,
@@ -64,7 +73,8 @@ export {
   renderIsoSlab,
   renderPart,
   renderSvg,
-  resolveTone,
+  renderThemeCss,
+  resolveTheme,
   resolveVariant,
   sanitizeHref,
   sanitizeIdPrefix,
@@ -73,7 +83,6 @@ export {
   sketchLine,
   sketchPolyline,
   sketchRect,
-  toneClass,
   wrapIsoPlane,
 }
 
@@ -83,4 +92,9 @@ export type { RenderSvgOptions } from './render.ts'
 export type { ShapeRenderContext } from './shapes.ts'
 export type { SketchOptions } from './sketch.ts'
 export type { GlyphTextOptions } from './text.ts'
+export type {
+  BlueprintTheme,
+  CreateThemeOverrides,
+  ThemePalette,
+} from './themes.ts'
 export type { StyleVariantConfig } from './variants.ts'

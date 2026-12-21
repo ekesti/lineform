@@ -4,7 +4,13 @@
  */
 
 import { findClosest } from '#src/analyze/levenshtein.ts'
+import {
+  COLOR_ALIASES,
+  COLOR_NAMES,
+  isValidColorValue,
+} from '#src/ir/index.ts'
 import type {
+  ColorValue,
   Point,
   PortObjectSpec,
   PortSpec,
@@ -18,6 +24,14 @@ import type {
 } from './parser-cursor.ts'
 import { SIDES } from './tokens.ts'
 
+function suggestAttrKey(
+  key: string,
+  allowed: ReadonlySet<string>,
+): string | undefined {
+  if (key === 'tone' && allowed.has('color')) return 'color'
+  return findClosest(key, allowed)
+}
+
 /**
  * Reports an unknown attribute key diagnostic with a Levenshtein hint/fix
  * when a close valid key exists.
@@ -28,7 +42,7 @@ export function reportUnknownAttr(
   allowed: ReadonlySet<string>,
   context: string,
 ): void {
-  const suggestion = findClosest(attr.key, allowed)
+  const suggestion = suggestAttrKey(attr.key, allowed)
   const hint = suggestion
     ? `did you mean '${suggestion}'?`
     : `allowed attributes: ${[...allowed].join(', ')}`
@@ -94,6 +108,54 @@ export function asEnum<T extends string>(
   const raw = extractRawText(val)
   if (raw !== undefined && allowed.has(raw as T)) return raw as T
   reportInvalidEnum(cursor, val, raw, allowed, label)
+  return undefined
+}
+
+function suggestColorName(raw: string | undefined): string | undefined {
+  if (!raw) return undefined
+  const lower = raw.trim().toLowerCase()
+  return COLOR_ALIASES[lower] ?? findClosest(lower, COLOR_NAMES)
+}
+
+function reportInvalidColor(
+  cursor: ParserCursor,
+  val: AttrValue,
+  raw: string | undefined,
+  label: string,
+): void {
+  const suggestion = suggestColorName(raw)
+  const hint = suggestion
+    ? `did you mean '${suggestion}'?`
+    : 'expected an ANSI color (black, red, green, yellow, blue, magenta, cyan, white), \'accent\', or a safe CSS color literal (e.g. "#e06c75")'
+  const fix = suggestion
+    ? {
+        message: `replace '${raw}' with '${suggestion}'`,
+        span: val.span,
+        replacement: suggestion,
+      }
+    : undefined
+  cursor.error(
+    'BP1012',
+    `invalid ${label} '${raw ?? val.kind}'`,
+    val.span,
+    hint,
+    fix,
+  )
+}
+
+/**
+ * Validates and extracts an ANSI color name, `'accent'`, or safe CSS color
+ * literal from an attribute, emitting `BP1012` with alias/Levenshtein
+ * suggestions on mismatch.
+ */
+export function asColor(
+  cursor: ParserCursor,
+  val: AttrValue,
+  label = 'color',
+): ColorValue | undefined {
+  const raw = extractRawText(val)
+  if (raw !== undefined && isValidColorValue(raw)) return raw.trim()
+  reportInvalidColor(cursor, val, raw, label)
   return undefined
 }
 

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
-import { compileBlueprint, resolveTone, toneClass } from '#src/index.ts'
+import {
+  BLUEPRINT_THEMES,
+  colorClass,
+  compileBlueprint,
+  resolveColor,
+} from '#src/index.ts'
 import type {
   BlueprintScene,
   PlannedPart,
@@ -75,10 +80,10 @@ const ETCH_SEQUENCE_FRAME = `
 title "Etch End-to-End Frame Lifecycle"
 
 sequence {
-  os: participant "OS / VSync" tone=info
-  l1: participant "L1 Surface" tone=accent
-  l2: participant "L2 ui.Root" tone=ok
-  rdg: participant "RDG Compiler" tone=warn
+  os: participant "OS / VSync" color=blue
+  l1: participant "L1 Surface" color=accent
+  l2: participant "L2 ui.Root" color=green
+  rdg: participant "RDG Compiler" color=yellow
   gpu: participant "GPU Backend"
 
   os -> l1 "SurfaceEvent"
@@ -106,19 +111,19 @@ title "Etch GPU Backend Fallback State Machine"
 
 auto dir=lr gap=3 {
   init: start "Start"
-  startup: box "StartupGPU" tone=info
-  active: box "ActiveGPU" tone=ok badge="HW"
-  retry: box "SingleGPURetry" tone=warn
-  sw: box "Software" tone=danger badge="SW"
+  startup: box "StartupGPU" color=blue
+  active: box "ActiveGPU" color=green badge="HW"
+  retry: box "SingleGPURetry" color=yellow
+  sw: box "Software" color=red badge="SW"
   done: end "Done"
 
   init -> startup curve=smooth
-  startup -> active "Init OK" curve=smooth tone=ok
-  startup -> sw "Init failed" curve=smooth tone=danger
-  active -> retry "ErrDeviceLost" curve=smooth tone=warn
-  retry -> active "Recreate OK" curve=smooth tone=ok
-  active -> sw "Early error" curve=smooth tone=danger
-  retry -> sw "Retry failed" curve=smooth tone=danger
+  startup -> active "Init OK" curve=smooth color=green
+  startup -> sw "Init failed" curve=smooth color=red
+  active -> retry "ErrDeviceLost" curve=smooth color=yellow
+  retry -> active "Recreate OK" curve=smooth color=green
+  active -> sw "Early error" curve=smooth color=red
+  retry -> sw "Retry failed" curve=smooth color=red
   sw -> done curve=smooth
 }
 `
@@ -167,10 +172,10 @@ const ETCH_PACKET_AND_RECORDS = `
 title "Etch Wire Protocol & GPUScene Schema"
 
 col gap=2.5 align=center {
-  hdr: packet "ETCHFRM2 Frame Header" fields=["magic:16", "ver:8", "flags:8", "len:32", "crc:32"] tone=accent
+  hdr: packet "ETCHFRM2 Frame Header" fields=["magic:16", "ver:8", "flags:8", "len:32", "crc:32"] color=accent
   row gap=4 align=start {
-    scene: record "GPUScene" tone=info badge="SoA" fields=["draws: u32", "instances: u32", "damage: rect[]", "blur_passes: u16"]
-    stats: record "FrameStats" tone=ok badge="120Hz" fields=["compile_ns: u64", "encode_ns: u64", "present_ns: u64", "uploaded: u64"]
+    scene: record "GPUScene" color=blue badge="SoA" fields=["draws: u32", "instances: u32", "damage: rect[]", "blur_passes: u16"]
+    stats: record "FrameStats" color=green badge="120Hz" fields=["compile_ns: u64", "encode_ns: u64", "present_ns: u64", "uploaded: u64"]
   }
 }
 
@@ -281,10 +286,11 @@ function collectCanvasClips(scene: BlueprintScene): string[] {
 }
 
 describe('Etch parity & geometric regression suite', () => {
-  test('re-exports semantic tone helpers from public core entrypoint', () => {
-    expect(resolveTone('ok', false)).toBe('ok')
-    expect(resolveTone(undefined, true)).toBe('accent')
-    expect(toneClass('warn')).toBe('tone-warn')
+  test('re-exports ANSI color & theme helpers from public core entrypoint', () => {
+    expect(resolveColor('green', false)).toBe('green')
+    expect(resolveColor(undefined, true)).toBe('accent')
+    expect(colorClass('yellow')).toBe('color-yellow')
+    expect(BLUEPRINT_THEMES.cosmofi.dark.magenta).toBe('#C88DA5')
   })
 
   for (const fixture of FIXTURES) {
@@ -326,9 +332,9 @@ describe('Etch parity & geometric regression suite', () => {
 
     const sm = compileBlueprint(ETCH_GPU_STATE_MACHINE)
     expect(sm.scene.analysis.hasSmoothCurves).toBe(true)
-    expect(sm.svg).toContain('tone-ok')
-    expect(sm.svg).toContain('tone-warn')
-    expect(sm.svg).toContain('tone-danger')
+    expect(sm.svg).toContain('color-green')
+    expect(sm.svg).toContain('color-yellow')
+    expect(sm.svg).toContain('color-red')
 
     const pkt = compileBlueprint(ETCH_PACKET_AND_RECORDS)
     expect(pkt.svg).toContain('is-packet')

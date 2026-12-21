@@ -20,7 +20,6 @@ import type {
   Side,
   Span,
   StateKind,
-  Tone,
   Variant,
   WireCurve,
   WireStyle,
@@ -104,15 +103,6 @@ export const SHAPE_ALIASES: Readonly<Record<string, ShapeAlias>> = {
 export const SEQUENCE_FRAME_KINDS: ReadonlySet<SequenceFrameKind> = new Set(
   ['alt', 'else', 'loop', 'opt'],
 )
-
-export const TONES: ReadonlySet<Tone> = new Set([
-  'accent',
-  'ok',
-  'warn',
-  'danger',
-  'info',
-  'muted',
-])
 
 export const WIRE_CURVES: ReadonlySet<WireCurve> = new Set([
   'ortho',

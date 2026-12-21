@@ -196,7 +196,7 @@ function makeGraphScene(): BlueprintScene {
       usedPatterns: [],
       usedMarkers: ['arrow'],
       usedShapes: ['box', 'chip', 'store', 'circle'],
-      usedTones: [],
+      usedColors: [],
       hasSequence: false,
       hasSmoothCurves: false,
       nodeCount: 5,
@@ -295,7 +295,7 @@ describe('hover vs pin precedence and inspector', () => {
     expect(getInspectorInfo(makeGraphScene(), 'nope')).toBeUndefined()
   })
 
-  test('getInspectorInfo surfaces tone, badge, state, and parsedFields', () => {
+  test('getInspectorInfo surfaces color, badge, state, and parsedFields', () => {
     const base = makeGraphScene()
     const enriched: BlueprintScene = {
       ...base,
@@ -308,7 +308,7 @@ describe('hover vs pin precedence and inspector', () => {
           rect: { x: 20, y: 240, w: 140, h: 72 },
           fill: 'none',
           accent: false,
-          tone: 'info',
+          color: 'blue',
           badge: 'PK',
           label: 'User',
           parsedFields: [
@@ -324,7 +324,7 @@ describe('hover vs pin precedence and inspector', () => {
           rect: { x: 200, y: 240, w: 24, h: 24 },
           fill: 'none',
           accent: false,
-          tone: 'ok',
+          color: 'green',
           state: 'terminal',
           ports: [],
         },
@@ -333,7 +333,7 @@ describe('hover vs pin precedence and inspector', () => {
 
     const userInfo = getInspectorInfo(enriched, 'user')
     expect(userInfo).toMatchObject({
-      tone: 'info',
+      color: 'blue',
       badge: 'PK',
       fields: [
         { name: 'id', type: 'uuid' },
@@ -342,7 +342,7 @@ describe('hover vs pin precedence and inspector', () => {
     })
 
     const endInfo = getInspectorInfo(enriched, 'endState')
-    expect(endInfo).toMatchObject({ tone: 'ok', state: 'terminal' })
+    expect(endInfo).toMatchObject({ color: 'green', state: 'terminal' })
   })
 
   test('traces self-loops and multi-message sequence wires without infinite loops', () => {

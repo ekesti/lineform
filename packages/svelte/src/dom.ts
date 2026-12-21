@@ -323,7 +323,7 @@ function hasInspectorText(info: InspectorInfo): boolean {
 
 function hasInspectorMeta(info: InspectorInfo): boolean {
   if (info.fields && info.fields.length > 0) return true
-  return Boolean(info.tone ?? info.badge ?? info.state)
+  return Boolean(info.color ?? info.badge ?? info.state)
 }
 
 function hasInspectorRelations(info: InspectorInfo): boolean {

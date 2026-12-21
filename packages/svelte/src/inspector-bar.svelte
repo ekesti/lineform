@@ -53,9 +53,9 @@
             {#if info.state}
               <span class="bp-inspector-tag">{info.state}</span>
             {/if}
-            {#if info.tone}
-              <span class={['bp-inspector-tone', `is-tone-${info.tone}`]}>
-                {info.tone}
+            {#if info.color}
+              <span class="bp-inspector-color">
+                {info.color}
               </span>
             {/if}
             {#if info.badge}
@@ -112,12 +112,7 @@
               <div class="bp-inspector-group">
                 <span class="bp-inspector-key">Fields</span>
                 {#each fields as field, index (`${field.name}-${index}`)}
-                  <span
-                    class={[
-                      'bp-field-chip',
-                      field.tone ? `is-tone-${field.tone}` : '',
-                    ]}
-                  >
+                  <span class="bp-field-chip">
                     <span class="bp-field-name">{field.name}</span>
                     {#if field.type}
                       <span class="bp-field-meta">: {field.type}</span>
@@ -182,19 +177,6 @@
 
 <style>
   .bp-inspector {
-    --_tone-ok: var(--_ok, var(--bp-ok, light-dark(#15803d, #4ade80)));
-    --_tone-warn: var(
-      --_warn,
-      var(--bp-warn, light-dark(#b45309, #fbbf24))
-    );
-    --_tone-danger: var(
-      --_danger,
-      var(--bp-danger, light-dark(#b91c1c, #f87171))
-    );
-    --_tone-info: var(
-      --_info,
-      var(--bp-info, light-dark(#0369a1, #38bdf8))
-    );
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
@@ -250,7 +232,7 @@
     text-transform: lowercase;
   }
 
-  .bp-inspector-tone,
+  .bp-inspector-color,
   .bp-inspector-badge {
     padding: 0.08rem 0.38rem;
     border: 1px solid var(--_border);
@@ -266,40 +248,16 @@
     color: var(--_accent);
   }
 
-  .bp-inspector-tone {
-    --_chip-tone: var(--_accent);
+  .bp-inspector-color {
+    --_chip-color: var(--_accent);
     border-color: color-mix(
       in oklab,
-      var(--_chip-tone) 50%,
+      var(--_chip-color) 50%,
       var(--_border)
     );
-    background: color-mix(in oklab, var(--_chip-tone) 10%, var(--_paper));
-    color: var(--_chip-tone);
+    background: color-mix(in oklab, var(--_chip-color) 10%, var(--_paper));
+    color: var(--_chip-color);
     text-transform: lowercase;
-  }
-
-  .is-tone-accent {
-    --_chip-tone: var(--_accent);
-  }
-
-  .is-tone-ok {
-    --_chip-tone: var(--_tone-ok);
-  }
-
-  .is-tone-warn {
-    --_chip-tone: var(--_tone-warn);
-  }
-
-  .is-tone-danger {
-    --_chip-tone: var(--_tone-danger);
-  }
-
-  .is-tone-info {
-    --_chip-tone: var(--_tone-info);
-  }
-
-  .is-tone-muted {
-    --_chip-tone: var(--_muted);
   }
 
   .bp-inspector-actions {
@@ -412,14 +370,6 @@
 
   .bp-field-chip {
     color: var(--_ink);
-  }
-
-  .bp-field-chip[class*='is-tone-'] {
-    border-color: color-mix(
-      in oklab,
-      var(--_chip-tone) 50%,
-      var(--_border)
-    );
   }
 
   .bp-field-name {

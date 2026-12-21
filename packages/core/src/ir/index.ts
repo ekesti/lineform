@@ -1,9 +1,58 @@
+import {
+  ANSI_COLORS,
+  ANSI_COLOR_SET,
+  BUILTIN_THEME_NAMES,
+  BUILTIN_THEME_SET,
+  COLOR_ALIASES,
+  COLOR_NAMES,
+  DEFAULT_THEME_NAME,
+  colorClass,
+  colorMarkerSuffix,
+  colorStyleDeclaration,
+  isAnsiColor,
+  isColorName,
+  isSafeCssColor,
+  isValidColorValue,
+  joinStyleDecls,
+  resolveColor,
+  withColorClasses,
+} from './color.ts'
 import { applyFix, formatDiagnostic, hasErrors } from './diagnostics.ts'
 import { LineIndex, mergeSpans } from './span.ts'
 
 export const IR_SCHEMA_VERSION = 1 as const
 
-export { LineIndex, applyFix, formatDiagnostic, hasErrors, mergeSpans }
+export {
+  ANSI_COLORS,
+  ANSI_COLOR_SET,
+  BUILTIN_THEME_NAMES,
+  BUILTIN_THEME_SET,
+  COLOR_ALIASES,
+  COLOR_NAMES,
+  DEFAULT_THEME_NAME,
+  LineIndex,
+  applyFix,
+  colorClass,
+  colorMarkerSuffix,
+  colorStyleDeclaration,
+  formatDiagnostic,
+  hasErrors,
+  isAnsiColor,
+  isColorName,
+  isSafeCssColor,
+  isValidColorValue,
+  joinStyleDecls,
+  mergeSpans,
+  resolveColor,
+  withColorClasses,
+}
+
+export type {
+  AnsiColor,
+  BuiltinThemeName,
+  ColorName,
+  ColorValue,
+} from './color.ts'
 
 export type { Position, Span } from './span.ts'
 export type {
@@ -43,7 +92,6 @@ export type {
   Side,
   StateKind,
   StepSpec,
-  Tone,
   Variant,
   WireCurve,
   WireSpec,

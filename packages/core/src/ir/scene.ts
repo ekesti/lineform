@@ -3,6 +3,7 @@
  * (`BlueprintAnalysis`), and laid-out/routed scene (`BlueprintScene`).
  */
 
+import type { ColorValue } from './color.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { Span } from './span.ts'
 import type {
@@ -24,7 +25,6 @@ import type {
   ShapeKind,
   Side,
   StateKind,
-  Tone,
   Variant,
   WireCurve,
   WireStyle,
@@ -60,7 +60,7 @@ export interface BlueprintAnalysis {
   readonly usedPatterns: readonly Fill[]
   readonly usedMarkers: readonly MarkerKind[]
   readonly usedShapes: readonly ShapeKind[]
-  readonly usedTones: readonly Tone[]
+  readonly usedColors: readonly ColorValue[]
   readonly hasSequence: boolean
   readonly hasSmoothCurves: boolean
   readonly nodeCount: number
@@ -111,7 +111,7 @@ export interface ResolvedNodeCommon {
   readonly rowSpan?: number
   readonly fill: Fill
   readonly accent: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly badge?: string
   readonly align?: Align
   readonly border?: GroupBorder
@@ -183,7 +183,7 @@ export interface ResolvedWire {
   readonly at?: Point
   readonly layer?: string
   readonly accent: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly span?: Span
 }
 
@@ -197,7 +197,7 @@ export interface ResolvedDim {
   readonly label?: string
   readonly offset?: number
   readonly accent: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
   readonly span?: Span
 }
@@ -229,7 +229,7 @@ export interface ResolvedMark {
   readonly ticks?: number
   readonly labels?: readonly string[]
   readonly accent: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
   readonly span?: Span
 }
@@ -265,6 +265,8 @@ export interface ResolvedLayer {
 export interface AnalyzedBlueprint {
   readonly spec: BlueprintSpec
   readonly variant: Variant
+  readonly theme?: string
+  readonly accent?: ColorValue
   readonly projection: Projection
   readonly seed: number
   readonly title?: string
@@ -308,7 +310,7 @@ export interface PlannedPart {
   readonly rect: Rect
   readonly fill: Fill
   readonly accent: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly label?: string
   readonly note?: string
   readonly detail?: string
@@ -356,7 +358,7 @@ export interface PlannedWire {
   readonly under?: string
   readonly layer?: string
   readonly accent: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly span?: Span
 }
 
@@ -371,7 +373,7 @@ export interface PlannedDim {
   readonly labelAt: Point
   readonly vertical: boolean
   readonly accent: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
 }
 
@@ -408,7 +410,7 @@ export interface PlannedMark {
   readonly to?: Point
   readonly ticks: readonly PlannedMarkTick[]
   readonly accent: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
 }
 
@@ -420,7 +422,7 @@ export interface PlannedLifeline {
   readonly x: number
   readonly y1: number
   readonly y2: number
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
 }
 
@@ -436,7 +438,7 @@ export interface PlannedSequenceFrame {
   readonly label?: string
   readonly dividerYs?: readonly number[]
   readonly dividerLabels?: readonly string[]
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
 }
 
@@ -471,6 +473,8 @@ export interface BlueprintScene {
   readonly height: number
   readonly field: Rect
   readonly variant: Variant
+  readonly theme?: string
+  readonly accent?: ColorValue
   readonly iso: boolean
   readonly seed: number
   readonly title?: string

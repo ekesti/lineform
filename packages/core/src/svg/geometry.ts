@@ -4,6 +4,7 @@
  * `diamond`, `cards`, `record`, `packet`) and sketch-variant outlines.
  */
 
+import { colorClass, colorStyleDeclaration } from '../ir/index.ts'
 import type {
   FieldEntry,
   Fill,
@@ -20,7 +21,6 @@ import {
   sketchRect,
 } from './sketch.ts'
 import { renderGlyphText, renderWordsInBox } from './text.ts'
-import { toneClass } from './tone.ts'
 import type { StyleVariantConfig } from './variants.ts'
 
 /**
@@ -453,9 +453,14 @@ function renderPacketCellWash(
   topY: number,
   cellH: number,
 ): string {
-  const toneCls = toneClass(field.tone, false)
-  if (!toneCls) return ''
-  return `<rect class="bp-packet-cell-tint ${toneCls}" x="${fmt(cx + 0.5)}" y="${fmt(topY + 0.5)}" width="${fmt(Math.max(1, cw - 1))}" height="${fmt(Math.max(1, cellH - 1))}" />`
+  if (field.color === undefined) return ''
+  const cls = colorClass(field.color, false)
+  const style = colorStyleDeclaration(field.color, false)
+  const className = cls
+    ? `bp-packet-cell-tint has-color ${cls}`
+    : 'bp-packet-cell-tint has-color'
+  const styleAttr = style ? ` style="${escapeXml(style)}"` : ''
+  return `<rect class="${className}"${styleAttr} x="${fmt(cx + 0.5)}" y="${fmt(topY + 0.5)}" width="${fmt(Math.max(1, cw - 1))}" height="${fmt(Math.max(1, cellH - 1))}" />`
 }
 
 function renderPacketCellLabels(

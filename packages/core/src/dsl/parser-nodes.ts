@@ -9,6 +9,7 @@ import type {
   Align,
   ArrowKind,
   AutoDir,
+  ColorValue,
   ContainerNodeSpec,
   Fill,
   GroupBorder,
@@ -22,7 +23,6 @@ import type {
   ShapeNodeSpec,
   Span,
   StateKind,
-  Tone,
   WireCurve,
   WireSpec,
   WireStyle,
@@ -30,6 +30,7 @@ import type {
 
 import {
   asBoolean,
+  asColor,
   asEnum,
   asIdPair,
   asNumber,
@@ -51,7 +52,6 @@ import {
   JUSTIFIES,
   NODE_FLAG_KEYS,
   STATE_KINDS,
-  TONES,
   WIRE_CURVES,
   WIRE_STYLES,
 } from './tokens.ts'
@@ -81,7 +81,7 @@ interface MutableNodeCommon {
   rowSpan?: number
   fill?: Fill
   accent?: boolean
-  tone?: Tone
+  color?: ColorValue
   badge?: string
   align?: Align
   border?: GroupBorder
@@ -130,7 +130,7 @@ interface MutableWire {
   at?: Point
   layer?: string
   accent?: boolean
-  tone?: Tone
+  color?: ColorValue
   span?: Span
 }
 
@@ -224,11 +224,11 @@ const COMMON_HANDLERS: Readonly<Record<string, CommonHandler>> = {
   accent: (c, n, a) => {
     n.accent = asBoolean(c, a.value, a.rawKey) ?? n.accent
   },
-  tone: (c, n, a) => {
-    const v = asEnum(c, a.value, TONES, 'tone')
-    if (v) {
-      n.tone = v
-      n.subSpans.set('tone', a.value.span)
+  color: (c, n, a) => {
+    const v = asColor(c, a.value)
+    if (v !== undefined) {
+      n.color = v
+      n.subSpans.set('color', a.value.span)
     }
   },
   badge: (c, n, a) => {
@@ -383,11 +383,11 @@ const WIRE_HANDLERS: Readonly<Record<string, WireHandler>> = {
   accent: (c, w, a) => {
     w.accent = asBoolean(c, a.value, a.rawKey) ?? w.accent
   },
-  tone: (c, w, a, sub) => {
-    const v = asEnum(c, a.value, TONES, 'tone')
-    if (v) {
-      w.tone = v
-      sub.set('tone', a.value.span)
+  color: (c, w, a, sub) => {
+    const v = asColor(c, a.value)
+    if (v !== undefined) {
+      w.color = v
+      sub.set('color', a.value.span)
     }
   },
 }

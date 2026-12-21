@@ -516,10 +516,6 @@
       --bp-muted,
       color-mix(in oklab, var(--_ink) 58%, var(--_paper))
     );
-    --_ok: var(--bp-ok, light-dark(#15803d, #4ade80));
-    --_warn: var(--bp-warn, light-dark(#b45309, #fbbf24));
-    --_danger: var(--bp-danger, light-dark(#b91c1c, #f87171));
-    --_info: var(--bp-info, light-dark(#0369a1, #38bdf8));
     --_font: var(--bp-font, ui-sans-serif, system-ui, sans-serif);
     --_mono: var(--bp-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
     --_dur: var(--bp-dur, 220ms);

@@ -167,19 +167,19 @@ lanes ticks=[0, 2, 4] {
     expect(lanesOut.body).toContain('Run')
   })
 
-  test('renders sequence, record, packet, and semantic tone diagrams via SSR', () => {
+  test('renders sequence, record, packet, and ANSI color diagrams via SSR', () => {
     const seqOut = render(Blueprint, {
       props: {
         source: `
 sequence {
-  app: participant "App" tone=info
-  gpu: participant "GPU" tone=ok badge="v2"
+  app: participant "App" color=blue
+  gpu: participant "GPU" color=green badge="v2"
   app -> gpu "submit"
   gpu -> gpu "compile"
   alt "cache hit" {
     gpu -> app "frame" style=dashed
   } else "miss" {
-    gpu -> app "fallback" tone=warn style=dashed
+    gpu -> app "fallback" color=yellow style=dashed
   }
 }
 `,
@@ -188,16 +188,16 @@ sequence {
     expect(seqOut.body).toContain('data-bp-lifeline="app"')
     expect(seqOut.body).toContain('data-bp-lifeline="gpu"')
     expect(seqOut.body).toContain('data-bp-frame=')
-    expect(seqOut.body).toContain('tone-info')
-    expect(seqOut.body).toContain('tone-ok')
+    expect(seqOut.body).toContain('color-blue')
+    expect(seqOut.body).toContain('color-green')
     expect(seqOut.body).toContain('cache hit')
 
     const schemaOut = render(Blueprint, {
       props: {
         source: `
 row gap=2 {
-  user: record "User" fields=["id: uuid", "role: enum"] tone=info
-  hdr: packet "Frame" fields=["magic:16", "ver:8", "len:32"] tone=accent
+  user: record "User" fields=["id: uuid", "role: enum"] color=blue
+  hdr: packet "Frame" fields=["magic:16", "ver:8", "len:32"] color=accent
 }
 user.id -> hdr
 `,
@@ -504,12 +504,12 @@ edge.waf -> db.pg
     expect(seqFrame.classes.has('is-hidden-layer')).toBe(true)
   })
 
-  test('InspectorBar renders tone, badge, state, and structured record/packet fields', () => {
+  test('InspectorBar renders color, badge, state, and structured record/packet fields', () => {
     const compiled = resolveBlueprintInput({
       source: `
 row gap=2 {
-  user: record "User" tone=ok badge="v2" fields=["id: uuid", "role: enum"]
-  pkt: packet "Header" tone=info fields=["magic:16", "len:32"]
+  user: record "User" color=green badge="v2" fields=["id: uuid", "role: enum"]
+  pkt: packet "Header" color=blue fields=["magic:16", "len:32"]
 }
 `,
     })
@@ -529,7 +529,7 @@ row gap=2 {
         onClearPin: () => {},
       },
     })
-    expect(userOut.body).toContain('is-tone-ok')
+    expect(userOut.body).toContain('green')
     expect(userOut.body).toContain('v2')
     expect(userOut.body).toContain('Fields')
     expect(userOut.body).toContain('uuid')
@@ -544,7 +544,7 @@ row gap=2 {
         onClearPin: () => {},
       },
     })
-    expect(pktOut.body).toContain('is-tone-info')
+    expect(pktOut.body).toContain('blue')
     expect(pktOut.body).toContain('magic')
     expect(pktOut.body).toContain('(16b)')
     expect(pktOut.body).toContain('(32b)')

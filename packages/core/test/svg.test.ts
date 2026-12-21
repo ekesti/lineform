@@ -47,7 +47,7 @@ function makeAnalysis(
     usedPatterns: ['hatch', 'dots'],
     usedMarkers: ['arrow', 'arrow-accent'],
     usedShapes: ['box', 'store', 'bus', 'chip', 'circle', 'bar', 'label'],
-    usedTones: [],
+    usedColors: [],
     hasSequence: false,
     hasSmoothCurves: false,
     nodeCount: 7,
@@ -557,7 +557,7 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
     expect(labelsLayerIdx).toBeGreaterThan(lastPartIdx)
     expect(dimIdx).toBeGreaterThan(labelsLayerIdx)
     expect(svg).toContain(
-      'class="bp-wire-label-group is-accent tone-accent" data-bp-wire="w1" data-bp-layer="edge"',
+      'class="bp-wire-label-group is-accent has-color color-accent" data-bp-wire="w1" data-bp-layer="edge"',
     )
   })
 
@@ -792,7 +792,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     expect(BLUEPRINT_CSS).toContain('max-height: var(--bp-max-h, 520px);')
     expect(BLUEPRINT_CSS).toContain('.bp-fs-stage .bp-svg')
     expect(BLUEPRINT_CSS).toContain(
-      'fill: color-mix(in oklab, var(--_paper) 94%, var(--_tone));',
+      'fill: color-mix(in oklab, var(--_paper) 94%, var(--_color));',
     )
   })
 
@@ -958,7 +958,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
   })
 })
 
-describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones', () => {
+describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', () => {
   test('renders true 3D screen-space iso cylinder and 3D drop slab walls on iso boxes', () => {
     const isoScene = makeRichScene({
       iso: true,
@@ -1316,7 +1316,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
         },
       ],
       lifelines: [
-        { partId: 'a', x: 85, y1: 56, y2: 220, tone: 'info' },
+        { partId: 'a', x: 85, y1: 56, y2: 220, color: 'blue' },
         { partId: 'b', x: 245, y1: 56, y2: 220, layer: 'edge' },
       ],
       frames: [
@@ -1327,7 +1327,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
           label: 'cache hit',
           dividerYs: [140],
           dividerLabels: ['cache miss'],
-          tone: 'warn',
+          color: 'yellow',
         },
       ],
       groups: [],
@@ -1372,11 +1372,11 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
     const focused = renderSvg(seqScene, {
       activeState: getInteractionSnapshot(state),
     })
-    expect(focused).toContain('bp-lifeline tone-info is-lit')
+    expect(focused).toContain('bp-lifeline has-color color-blue is-lit')
   })
 
-  test('emits semantic tone tokens, classes, and IR-pruned tone-matched arrow markers', () => {
-    const toneScene = makeRichScene({
+  test('emits ANSI/custom color tokens, classes, and IR-pruned color-matched arrow markers', () => {
+    const colorScene = makeRichScene({
       parts: [
         {
           key: 'okNode',
@@ -1385,7 +1385,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
           rect: { x: 40, y: 40, w: 100, h: 48 },
           fill: 'none',
           accent: false,
-          tone: 'ok',
+          color: 'green',
           label: 'Healthy',
           ports: [],
         },
@@ -1396,7 +1396,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
           rect: { x: 200, y: 40, w: 100, h: 48 },
           fill: 'none',
           accent: false,
-          tone: 'danger',
+          color: '#e06c75',
           label: 'Failed',
           ports: [],
         },
@@ -1414,7 +1414,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
           arrow: 'end',
           ends: ['okNode', 'errNode'],
           accent: false,
-          tone: 'danger',
+          color: '#e06c75',
         },
       ],
       dims: [],
@@ -1423,21 +1423,26 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
       analysis: makeAnalysis({
         usedPatterns: [],
         usedMarkers: ['arrow'],
-        usedTones: ['ok', 'danger'],
+        usedColors: ['green', '#e06c75'],
       }),
     })
-    const svg = renderSvg(toneScene, { idPrefix: 'tn' })
-    expect(svg).toContain('tone-ok')
-    expect(svg).toContain('tone-danger')
-    expect(svg).toContain('id="tn-arrow-ok"')
-    expect(svg).toContain('id="tn-arrow-danger"')
-    expect(svg).toContain('marker-end="url(#tn-arrow-danger)"')
-    expect(svg).not.toContain('id="tn-arrow-warn"')
-    expect(BLUEPRINT_CSS).toContain('--bp-ok')
-    expect(BLUEPRINT_CSS).toContain('--bp-warn')
-    expect(BLUEPRINT_CSS).toContain('--bp-danger')
-    expect(BLUEPRINT_CSS).toContain('--bp-info')
-    expect(BLUEPRINT_CSS).toContain('--bp-muted')
+    const svg = renderSvg(colorScene, { idPrefix: 'tn' })
+    expect(svg).toContain('has-color color-green')
+    expect(svg).toContain('--_color:#e06c75')
+    expect(svg).toContain('id="tn-arrow-green"')
+    expect(svg).toContain('id="tn-arrow-c-')
+    expect(svg).toContain('marker-end="url(#tn-arrow-c-')
+    expect(svg).not.toContain('id="tn-arrow-yellow"')
+    expect(BLUEPRINT_CSS).toContain('--bp-ansi-black')
+    expect(BLUEPRINT_CSS).toContain('--bp-ansi-red')
+    expect(BLUEPRINT_CSS).toContain('--bp-ansi-green')
+    expect(BLUEPRINT_CSS).toContain('--bp-ansi-yellow')
+    expect(BLUEPRINT_CSS).toContain('--bp-ansi-blue')
+    expect(BLUEPRINT_CSS).toContain('--bp-ansi-magenta')
+    expect(BLUEPRINT_CSS).toContain('--bp-ansi-cyan')
+    expect(BLUEPRINT_CSS).toContain('--bp-ansi-white')
+    expect(BLUEPRINT_CSS).not.toContain('--bp-ok')
+    expect(BLUEPRINT_CSS).not.toContain('.tone-')
   })
 
   test('CSS provides bidirectional interruptible transitions on base classes without locking opacity in forwards keyframes', () => {

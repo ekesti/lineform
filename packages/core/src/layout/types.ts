@@ -3,6 +3,7 @@
  */
 
 import type {
+  ColorValue,
   Diagnostic,
   Point,
   Rect,
@@ -10,7 +11,6 @@ import type {
   ResolvedWire,
   SequenceFrameKind,
   Span,
-  Tone,
 } from '#src/ir/index.ts'
 
 /**
@@ -47,7 +47,7 @@ export interface SequenceLifelineSpec {
   readonly x: number
   readonly y1: number
   readonly y2: number
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
 }
 
@@ -62,7 +62,7 @@ export interface SequenceFrameLayoutSpec {
   readonly label?: string
   readonly dividerYs?: readonly number[]
   readonly dividerLabels?: readonly string[]
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
 }
 

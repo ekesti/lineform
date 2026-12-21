@@ -710,7 +710,7 @@ function attachWireOptionals(
   return {
     ...base,
     ...optional('curve', wire.curve),
-    ...optional('tone', wire.tone),
+    ...optional('color', wire.color),
     ...optional('label', wire.label),
     ...optional('labelAt', labelPos),
     ...optional('layer', wire.layer),

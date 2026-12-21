@@ -5,6 +5,7 @@
  */
 
 import type { InteractionSnapshot } from '../interact/state.ts'
+import { colorStyleDeclaration, withColorClasses } from '../ir/index.ts'
 import type {
   BlueprintScene,
   PlannedLifeline,
@@ -15,7 +16,6 @@ import { estimateTextWidthPx } from '../route/geom.ts'
 import { classNames, escapeXml, fmt, formatAttrs } from './escape.ts'
 import { hashSeed, mulberry32, sketchRect } from './sketch.ts'
 import { renderGlyphText } from './text.ts'
-import { withToneClasses } from './tone.ts'
 import type { StyleVariantConfig } from './variants.ts'
 
 export interface SequenceRenderEnv {
@@ -36,7 +36,7 @@ function lifelineClasses(
   active: InteractionSnapshot | undefined,
 ): string {
   const lit = active?.activeParts.has(lifeline.partId) ?? false
-  const base = withToneClasses(['bp-lifeline'], lifeline.tone, false)
+  const base = withColorClasses(['bp-lifeline'], lifeline.color, false)
   return classNames(base, [
     ['is-lit', lit],
     ['is-dim', Boolean(active?.dimmed) && !lit],
@@ -52,6 +52,7 @@ function renderLifeline(
     'class': lifelineClasses(lifeline, active),
     'data-bp-lifeline': lifeline.partId,
     'data-bp-layer': lifeline.layer,
+    'style': colorStyleDeclaration(lifeline.color, false),
   })
   const sx = fmt(lifeline.x)
   const y1 = fmt(lifeline.y1)
@@ -97,9 +98,9 @@ function frameClasses(
   env: SequenceRenderEnv,
 ): string {
   const lit = frameContainsActivePart(frame, env.scene.parts, env.active)
-  const base = withToneClasses(
+  const base = withColorClasses(
     ['bp-seq-frame', `is-${frame.kind}`],
-    frame.tone,
+    frame.color,
     false,
   )
   return classNames(base, [
@@ -184,6 +185,7 @@ function renderSequenceFrame(
     'data-bp-frame': frame.key,
     'data-bp-kind': frame.kind,
     'data-bp-layer': frame.layer,
+    'style': colorStyleDeclaration(frame.color, false),
   })
   return `<g${attrs}>${renderFrameOutline(frame, env)}${renderFrameHeader(frame)}${renderFrameDividers(frame)}</g>`
 }

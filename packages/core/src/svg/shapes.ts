@@ -1,9 +1,14 @@
 /**
  * Pure SVG part orchestrator for all 13 Blueprint shapes, perpendicular
  * port micro-labels, unified 2.5D isometric projection & extrusion, node
- * badges, link cues, and semantic tone classes.
+ * badges, link cues, and ANSI/custom color classes.
  */
 
+import {
+  colorStyleDeclaration,
+  joinStyleDecls,
+  withColorClasses,
+} from '../ir/index.ts'
 import type { PlannedPart, PlannedPort } from '../ir/index.ts'
 import {
   classNames,
@@ -22,7 +27,6 @@ import {
   renderPartWords,
   resolveLabelPartAlign,
 } from './text.ts'
-import { withToneClasses } from './tone.ts'
 import type { StyleVariantConfig } from './variants.ts'
 
 /**
@@ -107,9 +111,9 @@ function regionBorderFlags(
 }
 
 function partClasses(part: PlannedPart, ctx: ShapeRenderContext): string {
-  const base = withToneClasses(
+  const base = withColorClasses(
     ['bp-part', `is-${part.shape}`, `fill-${part.fill}`],
-    part.tone,
+    part.color,
     part.accent,
   )
   return classNames(base, [
@@ -123,9 +127,15 @@ function partClasses(part: PlannedPart, ctx: ShapeRenderContext): string {
   ])
 }
 
-function partStyleAttr(ctx: ShapeRenderContext): string {
-  const base = `--i:${ctx.index}`
-  return ctx.turn === undefined ? base : `${base};--k:${ctx.turn}`
+function partStyleAttr(
+  part: PlannedPart,
+  ctx: ShapeRenderContext,
+): string | undefined {
+  return joinStyleDecls(
+    `--i:${ctx.index}`,
+    ctx.turn === undefined ? undefined : `--k:${ctx.turn}`,
+    colorStyleDeclaration(part.color, part.accent),
+  )
 }
 
 function partAriaLabel(part: PlannedPart): string {
@@ -151,7 +161,7 @@ function renderLabelPart(
     'data-bp-id': part.scopedId,
     'data-bp-shape': part.shape,
     'data-bp-layer': part.layer,
-    'style': partStyleAttr(ctx),
+    'style': partStyleAttr(part, ctx),
   })
   const anchor = resolveLabelPartAlign(part)
   const body = renderGlyphText({
@@ -212,7 +222,7 @@ export function renderPart(
     'tabindex': 0,
     'role': safeHref ? 'link' : 'group',
     'aria-label': partAriaLabel(part),
-    'style': partStyleAttr(ctx),
+    'style': partStyleAttr(part, ctx),
   })
   return `<g${attrs}>${inner}</g>`
 }

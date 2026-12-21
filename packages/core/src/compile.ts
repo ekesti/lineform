@@ -11,12 +11,17 @@ import type {
   AnalyzedBlueprint,
   BlueprintScene,
   BlueprintSpec,
+  ColorValue,
   Diagnostic,
   Variant,
 } from './ir/index.ts'
 import { layoutBlueprint } from './layout/index.ts'
 import { renderSvg } from './svg/index.ts'
-import type { RenderSvgOptions, StyleVariantConfig } from './svg/index.ts'
+import type {
+  BlueprintTheme,
+  RenderSvgOptions,
+  StyleVariantConfig,
+} from './svg/index.ts'
 
 /**
  * Options configuring {@link compileBlueprint} and
@@ -27,6 +32,18 @@ export interface CompileOptions {
    * Optional visual variant override (preset name or custom config).
    */
   readonly variant?: Variant | StyleVariantConfig
+  /**
+   * Optional ANSI color theme override (built-in name or custom theme key).
+   */
+  readonly theme?: string
+  /**
+   * Optional diagram-level accent color override (ANSI name or CSS color).
+   */
+  readonly accent?: ColorValue
+  /**
+   * Custom themes registered for this compilation, keyed by theme name.
+   */
+  readonly customThemes?: Readonly<Record<string, BlueprintTheme>>
   /**
    * Unique `<defs>` ID prefix preventing collisions across multiple
    * diagrams on the same page.
@@ -133,13 +150,20 @@ function applyVariantOverride(
  * @returns Full compilation result including IR, scene, SVG, diagnostics,
  *   and error-free `ok` flag.
  */
+function customThemeNames(
+  options: CompileOptions | undefined,
+): ReadonlySet<string> | undefined {
+  if (!options?.customThemes) return undefined
+  return new Set(Object.keys(options.customThemes))
+}
+
 export function compileBlueprint(
   input: string | BlueprintSpec,
   options?: CompileOptions,
 ): CompileResult {
   const { spec, parseDiagnostics } = resolveSpecInput(input)
   const analyzed = applyVariantOverride(
-    analyzeBlueprint(spec, parseDiagnostics),
+    analyzeBlueprint(spec, parseDiagnostics, customThemeNames(options)),
     options,
   )
   const scene = layoutBlueprint(analyzed)

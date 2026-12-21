@@ -14,7 +14,6 @@ import type {
   ResolvedContainerNode,
   ResolvedShapeNode,
   StateKind,
-  Tone,
   WireCurve,
 } from '#src/ir/index.ts'
 
@@ -285,7 +284,7 @@ group g2 {
   })
 })
 
-describe('analyzeBlueprint — Wave A records, packets, sequences & tones', () => {
+describe('analyzeBlueprint — Wave A records, packets, sequences & colors', () => {
   test('parses record fields and auto-registers per-field named ports with BP2004 fixes', () => {
     const src = `
 row {
@@ -360,7 +359,7 @@ user.id -> session.user_id "1:N"
     const src = `
 sequence frame {
   ui:  participant "UI Tree"
-  l1:  participant "L1 Layout" [tone=info]
+  l1:  participant "L1 Layout" [color=blue]
   rdg: participant "RDG" [accent]
 
   ui -> l1 "measure()"
@@ -416,46 +415,52 @@ sequence frame {
     )
   })
 
-  test('normalizes accent/tone, validates programmatic enums (BP2008), and computes Wave A hints', () => {
+  test('normalizes accent/color, validates programmatic colors & themes (BP2008), and computes hints', () => {
     const src = `
+theme nord
+accent "#C88DA5"
 port_labels false
 row {
-  s: start [tone=ok]
+  s: start [color=green]
   box active "Active" [accent]
-  region idle "Idle" [tone=muted]
-  e: end [tone=danger]
+  region idle "Idle" [color=black]
+  e: end [color=red]
 }
-s -> active "begin" [curve=smooth, tone=info]
-active -> e "done" [curve=smooth]
-dim s .. e "Total" [tone=warn]
+s -> active "begin" [curve=smooth, color=cyan]
+active -> e "done" [curve=smooth, color="#e06c75"]
+dim s .. e "Total" [color=yellow]
 `
     const parsed = parseBlueprint(src)
     const analyzed = analyzeBlueprint(parsed.spec, parsed.diagnostics)
     expect(analyzed.diagnostics).toHaveLength(0)
+    expect(analyzed.theme).toBe('nord')
+    expect(analyzed.accent).toBe('#C88DA5')
     expect(analyzed.portLabels).toBe(false)
-    expect(analyzed.nodeIndex.get('active')!.tone).toBe('accent')
+    expect(analyzed.nodeIndex.get('active')!.color).toBe('accent')
     expect(analyzed.nodeIndex.get('active')!.accent).toBe(true)
     expect(analyzed.analysis.hasSmoothCurves).toBe(true)
     expect(analyzed.analysis.hasSequence).toBe(false)
-    expect(analyzed.analysis.usedTones).toEqual([
-      'ok',
+    expect(analyzed.analysis.usedColors).toEqual([
+      'green',
       'accent',
-      'muted',
-      'danger',
-      'info',
-      'warn',
+      'black',
+      'red',
+      'cyan',
+      '#e06c75',
+      'yellow',
     ])
 
     const invalidSpec: BlueprintSpec = {
+      theme: 'nrod',
       nodes: [
         {
           nodeType: 'shape',
           shape: 'circle',
           id: 'a',
-          tone: 'green' as Tone,
+          color: 'purple',
           state: 'done' as StateKind,
         },
-        { nodeType: 'shape', shape: 'box', id: 'b', tone: 'accent' },
+        { nodeType: 'shape', shape: 'box', id: 'b', color: 'accent' },
       ],
       wires: [{ from: 'a', to: 'b', curve: 'bezier' as WireCurve }],
     }
@@ -463,15 +468,16 @@ dim s .. e "Total" [tone=warn]
     const enumErrs = invalidRes.diagnostics.filter(
       (d) => d.code === 'BP2008',
     )
-    expect(enumErrs).toHaveLength(3)
-    expect(enumErrs[0]!.hint).toContain('accent')
+    expect(enumErrs).toHaveLength(4)
+    expect(enumErrs[0]!.hint).toContain('nord')
+    expect(enumErrs[1]!.hint).toContain('magenta')
     expect(invalidRes.nodeIndex.get('b')!.accent).toBe(true)
   })
 
   test('compiles Wave A constructs end-to-end through layout and SVG without errors', () => {
     const src = `
 sequence pipeline {
-  ui: participant "UI" [tone=info]
+  ui: participant "UI" [color=blue]
   rdg: participant "RDG" [accent]
   ui -> rdg "render" [curve=smooth]
   alt "dirty" {
@@ -485,5 +491,6 @@ sequence pipeline {
     expect(result.ok).toBe(true)
     expect(result.scene.portLabels).toBe(true)
     expect(result.svg).toContain('<svg')
+    expect(result.svg).toContain('data-bp-theme="cosmofi"')
   })
 })

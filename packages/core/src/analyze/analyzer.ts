@@ -43,9 +43,11 @@ import type { LookupContext } from './endpoints.ts'
 import {
   mergeRecordFieldPorts,
   parseShapeFields,
+  resolveColorAndAccent,
   resolveStateKind,
-  resolveToneAndAccent,
   resolveWireCurve,
+  validateColorValue,
+  validateThemeName,
 } from './fields.ts'
 import { computeBlueprintAnalysis, emitLintWarnings } from './hints.ts'
 import { findClosest } from './levenshtein.ts'
@@ -186,11 +188,11 @@ function resolveCommonFields(
 ): ResolvedNodeCommon {
   const layerSpan = getSubSpan(spec, 'layer', spec.span)
   validateLayerRef(state, spec.layer, layerSpan)
-  const { tone, accent } = resolveToneAndAccent(
-    spec.tone,
+  const { color, accent } = resolveColorAndAccent(
+    spec.color,
     spec.accent,
     state.diagnostics,
-    getSubSpan(spec, 'tone', spec.span),
+    getSubSpan(spec, 'color', spec.span),
   )
   return compact<ResolvedNodeCommon>({
     scopedId,
@@ -209,7 +211,7 @@ function resolveCommonFields(
     rowSpan: spec.rowSpan,
     fill: spec.fill ?? 'none',
     accent,
-    tone,
+    color,
     badge: spec.badge,
     align: spec.align,
     border: spec.border,
@@ -412,11 +414,11 @@ function resolveOneWire(
   const { wire, scopeId } = entry
   const lookup = entry.sequenceCtx ?? ctx
   validateLayerRef(state, wire.layer, getSubSpan(wire, 'layer', wire.span))
-  const { tone, accent } = resolveToneAndAccent(
-    wire.tone,
+  const { color, accent } = resolveColorAndAccent(
+    wire.color,
     wire.accent,
     state.diagnostics,
-    getSubSpan(wire, 'tone', wire.span),
+    getSubSpan(wire, 'color', wire.span),
   )
   const curve = resolveWireCurve(
     wire.curve,
@@ -448,7 +450,7 @@ function resolveOneWire(
     at: wire.at,
     layer: wire.layer,
     accent,
-    tone,
+    color,
     span: wire.span,
   })
 }
@@ -474,11 +476,11 @@ function resolveOneDim(
   idx: number,
 ): ResolvedDim {
   validateLayerRef(state, dim.layer, getSubSpan(dim, 'layer', dim.span))
-  const { tone, accent } = resolveToneAndAccent(
-    dim.tone,
+  const { color, accent } = resolveColorAndAccent(
+    dim.color,
     dim.accent,
     state.diagnostics,
-    getSubSpan(dim, 'tone', dim.span),
+    getSubSpan(dim, 'color', dim.span),
   )
   return compact<ResolvedDim>({
     id: `dim-${idx + 1}`,
@@ -497,7 +499,7 @@ function resolveOneDim(
     label: dim.label,
     offset: dim.offset,
     accent,
-    tone,
+    color,
     layer: dim.layer,
     span: dim.span,
   })
@@ -535,11 +537,11 @@ function resolveOneMark(
   idx: number,
 ): ResolvedMark {
   validateLayerRef(state, mark.layer, getSubSpan(mark, 'layer', mark.span))
-  const { tone, accent } = resolveToneAndAccent(
-    mark.tone,
+  const { color, accent } = resolveColorAndAccent(
+    mark.color,
     mark.accent,
     state.diagnostics,
-    getSubSpan(mark, 'tone', mark.span),
+    getSubSpan(mark, 'color', mark.span),
   )
   const to =
     mark.to !== undefined
@@ -564,7 +566,7 @@ function resolveOneMark(
     ticks: mark.ticks,
     labels: mark.labels,
     accent,
-    tone,
+    color,
     layer: mark.layer,
     span: mark.span,
   })
@@ -731,6 +733,7 @@ function resolveSpecDefaults(spec: BlueprintSpec) {
 export function analyzeBlueprint(
   spec: BlueprintSpec,
   inputDiagnostics: readonly Diagnostic[] = [],
+  customThemeNames?: ReadonlySet<string>,
 ): AnalyzedBlueprint {
   const layers = resolveLayers(spec.layers)
   const state: BuildState = {
@@ -746,6 +749,17 @@ export function analyzeBlueprint(
     diagnostics: [...inputDiagnostics],
     anonCounter: 0,
   }
+
+  const theme = validateThemeName(
+    spec.theme,
+    customThemeNames,
+    state.diagnostics,
+  )
+  const accent = validateColorValue(
+    spec.accent,
+    'accent',
+    state.diagnostics,
+  )
 
   const rawNodes = spec.nodes.map((n) => resolveNodeTree(state, n))
   const ctx: LookupContext = {
@@ -794,6 +808,8 @@ export function analyzeBlueprint(
   return compact<AnalyzedBlueprint>({
     spec,
     ...defaults,
+    theme,
+    accent,
     title: spec.title,
     label: spec.label,
     grid: spec.grid,

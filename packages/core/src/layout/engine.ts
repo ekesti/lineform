@@ -275,7 +275,7 @@ function commonPartFields(
   | 'parentId'
   | 'fill'
   | 'accent'
-  | 'tone'
+  | 'color'
   | 'label'
   | 'note'
   | 'detail'
@@ -292,7 +292,7 @@ function commonPartFields(
     scopedId: node.scopedId,
     fill: node.fill,
     accent: node.accent,
-    ...optional('tone', node.tone),
+    ...optional('color', node.color),
     ...optional('shortId', node.shortId),
     ...optional('parentId', node.parentId),
     ...optional('label', node.label),
@@ -470,7 +470,7 @@ function emitSequenceFrames(
       ...optional('label', frame.label),
       ...optional('dividerYs', dividerYs),
       ...optional('dividerLabels', frame.dividerLabels),
-      ...optional('tone', frame.tone),
+      ...optional('color', frame.color),
       ...optional('layer', frame.layer),
     })
   }
@@ -489,7 +489,7 @@ function emitSequenceMeta(
       x: px(wx + line.x),
       y1: px(wy + line.y1),
       y2: px(wy + line.y2),
-      ...optional('tone', line.tone),
+      ...optional('color', line.color),
       ...optional('layer', line.layer),
     })
   }
@@ -743,6 +743,8 @@ function routeAndFitScene(
     height: fitted.height,
     field: fitted.field,
     variant: analyzed.variant,
+    ...optional('theme', analyzed.theme),
+    ...optional('accent', analyzed.accent),
     iso,
     seed: analyzed.seed,
     parts: fitted.parts,

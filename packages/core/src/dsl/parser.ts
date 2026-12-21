@@ -4,9 +4,10 @@
 
 import { findClosest } from '#src/analyze/levenshtein.ts'
 import { setSubSpan } from '#src/analyze/spans.ts'
-import { mergeSpans } from '#src/ir/index.ts'
+import { BUILTIN_THEME_SET, mergeSpans } from '#src/ir/index.ts'
 import type {
   BlueprintSpec,
+  ColorValue,
   Diagnostic,
   DimSpec,
   LayerSpec,
@@ -23,7 +24,6 @@ import type {
   ShapeKind,
   Span,
   StepSpec,
-  Tone,
   Variant,
   WireSpec,
 } from '#src/ir/index.ts'
@@ -31,6 +31,7 @@ import type {
 import { lexBlueprint } from './lexer.ts'
 import {
   asBoolean,
+  asColor,
   asEnum,
   asNumber,
   asPoint,
@@ -61,7 +62,6 @@ import {
   SEQUENCE_FRAME_KINDS,
   SHAPE_ALIASES,
   SHAPE_KINDS,
-  TONES,
   VARIANTS,
 } from './tokens.ts'
 
@@ -78,6 +78,8 @@ interface MutableBlueprint {
   title?: string
   label?: string
   variant?: Variant
+  theme?: string
+  accent?: ColorValue
   projection?: Projection
   grid?: Point
   origin?: Point
@@ -96,7 +98,7 @@ const ACCENT_FLAGS: ReadonlySet<string> = new Set(['accent'])
 const LAYER_FLAGS: ReadonlySet<string> = new Set(['visible'])
 const EMPTY_FLAGS: ReadonlySet<string> = new Set()
 
-const DIM_ATTRS = new Set(['label', 'offset', 'accent', 'tone', 'layer'])
+const DIM_ATTRS = new Set(['label', 'offset', 'accent', 'color', 'layer'])
 const NOTE_ATTRS = new Set(['at', 'side', 'dist', 'text', 'n', 'layer'])
 const MARK_ATTRS = new Set([
   'r',
@@ -104,7 +106,7 @@ const MARK_ATTRS = new Set([
   'ticks',
   'labels',
   'accent',
-  'tone',
+  'color',
   'layer',
 ])
 const STEP_ATTRS = new Set([
@@ -465,7 +467,7 @@ interface MutableDim {
   label?: string
   offset?: number
   accent?: boolean
-  tone?: Tone
+  color?: ColorValue
   layer?: string
   span?: Span
 }
@@ -482,11 +484,11 @@ const DIM_HANDLERS: Readonly<
   accent: (c, d, a) => {
     d.accent = asBoolean(c, a.value, a.rawKey) ?? d.accent
   },
-  tone: (c, d, a) => {
-    const v = asEnum(c, a.value, TONES, 'tone')
-    if (v) {
-      d.tone = v
-      setSubSpan(d, 'tone', a.value.span)
+  color: (c, d, a) => {
+    const v = asColor(c, a.value)
+    if (v !== undefined) {
+      d.color = v
+      setSubSpan(d, 'color', a.value.span)
     }
   },
   layer: (c, d, a) => {
@@ -596,7 +598,7 @@ interface MutableMark {
   ticks?: number
   labels?: readonly string[]
   accent?: boolean
-  tone?: Tone
+  color?: ColorValue
   layer?: string
   span?: Span
 }
@@ -623,11 +625,11 @@ const MARK_HANDLERS: Readonly<
   accent: (c, m, a) => {
     m.accent = asBoolean(c, a.value, a.rawKey) ?? m.accent
   },
-  tone: (c, m, a) => {
-    const v = asEnum(c, a.value, TONES, 'tone')
-    if (v) {
-      m.tone = v
-      setSubSpan(m, 'tone', a.value.span)
+  color: (c, m, a) => {
+    const v = asColor(c, a.value)
+    if (v !== undefined) {
+      m.color = v
+      setSubSpan(m, 'color', a.value.span)
     }
   },
   layer: (c, m, a) => {
@@ -930,6 +932,26 @@ function parseBooleanDirective(
   return undefined
 }
 
+function parseColorDirective(
+  cursor: ParserCursor,
+  label: string,
+): ColorValue | undefined {
+  cursor.advance()
+  cursor.match('equals')
+  const tok = cursor.peek()
+  if (tok.kind !== 'ident' && tok.kind !== 'string') {
+    cursor.error('BP1011', `expected ${label} color value`, tok.span)
+    cursor.syncToStmtEnd()
+    return undefined
+  }
+  cursor.advance()
+  return asColor(
+    cursor,
+    { kind: tok.kind, value: tok.value, span: tok.span },
+    label,
+  )
+}
+
 const DIRECTIVE_HANDLERS: Readonly<
   Record<string, (c: ParserCursor, bp: MutableBlueprint) => void>
 > = {
@@ -938,6 +960,12 @@ const DIRECTIVE_HANDLERS: Readonly<
   },
   variant: (c, bp) => {
     bp.variant = parseEnumDirective(c, VARIANTS, 'variant') ?? bp.variant
+  },
+  theme: (c, bp) => {
+    bp.theme = parseEnumDirective(c, BUILTIN_THEME_SET, 'theme') ?? bp.theme
+  },
+  accent: (c, bp) => {
+    bp.accent = parseColorDirective(c, 'accent') ?? bp.accent
   },
   projection: (c, bp) => {
     bp.projection =
@@ -976,6 +1004,7 @@ function tryParseDirective(
   cursor: ParserCursor,
   bp: MutableBlueprint,
 ): boolean {
+  if (isNamedNodeStart(cursor)) return false
   if (tryParseAmbiguousDirective(cursor, bp)) return true
   const tok = cursor.peek()
   const handler =
@@ -1023,6 +1052,8 @@ function buildSpec(bp: MutableBlueprint): BlueprintSpec {
     title: bp.title,
     label: bp.label,
     variant: bp.variant,
+    theme: bp.theme,
+    accent: bp.accent,
     projection: bp.projection,
     grid: bp.grid,
     origin: bp.origin,

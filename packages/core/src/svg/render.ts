@@ -1,7 +1,8 @@
 /**
  * Pure, framework-agnostic Blueprint SVG serializer with IR-driven `<defs>`
- * pruning, 4 curated style variants, isometric Z-order interleaving,
- * sequence diagrams, semantic tones, and SSR/static interactive state.
+ * pruning, 4 curated style variants, 8 ANSI color themes (Cosmofi default),
+ * isometric Z-order interleaving, sequence diagrams, and SSR/static
+ * interactive state.
  */
 
 import type { InteractionSnapshot } from '../interact/state.ts'
@@ -9,8 +10,17 @@ import {
   isIdentityViewport,
   viewportTransform,
 } from '../interact/viewport.ts'
+import {
+  colorMarkerSuffix,
+  colorStyleDeclaration,
+  isColorName,
+  joinStyleDecls,
+  resolveColor,
+  withColorClasses,
+} from '../ir/index.ts'
 import type {
   BlueprintScene,
+  ColorValue,
   Fill,
   MarkerKind,
   PlannedDim,
@@ -19,7 +29,6 @@ import type {
   PlannedPart,
   PlannedWire,
   Rect,
-  Tone,
   Variant,
 } from '../ir/index.ts'
 import { badgeWidthPx, wirePillWidthPx } from '../route/geom.ts'
@@ -41,7 +50,13 @@ import {
 } from './sketch.ts'
 import { BLUEPRINT_CSS } from './styles.ts'
 import { renderGlyphText } from './text.ts'
-import { resolveTone, withToneClasses } from './tone.ts'
+import {
+  BLUEPRINT_THEMES,
+  renderThemeCss,
+  resolveAccentStyleDecl,
+  resolveTheme,
+} from './themes.ts'
+import type { BlueprintTheme } from './themes.ts'
 import { resolveVariant } from './variants.ts'
 import type { StyleVariantConfig } from './variants.ts'
 
@@ -51,6 +66,9 @@ import type { StyleVariantConfig } from './variants.ts'
 export interface RenderSvgOptions {
   readonly idPrefix?: string
   readonly variant?: Variant | StyleVariantConfig
+  readonly theme?: string
+  readonly accent?: ColorValue
+  readonly customThemes?: Readonly<Record<string, BlueprintTheme>>
   readonly inlineStyles?: boolean
   readonly activeState?: InteractionSnapshot
   readonly className?: string
@@ -104,7 +122,7 @@ function buildAccessibleDesc(scene: BlueprintScene): string {
   return `${kind} diagram with ${plural(scene.parts.length, 'part')}, ${plural(scene.wires.length, 'connection')}${groups}.`
 }
 
-/* ---------- <defs> (Paper, Patterns, Pruned & Tone-Matched Markers) ------ */
+/* ---------- <defs> (Paper, Patterns, Pruned & Color-Matched Markers) ----- */
 
 function renderPaperDefs(field: Rect, prefix: string): string {
   const fx = fmt(field.x)
@@ -148,8 +166,13 @@ function renderPatternDef(
   return ''
 }
 
-function renderArrowMarker(id: string, cls: string): string {
-  return `<marker id="${id}" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 1 1.5 L 8 4.5 L 1 7.5" class="${cls}" /></marker>`
+function renderArrowMarker(
+  id: string,
+  cls: string,
+  style?: string,
+): string {
+  const styleAttr = style ? ` style="${escapeXml(style)}"` : ''
+  return `<marker id="${id}" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 1 1.5 L 8 4.5 L 1 7.5" class="${cls}"${styleAttr} /></marker>`
 }
 
 function renderMarkerDef(kind: MarkerKind, prefix: string): string {
@@ -159,7 +182,7 @@ function renderMarkerDef(kind: MarkerKind, prefix: string): string {
   if (kind === 'arrow-accent') {
     return renderArrowMarker(
       `${prefix}-arrow-accent`,
-      'bp-arrow is-accent tone-accent',
+      'bp-arrow is-accent has-color color-accent',
     )
   }
   return `<marker id="${prefix}-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.5" class="bp-marker-dot" /></marker>`
@@ -174,22 +197,32 @@ function collectPatternDefs(env: RenderEnv): string[] {
   return out
 }
 
-function collectToneMarkerDefs(
-  usedTones: readonly Tone[],
+function renderColorArrowMarker(color: ColorValue, prefix: string): string {
+  const id = `${prefix}-${colorMarkerSuffix(color)}`
+  if (isColorName(color)) {
+    return renderArrowMarker(id, `bp-arrow has-color color-${color}`)
+  }
+  return renderArrowMarker(
+    id,
+    'bp-arrow has-color',
+    colorStyleDeclaration(color, false),
+  )
+}
+
+function collectColorMarkerDefs(
+  usedColors: readonly ColorValue[],
   baseMarkers: ReadonlySet<MarkerKind>,
   prefix: string,
 ): string[] {
   const out: string[] = []
-  for (const tone of new Set(usedTones)) {
-    if (tone === 'accent') {
+  for (const color of new Set(usedColors)) {
+    if (color === 'accent') {
       if (!baseMarkers.has('arrow-accent')) {
         out.push(renderMarkerDef('arrow-accent', prefix))
       }
       continue
     }
-    out.push(
-      renderArrowMarker(`${prefix}-arrow-${tone}`, `bp-arrow tone-${tone}`),
-    )
+    out.push(renderColorArrowMarker(color, prefix))
   }
   return out
 }
@@ -197,12 +230,12 @@ function collectToneMarkerDefs(
 function collectMarkerDefs(env: RenderEnv): string[] {
   const baseMarkers = new Set(env.scene.analysis.usedMarkers)
   const base = [...baseMarkers].map((m) => renderMarkerDef(m, env.prefix))
-  const toneDefs = collectToneMarkerDefs(
-    env.scene.analysis.usedTones,
+  const colorDefs = collectColorMarkerDefs(
+    env.scene.analysis.usedColors,
     baseMarkers,
     env.prefix,
   )
-  return [...base, ...toneDefs]
+  return [...base, ...colorDefs]
 }
 
 function renderDefs(env: RenderEnv): string {
@@ -331,7 +364,7 @@ function groupClasses(
   active: InteractionSnapshot | undefined,
 ): string {
   const border = group.border ?? 'dashed'
-  const base = withToneClasses(['bp-group'], group.tone, group.accent)
+  const base = withColorClasses(['bp-group'], group.color, group.accent)
   return classNames(base, [
     ['is-dashed', border === 'dashed'],
     ['is-borderless', border === 'none'],
@@ -389,6 +422,7 @@ function renderGroup(group: PlannedPart, env: RenderEnv): string {
     'class': groupClasses(group, env.active),
     'data-bp-group': group.scopedId,
     'data-bp-layer': group.layer,
+    'style': colorStyleDeclaration(group.color, group.accent),
   })
   return `<g${attrs}>${renderGroupFrame(group, env)}${renderGroupHeader(group)}${renderGroupBadge(group)}</g>`
 }
@@ -514,9 +548,9 @@ function renderMark(
   index: number,
   env: RenderEnv,
 ): string {
-  const base = withToneClasses(
+  const base = withColorClasses(
     ['bp-mark', `is-${mark.kind}`],
-    mark.tone,
+    mark.color,
     mark.accent,
   )
   const cls = classNames(base, [
@@ -525,7 +559,10 @@ function renderMark(
   const attrs = formatAttrs({
     'class': cls,
     'data-bp-layer': mark.layer,
-    'style': `--i:${index}`,
+    'style': joinStyleDecls(
+      `--i:${index}`,
+      colorStyleDeclaration(mark.color, mark.accent),
+    ),
   })
   return `<g${attrs}>${renderMarkBody(mark, env)}</g>`
 }
@@ -533,28 +570,28 @@ function renderMark(
 /* ---------- Wires & Wire Labels ------------------------------------------ */
 
 function hasAccentArrow(env: RenderEnv): boolean {
-  const { usedMarkers, usedTones } = env.scene.analysis
+  const { usedMarkers, usedColors } = env.scene.analysis
   return (
-    usedMarkers.includes('arrow-accent') || usedTones.includes('accent')
+    usedMarkers.includes('arrow-accent') || usedColors.includes('accent')
   )
 }
 
 function resolveArrowSuffix(
-  tone: Tone | undefined,
+  color: ColorValue | undefined,
   env: RenderEnv,
 ): string {
-  if (!tone) return 'arrow'
-  if (tone === 'accent') {
+  if (!color) return 'arrow'
+  if (color === 'accent') {
     return hasAccentArrow(env) ? 'arrow-accent' : 'arrow'
   }
-  return env.scene.analysis.usedTones.includes(tone)
-    ? `arrow-${tone}`
+  return env.scene.analysis.usedColors.includes(color)
+    ? colorMarkerSuffix(color)
     : 'arrow'
 }
 
 function resolveArrowRef(wire: PlannedWire, env: RenderEnv): string {
-  const tone = resolveTone(wire.tone, wire.accent)
-  return `url(#${env.prefix}-${resolveArrowSuffix(tone, env)})`
+  const color = resolveColor(wire.color, wire.accent)
+  return `url(#${env.prefix}-${resolveArrowSuffix(color, env)})`
 }
 
 function wireMarkers(
@@ -651,9 +688,9 @@ function wireClasses(
   active: InteractionSnapshot | undefined,
 ): string {
   const lit = active?.activeWires.has(wire.id) ?? false
-  const base = withToneClasses(
+  const base = withColorClasses(
     ['bp-wire', 'bp-link', `is-${wire.style}`],
-    wire.tone,
+    wire.color,
     wire.accent,
   )
   return classNames(base, [
@@ -680,9 +717,9 @@ function wireLabelGroupClasses(
   active: InteractionSnapshot | undefined,
 ): string {
   const lit = active?.activeWires.has(wire.id) ?? false
-  const base = withToneClasses(
+  const base = withColorClasses(
     ['bp-wire-label-group'],
-    wire.tone,
+    wire.color,
     wire.accent,
   )
   return classNames(base, [
@@ -699,6 +736,7 @@ function renderWireLabelGroup(wire: PlannedWire, env: RenderEnv): string {
     'class': wireLabelGroupClasses(wire, env.active),
     'data-bp-wire': wire.id,
     'data-bp-layer': wire.layer,
+    'style': colorStyleDeclaration(wire.color, wire.accent),
   })
   return `<g${attrs}>${inner}</g>`
 }
@@ -727,7 +765,10 @@ function renderWire(
     'data-bp-wire': wire.id,
     'data-bp-ends': `${from} ${to}`,
     'data-bp-layer': wire.layer,
-    'style': `--i:${index}`,
+    'style': joinStyleDecls(
+      `--i:${index}`,
+      colorStyleDeclaration(wire.color, wire.accent),
+    ),
   })
   const pathAttrs = formatAttrs({
     'class': 'bp-draw',
@@ -893,7 +934,7 @@ function dimClasses(
   dim: PlannedDim,
   active: InteractionSnapshot | undefined,
 ): string {
-  const base = withToneClasses([baseCls], dim.tone, dim.accent)
+  const base = withColorClasses([baseCls], dim.color, dim.accent)
   return classNames(base, [
     ['is-hidden-layer', isLayerHidden(dim.layer, active)],
   ])
@@ -908,7 +949,10 @@ function renderDimExtensionGroup(
   const attrs = formatAttrs({
     'class': dimClasses('bp-dim-ext-group', dim, env.active),
     'data-bp-layer': dim.layer,
-    'style': `--i:${index}`,
+    'style': joinStyleDecls(
+      `--i:${index}`,
+      colorStyleDeclaration(dim.color, dim.accent),
+    ),
   })
   const paths = dim.extensions
     .map(
@@ -947,7 +991,10 @@ function renderDim(dim: PlannedDim, index: number, env: RenderEnv): string {
   const attrs = formatAttrs({
     'class': dimClasses('bp-dim', dim, env.active),
     'data-bp-layer': dim.layer,
-    'style': `--i:${index}`,
+    'style': joinStyleDecls(
+      `--i:${index}`,
+      colorStyleDeclaration(dim.color, dim.accent),
+    ),
   })
   const [p0, p1] = dim.line
   const main = `<path class="bp-draw" d="M ${fmt(p0[0])} ${fmt(p0[1])} L ${fmt(p1[0])} ${fmt(p1[1])}" pathLength="1" />`
@@ -1091,6 +1138,44 @@ function renderSceneBody(env: RenderEnv): string {
   ].join('')
 }
 
+function renderInlineStyleTag(
+  inlineStyles: boolean | undefined,
+  theme: BlueprintTheme,
+): string {
+  const parts: string[] = []
+  if (inlineStyles) parts.push(BLUEPRINT_CSS)
+  if (!Object.hasOwn(BLUEPRINT_THEMES, theme.name)) {
+    parts.push(renderThemeCss(theme, false))
+  }
+  return parts.length === 0 ? '' : `<style>${parts.join('\n')}</style>`
+}
+
+function buildRootAttrs(
+  scene: BlueprintScene,
+  variant: StyleVariantConfig,
+  theme: BlueprintTheme,
+  titleText: string,
+  options: RenderSvgOptions,
+): string {
+  const rootStyle = joinStyleDecls(
+    `--bp-w:${fmt(scene.width)}px`,
+    `--bp-h:${fmt(scene.height)}px`,
+    resolveAccentStyleDecl(options.accent ?? scene.accent),
+  )
+  return formatAttrs({
+    'xmlns': 'http://www.w3.org/2000/svg',
+    'viewBox': `0 0 ${fmt(scene.width)} ${fmt(scene.height)}`,
+    'width': fmt(scene.width),
+    'height': fmt(scene.height),
+    'style': rootStyle,
+    'class': rootClasses(scene, variant, options),
+    'role': 'img',
+    'aria-label': titleText,
+    'data-bp-variant': variant.name,
+    'data-bp-theme': theme.name,
+  })
+}
+
 /**
  * Serializes a laid-out {@link BlueprintScene} into a complete, accessible,
  * framework-agnostic SVG string.
@@ -1101,6 +1186,10 @@ export function renderSvg(
 ): string {
   const prefix = sanitizeIdPrefix(options.idPrefix)
   const variant = resolveVariant(options.variant, scene.variant)
+  const theme = resolveTheme(
+    options.theme ?? scene.theme,
+    options.customThemes,
+  )
   const env: RenderEnv = {
     scene,
     prefix,
@@ -1110,20 +1199,14 @@ export function renderSvg(
   }
 
   const titleText = scene.title ?? scene.label ?? 'Blueprint diagram'
-  const styles = options.inlineStyles
-    ? `<style>${BLUEPRINT_CSS}</style>`
-    : ''
-  const rootAttrs = formatAttrs({
-    'xmlns': 'http://www.w3.org/2000/svg',
-    'viewBox': `0 0 ${fmt(scene.width)} ${fmt(scene.height)}`,
-    'width': fmt(scene.width),
-    'height': fmt(scene.height),
-    'style': `--bp-w:${fmt(scene.width)}px;--bp-h:${fmt(scene.height)}px`,
-    'class': rootClasses(scene, variant, options),
-    'role': 'img',
-    'aria-label': titleText,
-    'data-bp-variant': variant.name,
-  })
+  const styles = renderInlineStyleTag(options.inlineStyles, theme)
+  const rootAttrs = buildRootAttrs(
+    scene,
+    variant,
+    theme,
+    titleText,
+    options,
+  )
 
   return [
     `<svg${rootAttrs}>`,

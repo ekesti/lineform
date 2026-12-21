@@ -121,7 +121,7 @@ function collectCommonAttrs(
   )
   pushIf(out, node.fill, (v) => `fill=${v}`)
   pushFlag(out, node.accent, 'accent')
-  pushIf(out, node.tone, (v) => `tone=${v}`)
+  pushIf(out, node.color, (v) => `color=${formatIdentOrString(v)}`)
   pushIf(out, node.border, (v) => `border=${v}`)
   pushIf(out, node.badge, (v) => `badge=${quoteString(v)}`)
   if (!isContainer) pushIf(out, node.align, (v) => `align=${v}`)
@@ -286,7 +286,7 @@ function collectWireAttrs(wire: WireSpec): string[] {
   pushIf(out, wire.at, (v) => `at=${formatPoint(v)}`)
   pushIf(out, wire.layer, (v) => `layer=${formatIdentOrString(v)}`)
   pushFlag(out, wire.accent, 'accent')
-  pushIf(out, wire.tone, (v) => `tone=${v}`)
+  pushIf(out, wire.color, (v) => `color=${formatIdentOrString(v)}`)
   return out
 }
 
@@ -303,7 +303,7 @@ function formatDim(dim: DimSpec): string {
   const attrs: string[] = []
   pushIf(attrs, dim.offset, (v) => `offset=${v}`)
   pushFlag(attrs, dim.accent, 'accent')
-  pushIf(attrs, dim.tone, (v) => `tone=${v}`)
+  pushIf(attrs, dim.color, (v) => `color=${formatIdentOrString(v)}`)
   pushIf(attrs, dim.layer, (v) => `layer=${formatIdentOrString(v)}`)
   return `dim ${formatTarget(dim.from)} .. ${formatTarget(dim.to)}${label}${formatBracketAttrs(attrs)}`
 }
@@ -333,7 +333,7 @@ function formatMark(mark: MarkSpec): string {
     (ls) => `labels=[${ls.map(quoteString).join(', ')}]`,
   )
   pushFlag(attrs, mark.accent, 'accent')
-  pushIf(attrs, mark.tone, (v) => `tone=${v}`)
+  pushIf(attrs, mark.color, (v) => `color=${formatIdentOrString(v)}`)
   pushIf(attrs, mark.layer, (v) => `layer=${formatIdentOrString(v)}`)
   return `mark ${mark.kind} ${formatTarget(mark.at)}${formatBracketAttrs(attrs)}`
 }
@@ -362,6 +362,8 @@ function collectDirectives(spec: BlueprintSpec): string[] {
   pushIf(lines, spec.title, (v) => `title ${quoteString(v)}`)
   pushIf(lines, spec.label, (v) => `label ${quoteString(v)}`)
   pushIf(lines, spec.variant, (v) => `variant ${v}`)
+  pushIf(lines, spec.theme, (v) => `theme ${formatIdentOrString(v)}`)
+  pushIf(lines, spec.accent, (v) => `accent ${formatIdentOrString(v)}`)
   pushIf(lines, spec.projection, (v) => `projection ${v}`)
   pushIf(lines, spec.grid, (v) => `grid ${formatPoint(v)}`)
   pushIf(lines, spec.origin, (v) => `origin ${formatPoint(v)}`)

@@ -3,6 +3,7 @@
  * compiler and direct TypeScript / JSON / TOML consumers.
  */
 
+import type { ColorValue } from './color.ts'
 import type { Span } from './span.ts'
 
 export type Point = readonly [number, number]
@@ -14,8 +15,6 @@ export type Variant = 'draft' | 'sketch' | 'technical' | 'minimal'
 export type Projection = 'plan' | 'iso'
 
 export type Fill = 'none' | 'hatch' | 'dots' | 'grid' | 'solid' | 'accent'
-
-export type Tone = 'accent' | 'ok' | 'warn' | 'danger' | 'info' | 'muted'
 
 export type WireCurve = 'ortho' | 'smooth'
 
@@ -102,7 +101,7 @@ export interface FieldEntry {
   readonly name: string
   readonly type?: string
   readonly bits?: number
-  readonly tone?: Tone
+  readonly color?: ColorValue
 }
 
 /**
@@ -135,7 +134,7 @@ export interface NodeCommonSpec {
   readonly rowSpan?: number
   readonly fill?: Fill
   readonly accent?: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly badge?: string
   readonly align?: Align
   readonly border?: GroupBorder
@@ -236,7 +235,7 @@ export interface WireSpec {
   readonly at?: Point
   readonly layer?: string
   readonly accent?: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly span?: Span
 }
 
@@ -249,7 +248,7 @@ export interface DimSpec {
   readonly label?: string
   readonly offset?: number
   readonly accent?: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
   readonly span?: Span
 }
@@ -279,7 +278,7 @@ export interface MarkSpec {
   readonly ticks?: number
   readonly labels?: readonly string[]
   readonly accent?: boolean
-  readonly tone?: Tone
+  readonly color?: ColorValue
   readonly layer?: string
   readonly span?: Span
 }
@@ -316,6 +315,8 @@ export interface BlueprintSpec {
   readonly title?: string
   readonly label?: string
   readonly variant?: Variant
+  readonly theme?: string
+  readonly accent?: ColorValue
   readonly projection?: Projection
   readonly grid?: Point
   readonly origin?: Point

@@ -513,7 +513,7 @@ function buildPlannedFrames(
       ...(fb.dividerYs.length > 0
         ? { dividerYs: fb.dividerYs, dividerLabels: fb.dividerLabels }
         : {}),
-      ...optional('tone', node.tone),
+      ...optional('color', node.color),
       ...optional('layer', node.layer),
     }
   })
@@ -528,7 +528,7 @@ function buildLifelines(
     x: p.cx,
     y1: p.bottomY,
     y2: endY,
-    ...optional('tone', p.node.tone),
+    ...optional('color', p.node.color),
     ...optional('layer', p.node.layer),
   }))
 }

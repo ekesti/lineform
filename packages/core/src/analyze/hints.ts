@@ -5,6 +5,7 @@
 
 import type {
   BlueprintAnalysis,
+  ColorValue,
   Diagnostic,
   EndpointRef,
   Fill,
@@ -21,7 +22,6 @@ import type {
   ResolvedWire,
   RoutingComplexity,
   ShapeKind,
-  Tone,
 } from '#src/ir/index.ts'
 
 interface WalkStats {
@@ -33,7 +33,7 @@ interface WalkStats {
   hasDetails: boolean
   readonly usedPatterns: Set<Fill>
   readonly usedShapes: Set<ShapeKind>
-  readonly usedTones: Set<Tone>
+  readonly usedColors: Set<ColorValue>
 }
 
 function visitShape(node: ResolvedShapeNode, stats: WalkStats): void {
@@ -55,7 +55,7 @@ function visitCommonStats(node: ResolvedNode, stats: WalkStats): void {
   if (node.href !== undefined) stats.hasLinks = true
   if (node.detail !== undefined) stats.hasDetails = true
   if (node.fill !== 'none') stats.usedPatterns.add(node.fill)
-  if (node.tone !== undefined) stats.usedTones.add(node.tone)
+  if (node.color !== undefined) stats.usedColors.add(node.color)
 }
 
 function collectNodeStats(
@@ -70,9 +70,19 @@ function collectNodeStats(
   }
 }
 
+function isAccentOnlyWire(wire: ResolvedWire): boolean {
+  return (
+    wire.color === 'accent' || (wire.accent && wire.color === undefined)
+  )
+}
+
 function addWireMarker(wire: ResolvedWire, markers: Set<MarkerKind>): void {
   if (wire.arrow === 'none') return
-  markers.add(wire.accent ? 'arrow-accent' : 'arrow')
+  if (isAccentOnlyWire(wire)) {
+    markers.add('arrow-accent')
+    return
+  }
+  if (wire.color === undefined) markers.add('arrow')
 }
 
 function computeUsedMarkers(
@@ -112,13 +122,13 @@ export interface AnalysisInput {
   readonly layers: readonly ResolvedLayer[]
 }
 
-function collectTones(
-  items: readonly { readonly tone?: Tone }[] | undefined,
-  out: Set<Tone>,
+function collectColors(
+  items: readonly { readonly color?: ColorValue }[] | undefined,
+  out: Set<ColorValue>,
 ): void {
   if (!items) return
   for (const item of items) {
-    if (item.tone !== undefined) out.add(item.tone)
+    if (item.color !== undefined) out.add(item.color)
   }
 }
 
@@ -153,12 +163,12 @@ export function computeBlueprintAnalysis(
     hasDetails: false,
     usedPatterns: new Set(),
     usedShapes: new Set(),
-    usedTones: new Set(),
+    usedColors: new Set(),
   }
   collectNodeStats(input.nodes, stats)
-  collectTones(input.wires, stats.usedTones)
-  collectTones(input.dims, stats.usedTones)
-  collectTones(input.marks, stats.usedTones)
+  collectColors(input.wires, stats.usedColors)
+  collectColors(input.dims, stats.usedColors)
+  collectColors(input.marks, stats.usedColors)
 
   const hasSignals = input.wires.some((w) => w.style === 'signal')
   const hasSmoothCurves = input.wires.some((w) => w.curve === 'smooth')
@@ -177,7 +187,7 @@ export function computeBlueprintAnalysis(
     usedPatterns: [...stats.usedPatterns],
     usedMarkers: computeUsedMarkers(input.wires, input.notes, hasSignals),
     usedShapes: [...stats.usedShapes],
-    usedTones: [...stats.usedTones],
+    usedColors: [...stats.usedColors],
     hasSequence: stats.hasSequence,
     hasSmoothCurves,
     nodeCount: stats.nodeCount,

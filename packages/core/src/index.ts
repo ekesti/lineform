@@ -33,23 +33,47 @@ import {
   zoomOut,
 } from './interact/index.ts'
 import { applyFix, formatDiagnostic, hasErrors } from './ir/diagnostics.ts'
-import { IR_SCHEMA_VERSION } from './ir/index.ts'
+import {
+  ANSI_COLORS,
+  BUILTIN_THEME_NAMES,
+  COLOR_NAMES,
+  DEFAULT_THEME_NAME,
+  IR_SCHEMA_VERSION,
+  colorClass,
+  colorMarkerSuffix,
+  colorStyleDeclaration,
+  isAnsiColor,
+  isColorName,
+  isSafeCssColor,
+  isValidColorValue,
+  resolveColor,
+  withColorClasses,
+} from './ir/index.ts'
 import { LineIndex, mergeSpans } from './ir/span.ts'
 import { MARGIN, UNIT, layoutBlueprint } from './layout/index.ts'
 import {
   BLUEPRINT_CSS,
+  BLUEPRINT_THEMES,
+  BUILTIN_THEMES_CSS,
   STYLE_VARIANTS,
+  createTheme,
   createVariant,
   renderSvg,
-  resolveTone,
+  renderThemeCss,
+  resolveTheme,
   resolveVariant,
-  toneClass,
 } from './svg/index.ts'
 
 export const BLUEPRINT_CORE_VERSION = '0.1.0'
 
 export {
+  ANSI_COLORS,
   BLUEPRINT_CSS,
+  BLUEPRINT_THEMES,
+  BUILTIN_THEMES_CSS,
+  BUILTIN_THEME_NAMES,
+  COLOR_NAMES,
+  DEFAULT_THEME_NAME,
   IR_SCHEMA_VERSION,
   LineIndex,
   MARGIN,
@@ -60,9 +84,13 @@ export {
   clearHover,
   clearPin,
   clearStep,
+  colorClass,
+  colorMarkerSuffix,
+  colorStyleDeclaration,
   compileBlueprint,
   compileBlueprintSvg,
   createInteractionState,
+  createTheme,
   createVariant,
   fitToBox,
   formatBlueprint,
@@ -73,6 +101,10 @@ export {
   hasErrors,
   hoverPart,
   hoverWire,
+  isAnsiColor,
+  isColorName,
+  isSafeCssColor,
+  isValidColorValue,
   layoutBlueprint,
   lexBlueprint,
   mergeSpans,
@@ -82,17 +114,19 @@ export {
   pinPart,
   prevStep,
   renderSvg,
+  renderThemeCss,
   resetLayers,
   resetViewport,
-  resolveTone,
+  resolveColor,
+  resolveTheme,
   resolveVariant,
   setLayerVisible,
   setTraceMode,
   setViewport,
   toggleLayer,
   togglePinPart,
-  toneClass,
   viewportTransform,
+  withColorClasses,
   zoomAt,
   zoomIn,
   zoomOut,
@@ -156,6 +190,12 @@ export type {
   ResolvedWire,
   RoutingComplexity,
 } from './ir/scene.ts'
+export type {
+  AnsiColor,
+  BuiltinThemeName,
+  ColorName,
+  ColorValue,
+} from './ir/color.ts'
 export type { Position, Span } from './ir/span.ts'
 export type {
   Align,
@@ -188,15 +228,17 @@ export type {
   Side,
   StateKind,
   StepSpec,
-  Tone,
   Variant,
   WireCurve,
   WireSpec,
   WireStyle,
 } from './ir/spec.ts'
 export type {
+  BlueprintTheme,
+  CreateThemeOverrides,
   RenderSvgOptions,
   ShapeRenderContext,
   SketchOptions,
   StyleVariantConfig,
+  ThemePalette,
 } from './svg/index.ts'

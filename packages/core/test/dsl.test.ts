@@ -412,38 +412,42 @@ describe('formatBlueprint round-trip', () => {
   })
 })
 
-describe('parseBlueprint — Wave A shapes, tones, fields, curves & sequence', () => {
-  test('parses new shapes, aliases, tones, badges, borders, align, curve & port_labels', () => {
+describe('parseBlueprint — Wave A shapes, colors, themes, fields, curves & sequence', () => {
+  test('parses theme/accent directives, ANSI & custom colors, badges, borders, align, curve & port_labels', () => {
     const src = `
+theme catppuccin
+accent cyan
 port_labels false
 
-row [tone=muted, badge="V2"] {
-  s: start [tone=ok]
-  diamond check "Valid?" [tone=warn, badge="GATE"]
-  cards pool "Workers" [tone=info, align=start, border=solid]
-  record user "User" ["id: uuid", "email: text", tone=accent]
-  packet hdr "ETCHFRM2" [fields=["magic:16", "ver:8", "flags:8", "len:32"]]
-  e: end [tone=danger, port_labels=true]
+row [color=black, badge="V2"] {
+  s: start [color=green]
+  diamond check "Valid?" [color=yellow, badge="GATE"]
+  cards pool "Workers" [color=blue, align=start, border=solid]
+  record user "User" ["id: uuid", "email: text", color=accent]
+  packet hdr "ETCHFRM2" [fields=["magic:16", "ver:8", "flags:8", "len:32"], color="#e06c75"]
+  e: end [color=red, port_labels=true]
 }
 
 lanes timeline [ticks=["0ms", "8ms"]] {
   lane gpu "GPU" {
-    bar work "Render" [from=0, to=5, tone=ok]
-    region idle "Headroom" [from=5, to=8, border=dashed, tone=muted]
+    bar work "Render" [from=0, to=5, color=green]
+    region idle "Headroom" [from=5, to=8, border=dashed, color=black]
   }
 }
 
-s -> check "init" [curve=smooth, tone=ok]
+s -> check "init" [curve=smooth, color=green]
 check -> pool [curve=smooth, style=signal] "ok"
-dim s .. e "Span" [tone=info]
-mark orbit check [r=2, tone=warn]
+dim s .. e "Span" [color=cyan]
+mark orbit check [r=2, color=yellow]
 `
     const { spec, diagnostics } = parseBlueprint(src)
     expect(diagnostics).toHaveLength(0)
+    expect(spec.theme).toBe('catppuccin')
+    expect(spec.accent).toBe('cyan')
     expect(spec.portLabels).toBe(false)
 
     const row = spec.nodes[0] as ContainerNodeSpec
-    expect(row.tone).toBe('muted')
+    expect(row.color).toBe('black')
     expect(row.badge).toBe('V2')
 
     const [startNode, diamond, cards, rec, pkt, endNode] =
@@ -452,18 +456,18 @@ mark orbit check [r=2, tone=warn]
       id: 's',
       shape: 'circle',
       state: 'initial',
-      tone: 'ok',
+      color: 'green',
     })
     expect(diamond).toMatchObject({
       id: 'check',
       shape: 'diamond',
-      tone: 'warn',
+      color: 'yellow',
       badge: 'GATE',
     })
     expect(cards).toMatchObject({
       id: 'pool',
       shape: 'cards',
-      tone: 'info',
+      color: 'blue',
       align: 'start',
       border: 'solid',
     })
@@ -471,18 +475,19 @@ mark orbit check [r=2, tone=warn]
       id: 'user',
       shape: 'record',
       fields: ['id: uuid', 'email: text'],
-      tone: 'accent',
+      color: 'accent',
     })
     expect(pkt).toMatchObject({
       id: 'hdr',
       shape: 'packet',
       fields: ['magic:16', 'ver:8', 'flags:8', 'len:32'],
+      color: '#e06c75',
     })
     expect(endNode).toMatchObject({
       id: 'e',
       shape: 'circle',
       state: 'terminal',
-      tone: 'danger',
+      color: 'red',
       portLabels: true,
     })
 
@@ -495,7 +500,7 @@ mark orbit check [r=2, tone=warn]
       from: 5,
       to: 8,
       border: 'dashed',
-      tone: 'muted',
+      color: 'black',
     })
 
     const wires = spec.wires!
@@ -504,7 +509,7 @@ mark orbit check [r=2, tone=warn]
       to: 'check',
       label: 'init',
       curve: 'smooth',
-      tone: 'ok',
+      color: 'green',
     })
     expect(wires[1]).toMatchObject({
       from: 'check',
@@ -513,15 +518,15 @@ mark orbit check [r=2, tone=warn]
       curve: 'smooth',
       style: 'signal',
     })
-    expect(spec.dims![0]!.tone).toBe('info')
-    expect(spec.marks![0]!.tone).toBe('warn')
+    expect(spec.dims![0]!.color).toBe('cyan')
+    expect(spec.marks![0]!.color).toBe('yellow')
   })
 
   test('parses sequence container with participants, inline wire labels & alt/else/loop/opt frames', () => {
     const src = `
 sequence frame {
   ui:  participant "UI Tree"
-  l1:  participant "L1 Layout" [tone=info]
+  l1:  participant "L1 Layout" [color=blue]
   rdg: participant "RDG" [accent]
 
   ui -> l1 "measure()"
@@ -548,7 +553,7 @@ sequence frame {
     expect(seq.id).toBe('frame')
     expect(seq.children).toHaveLength(3)
     expect((seq.children[0] as ShapeNodeSpec).shape).toBe('box')
-    expect((seq.children[1] as ShapeNodeSpec).tone).toBe('info')
+    expect((seq.children[1] as ShapeNodeSpec).color).toBe('blue')
     expect((seq.children[2] as ShapeNodeSpec).accent).toBe(true)
 
     const seqWires = seq.wires!
@@ -580,48 +585,65 @@ sequence frame {
     })
   })
 
-  test('reports BP1012 with Levenshtein fixes for mistyped tone, curve, and state', () => {
+  test('reports BP1012/BP1013 with fixes for mistyped theme, color, alias, unsafe CSS, legacy tone, curve, and state', () => {
     const src = [
-      'box a "A" [tone=green]',
-      'box b "B" [tone=wrn]',
-      'circle c "C" [state=init]',
+      'theme catpucin',
+      'box a "A" [color=gren]',
+      'box b "B" [color=purple]',
+      'box c "C" [color="red; background:url(x)"]',
+      'box d "D" [tone=green]',
+      'circle e "E" [state=init]',
       'a -> b [curve=smoth]',
     ].join('\n')
 
     const { diagnostics } = parseBlueprint(src)
-    expect(diagnostics.filter((d) => d.code === 'BP1012')).toHaveLength(4)
+    const enumDiags = diagnostics.filter((d) => d.code === 'BP1012')
+    expect(enumDiags).toHaveLength(6)
 
-    const greenDiag = diagnostics[0]!
-    expect(greenDiag.hint).toContain('accent')
-    expect(greenDiag.hint).toContain('muted')
+    const themeDiag = enumDiags[0]!
+    expect(themeDiag.hint).toContain('catppuccin')
+    expect(applyFix(src, themeDiag.fix!)).toContain('theme catppuccin')
 
-    const warnDiag = diagnostics[1]!
-    expect(warnDiag.hint).toContain('warn')
-    expect(applyFix(src, warnDiag.fix!)).toContain('[tone=warn]')
+    const grenDiag = enumDiags[1]!
+    expect(grenDiag.hint).toContain('green')
+    expect(applyFix(src, grenDiag.fix!)).toContain('[color=green]')
 
-    const curveDiag = diagnostics[3]!
+    const purpleDiag = enumDiags[2]!
+    expect(purpleDiag.hint).toContain('magenta')
+    expect(applyFix(src, purpleDiag.fix!)).toContain('[color=magenta]')
+
+    const unsafeDiag = enumDiags[3]!
+    expect(unsafeDiag.hint).toContain('ANSI color')
+
+    const legacyToneDiag = diagnostics.find((d) => d.code === 'BP1013')!
+    expect(legacyToneDiag.hint).toContain('color')
+    expect(applyFix(src, legacyToneDiag.fix!)).toContain('[color=green]')
+
+    const curveDiag = enumDiags[5]!
     expect(curveDiag.hint).toContain('smooth')
     expect(applyFix(src, curveDiag.fix!)).toContain('[curve=smooth]')
   })
 
-  test('formatBlueprint round-trips all Wave A constructs losslessly', () => {
+  test('formatBlueprint round-trips all themes, colors, and Wave A constructs losslessly', () => {
     const src = `
+theme tokyo-night
+accent "#C88DA5"
 port_labels false
 
-row [tone=info, badge="SCHEMA"] {
-  record user "User" [fields=["id: uuid", "email: text"], tone=ok]
-  packet hdr "Frame" [fields=["magic:16", "ver:8"]]
-  diamond gate "Branch" [tone=warn, align=center]
+row [color=blue, badge="SCHEMA"] {
+  record user "User" [fields=["id: uuid", "email: text"], color=green]
+  packet hdr "Frame" [fields=["magic:16", "ver:8"], color="#e06c75"]
+  diamond gate "Branch" [color=yellow, align=center]
   cards workers "Workers" [border=solid]
   circle s [state=initial]
   circle e [state=terminal]
-  region r "Zone" [border=dashed, tone=muted]
+  region r "Zone" [border=dashed, color=black]
 }
 
 sequence flow {
   box ui "UI"
   box rdg "RDG" [accent]
-  ui -> rdg "render" [curve=smooth, tone=info]
+  ui -> rdg "render" [curve=smooth, color=cyan]
   alt "dirty" {
     rdg -> ui "present" [style=dashed]
   }
@@ -635,13 +657,18 @@ sequence flow {
   }
 }
 
-dim user .. hdr "Schema" [tone=muted]
-mark cross gate [tone=warn]
+dim user .. hdr "Schema" [color=black]
+mark cross gate [color=yellow]
 `
     const first = parseBlueprint(src)
     expect(first.diagnostics).toHaveLength(0)
 
     const formatted = formatBlueprint(first.spec)
+    expect(formatted).toContain('theme tokyo-night')
+    expect(formatted).toContain('accent "#C88DA5"')
+    expect(formatted).toContain('color=green')
+    expect(formatted).toContain('color="#e06c75"')
+
     const second = parseBlueprint(formatted)
     expect(second.diagnostics).toHaveLength(0)
     expect(stripSpans(second.spec)).toEqual(stripSpans(first.spec))

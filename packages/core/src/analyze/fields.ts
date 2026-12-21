@@ -1,29 +1,27 @@
 /**
  * Semantic validation and parsing for `record`/`packet` fields, auto-field
- * ports, semantic tones, wire curves, and state-machine markers.
+ * ports, ANSI/custom colors, themes, wire curves, and state-machine
+ * markers.
  */
 
+import {
+  BUILTIN_THEME_SET,
+  COLOR_ALIASES,
+  COLOR_NAMES,
+  isValidColorValue,
+} from '#src/ir/index.ts'
 import type {
+  ColorValue,
   Diagnostic,
   FieldEntry,
   ResolvedPortSpec,
   ShapeNodeSpec,
   Span,
   StateKind,
-  Tone,
   WireCurve,
 } from '#src/ir/index.ts'
 
 import { findClosest } from './levenshtein.ts'
-
-const VALID_TONES: ReadonlySet<Tone> = new Set([
-  'accent',
-  'ok',
-  'warn',
-  'danger',
-  'info',
-  'muted',
-])
 
 const VALID_CURVES: ReadonlySet<WireCurve> = new Set(['ortho', 'smooth'])
 
@@ -70,26 +68,79 @@ function validateEnum<T extends string>(
   return undefined
 }
 
+function suggestColor(raw: string): string | undefined {
+  const lower = raw.trim().toLowerCase()
+  return COLOR_ALIASES[lower] ?? findClosest(lower, COLOR_NAMES)
+}
+
 /**
- * Validates an optional semantic {@link Tone} and normalizes it with the
- * legacy `accent` boolean flag.
+ * Validates a {@link ColorValue} against ANSI names, `'accent'`, or safe CSS
+ * color literals, emitting `BP2008` with a suggestion on mismatch.
  */
-export function resolveToneAndAccent(
-  rawTone: Tone | undefined,
+export function validateColorValue(
+  rawColor: ColorValue | undefined,
+  label: string,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): ColorValue | undefined {
+  if (rawColor === undefined) return undefined
+  if (isValidColorValue(rawColor)) return rawColor.trim()
+  const suggestion = suggestColor(rawColor)
+  const hint = suggestion
+    ? `did you mean '${suggestion}'?`
+    : 'expected an ANSI color (black, red, green, yellow, blue, magenta, cyan, white), \'accent\', or a safe CSS color literal (e.g. "#e06c75")'
+  diagnostics.push({
+    code: 'BP2008',
+    severity: 'error',
+    message: `invalid ${label} '${rawColor}'`,
+    span,
+    hint,
+    fix: buildEnumFix(rawColor, suggestion, span),
+  })
+  return undefined
+}
+
+/**
+ * Validates an optional {@link ColorValue} and normalizes it with the
+ * `[accent]` boolean shorthand flag.
+ */
+export function resolveColorAndAccent(
+  rawColor: ColorValue | undefined,
   rawAccent: boolean | undefined,
   diagnostics: Diagnostic[],
   span?: Span,
-): { readonly tone?: Tone; readonly accent: boolean } {
-  const validTone = validateEnum(
-    rawTone,
-    VALID_TONES,
-    'tone',
+): { readonly color?: ColorValue; readonly accent: boolean } {
+  const validColor = validateColorValue(
+    rawColor,
+    'color',
     diagnostics,
     span,
   )
-  const tone = validTone ?? (rawAccent ? 'accent' : undefined)
-  const accent = rawAccent ?? validTone === 'accent'
-  return tone !== undefined ? { tone, accent } : { accent }
+  const color = validColor ?? (rawAccent ? 'accent' : undefined)
+  const accent = rawAccent ?? validColor === 'accent'
+  return color !== undefined ? { color, accent } : { accent }
+}
+
+function buildAllowedThemes(
+  customThemeNames: ReadonlySet<string> | undefined,
+): ReadonlySet<string> {
+  if (!customThemeNames) return BUILTIN_THEME_SET as ReadonlySet<string>
+  return new Set<string>([...BUILTIN_THEME_SET, ...customThemeNames])
+}
+
+/**
+ * Validates an optional diagram `theme` name against built-in themes and
+ * any registered custom themes.
+ */
+export function validateThemeName(
+  rawTheme: string | undefined,
+  customThemeNames: ReadonlySet<string> | undefined,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): string | undefined {
+  if (rawTheme === undefined) return undefined
+  const allowed = buildAllowedThemes(customThemeNames)
+  return validateEnum(rawTheme, allowed, 'theme', diagnostics, span)
 }
 
 /**
