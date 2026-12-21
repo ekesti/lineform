@@ -141,7 +141,7 @@ function renderPatternDef(
     return `<pattern id="${prefix}-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="0.9" class="bp-dot" /></pattern>`
   }
   if (fill === 'grid') {
-    return `<pattern id="${prefix}-grid" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M 8 0 V 8 M 0 8 H 8" class="bp-hatch" /></pattern>`
+    return `<pattern id="${prefix}-grid" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M 8 0 V 8 M 0 8 H 8" class="bp-grid" /></pattern>`
   }
   return ''
 }
@@ -559,7 +559,60 @@ function wireMarkers(
   return { end: ref }
 }
 
+const RISER_ARROW_TRIM = 3.5
+
+function shiftAlong(
+  pt: readonly [number, number],
+  ux: number,
+  uy: number,
+  delta: number,
+): readonly [number, number] {
+  return [pt[0] + ux * delta, pt[1] + uy * delta]
+}
+
+function trimRiserEndpoint(
+  from: readonly [number, number],
+  to: readonly [number, number],
+  startDelta: number,
+  endDelta: number,
+): string {
+  const dx = to[0] - from[0]
+  const dy = to[1] - from[1]
+  const len = Math.hypot(dx, dy)
+  if (len <= RISER_ARROW_TRIM * 3) {
+    return `M ${fmt(from[0])} ${fmt(from[1])} L ${fmt(to[0])} ${fmt(to[1])}`
+  }
+  const ux = dx / len
+  const uy = dy / len
+  const s = shiftAlong(from, ux, uy, startDelta)
+  const e = shiftAlong(to, ux, uy, endDelta)
+  return `M ${fmt(s[0])} ${fmt(s[1])} L ${fmt(e[0])} ${fmt(e[1])}`
+}
+
+const RISER_DELTAS: Readonly<
+  Record<PlannedWire['arrow'], readonly [number, number] | undefined>
+> = {
+  none: undefined,
+  end: [0, -RISER_ARROW_TRIM],
+  start: [RISER_ARROW_TRIM, 0],
+  both: [RISER_ARROW_TRIM, -RISER_ARROW_TRIM],
+}
+
+function riserPathD(wire: PlannedWire): string | undefined {
+  if (!wire.under || wire.points.length !== 2) return undefined
+  const deltas = RISER_DELTAS[wire.arrow]
+  if (!deltas) return undefined
+  return trimRiserEndpoint(
+    wire.points[0] as readonly [number, number],
+    wire.points[1] as readonly [number, number],
+    deltas[0],
+    deltas[1],
+  )
+}
+
 function wirePathD(wire: PlannedWire, env: RenderEnv): string {
+  const riserD = riserPathD(wire)
+  if (riserD !== undefined) return riserD
   if (
     env.variant.handDrawn &&
     wire.curve !== 'smooth' &&
@@ -608,8 +661,8 @@ function renderRiserCollars(wire: PlannedWire): string {
   const end = wire.points.at(-1)
   if (!start || !end) return ''
   return [
-    `<circle class="bp-riser-pin" cx="${fmt(start[0])}" cy="${fmt(start[1])}" r="2.6" />`,
-    `<circle class="bp-riser-pin" cx="${fmt(end[0])}" cy="${fmt(end[1])}" r="2.6" />`,
+    `<circle class="bp-riser-pin" cx="${fmt(start[0])}" cy="${fmt(start[1])}" r="2.5" />`,
+    `<circle class="bp-riser-pin" cx="${fmt(end[0])}" cy="${fmt(end[1])}" r="2.5" />`,
   ].join('')
 }
 
@@ -678,7 +731,7 @@ function renderWire(
     wire.style === 'signal'
       ? `<path class="bp-pulse" d="${escapeXml(d)}" pathLength="1" />`
       : ''
-  return `<g${groupAttrs}><path${pathAttrs} />${pulse}${renderRiserCollars(wire)}</g>`
+  return `<g${groupAttrs}>${renderRiserCollars(wire)}<path${pathAttrs} />${pulse}</g>`
 }
 
 /* ---------- Parts & Isometric Z-Order Interleaving ----------------------- */
@@ -1048,6 +1101,7 @@ export function renderSvg(
     'viewBox': `0 0 ${fmt(scene.width)} ${fmt(scene.height)}`,
     'width': fmt(scene.width),
     'height': fmt(scene.height),
+    'style': `--bp-w:${fmt(scene.width)}px;--bp-h:${fmt(scene.height)}px`,
     'class': rootClasses(scene, variant, options),
     'role': 'img',
     'aria-label': titleText,

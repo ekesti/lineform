@@ -124,13 +124,7 @@ function tokenToMatrix(name: string, nums: readonly number[]): Matrix2D {
   return fn ? fn(nums) : IDENTITY_MATRIX
 }
 
-/**
- * Parses an SVG `transform` string (`translate`, `matrix`, `scale`,
- * `rotate`) into a point projector `(u, v) => [screenX, screenY]`.
- */
-export function parsePlaneTransform(
-  plane: string,
-): (u: number, v: number) => Point {
+function parsePlaneMatrix(plane: string): Matrix2D {
   let mat: Matrix2D = IDENTITY_MATRIX
   const re = /([a-zA-Z]+)\(([^)]+)\)/g
   let match = re.exec(plane)
@@ -143,10 +137,25 @@ export function parsePlaneTransform(
     mat = mulMatrix(mat, tokenToMatrix(name, nums))
     match = re.exec(plane)
   }
-  return (u: number, v: number): Point => [
+  return mat
+}
+
+function projectPoint(mat: Matrix2D, u: number, v: number): Point {
+  return [
     mat[0] * u + mat[2] * v + mat[4],
     mat[1] * u + mat[3] * v + mat[5],
   ]
+}
+
+/**
+ * Parses an SVG `transform` string (`translate`, `matrix`, `scale`,
+ * `rotate`) into a point projector `(u, v) => [screenX, screenY]`.
+ */
+export function parsePlaneTransform(
+  plane: string,
+): (u: number, v: number) => Point {
+  const mat = parsePlaneMatrix(plane)
+  return (u: number, v: number): Point => projectPoint(mat, u, v)
 }
 
 /* ---------- 3D Extruded Isometric Cylinder (`store` in iso mode) --------- */
@@ -237,7 +246,6 @@ export function renderIsoStore3D(
   const words = renderWordsInBox(
     part.label,
     part.note,
-    part.fill,
     {
       x: lx + 4,
       y: wallTop,
@@ -245,7 +253,6 @@ export function renderIsoStore3D(
       h: wallH,
       centerY: wallTop + wallH / 2,
     },
-    { x: lx, y: wallTop, w: rx * 2, h: wallH },
     'center',
   )
   return `<path class="bp-face bp-iso-cyl-body" d="${body}" />${fillEl}${topCap}${rim}${words}`
@@ -253,38 +260,74 @@ export function renderIsoStore3D(
 
 /* ---------- 3D Isometric Extruded Slabs (plates & iso boxes) ------------- */
 
-function isoSlabSidePath(part: PlannedPart, drop: number): string {
-  const { x, y, w, h } = part.rect
-  const project = parsePlaneTransform(part.plane ?? '')
-  const pLeft = project(x, y + h)
-  const pBot = project(x + w, y + h)
-  const pRight = project(x + w, y)
+const ISO_SLAB_RADIUS = 6
+
+function unitXGradient(mat: Matrix2D): Point {
+  const [a, , c] = mat
+  const len = Math.hypot(a, c)
+  return len > 1e-6 ? [a / len, c / len] : [1, 0]
+}
+
+function extremeCorner(
+  rect: Rect,
+  r: number,
+  signA: number,
+  signC: number,
+): Point {
+  const uc = signA >= 0 ? rect.x + rect.w - r : rect.x + r
+  const vc = signC >= 0 ? rect.y + rect.h - r : rect.y + r
+  return [uc, vc]
+}
+
+function isoSlabTangents(
+  rect: Rect,
+  mat: Matrix2D,
+  r: number,
+): { readonly left: Point; readonly right: Point } {
+  const [gx, gy] = unitXGradient(mat)
+  const [minUc, minVc] = extremeCorner(rect, r, -mat[0], -mat[2])
+  const [maxUc, maxVc] = extremeCorner(rect, r, mat[0], mat[2])
+  return {
+    left: projectPoint(mat, minUc - r * gx, minVc - r * gy),
+    right: projectPoint(mat, maxUc + r * gx, maxVc + r * gy),
+  }
+}
+
+function isoSlabWallPath(left: Point, right: Point, drop: number): string {
   return [
-    `M ${fmt(pLeft[0])} ${fmt(pLeft[1])}`,
-    `L ${fmt(pBot[0])} ${fmt(pBot[1])}`,
-    `L ${fmt(pRight[0])} ${fmt(pRight[1])}`,
-    `V ${fmt(pRight[1] + drop)}`,
-    `L ${fmt(pBot[0])} ${fmt(pBot[1] + drop)}`,
-    `L ${fmt(pLeft[0])} ${fmt(pLeft[1] + drop)}`,
+    `M ${fmt(left[0])} ${fmt(left[1])}`,
+    `L ${fmt(right[0])} ${fmt(right[1])}`,
+    `V ${fmt(right[1] + drop)}`,
+    `L ${fmt(left[0])} ${fmt(left[1] + drop)}`,
     'Z',
   ].join(' ')
 }
 
+function isoSlabEdgePath(left: Point, right: Point, drop: number): string {
+  return `M ${fmt(left[0])} ${fmt(left[1])} V ${fmt(left[1] + drop)} M ${fmt(right[0])} ${fmt(right[1])} V ${fmt(right[1] + drop)}`
+}
+
 /**
  * Renders the 3D extruded slab beneath any isometric part (`plate` or
- * `box`) that carries `part.plane` and `part.drop`.
+ * `box`) that carries `part.plane` and `part.drop`, matching the top face's
+ * rounded corner radius (`rx="6"`) with tangent-continuous vertical side
+ * walls and zero sharp corner protrusions.
  */
 export function renderIsoSlab(part: PlannedPart): string {
   if (!part.plane || !part.drop) return ''
   const { x, y, w, h } = part.rect
-  const wall = `<path class="bp-slab-wall" d="${isoSlabSidePath(part, part.drop)}" />`
+  const r = Math.min(ISO_SLAB_RADIUS, w / 2, h / 2)
+  const mat = parsePlaneMatrix(part.plane)
+  const { left, right } = isoSlabTangents(part.rect, mat, r)
   const bottom = [
     `<g transform="translate(0 ${fmt(part.drop)})">`,
     `<g transform="${escapeXml(part.plane)}">`,
-    `<rect class="bp-slab" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="6" />`,
+    `<rect class="bp-slab" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" />`,
     '</g></g>',
   ].join('')
-  return `${bottom}${wall}`
+  const wall = `<path class="bp-slab-wall" d="${isoSlabWallPath(left, right, part.drop)}" />`
+  const edges = `<path class="bp-slab-edge" d="${isoSlabEdgePath(left, right, part.drop)}" />`
+  return `${bottom}${wall}${edges}`
 }
 
 /* ---------- 2D Store (Cylinder) ------------------------------------------ */
@@ -717,9 +760,7 @@ function renderPacketGeometry(
     const words = renderWordsInBox(
       part.label,
       part.note,
-      part.fill,
       { ...part.rect, centerY: part.rect.y + part.rect.h / 2 },
-      part.rect,
       'center',
     )
     return `${base}${words}`

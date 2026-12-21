@@ -1,15 +1,10 @@
 /**
- * Balanced centered typography, multi-line `<tspan>` layout, pattern
- * knockout plates (`.bp-text-plate`), shape-specific optical centering,
- * link cues, and node micro-badge pills.
+ * Balanced centered typography, multi-line `<tspan>` layout, shape-specific
+ * optical centering, link cues, and node micro-badge pills.
  */
 
-import type { Align, Fill, PlannedPart, Rect } from '../ir/index.ts'
+import type { Align, PlannedPart, Rect } from '../ir/index.ts'
 import { escapeXml, fmt } from './escape.ts'
-
-const PATTERN_FILLS = new Set<Fill>(['hatch', 'dots', 'grid', 'accent'])
-const LABEL_CHAR_PX = 7.6
-const NOTE_CHAR_PX = 6.2
 
 interface TextBox {
   readonly x: number
@@ -27,14 +22,6 @@ interface TypographyMetrics {
 
 function splitLines(text: string | undefined): readonly string[] {
   return text ? text.split('\n') : []
-}
-
-function maxChars(lines: readonly string[]): number {
-  let max = 0
-  for (const line of lines) {
-    if (line.length > max) max = line.length
-  }
-  return max
 }
 
 function storeCapRy(h: number): number {
@@ -188,51 +175,12 @@ export function renderTextBlock(
   return `${halo}<text class="${clsFull}" x="${sx}" y="${sy}"${anchorAttr}>${inner}</text>`
 }
 
-function plateLeftX(
-  anchorX: number,
-  plateW: number,
-  anchor: 'start' | 'middle' | 'end',
-): number {
-  if (anchor === 'start') return anchorX - 4
-  if (anchor === 'end') return anchorX - plateW + 4
-  return anchorX - plateW / 2
-}
-
-function clampRectInside(inner: Rect, outer: Rect, margin: number): Rect {
-  const minX = outer.x + margin
-  const minY = outer.y + margin
-  const maxW = Math.max(4, outer.w - margin * 2)
-  const maxH = Math.max(4, outer.h - margin * 2)
-  const w = Math.min(inner.w, maxW)
-  const h = Math.min(inner.h, maxH)
-  const x = Math.min(
-    Math.max(inner.x, minX),
-    outer.x + outer.w - margin - w,
-  )
-  const y = Math.min(
-    Math.max(inner.y, minY),
-    outer.y + outer.h - margin - h,
-  )
-  return { x, y, w, h }
-}
-
-/**
- * Renders an opaque `--_paper` knockout `<rect class="bp-text-plate">`
- * behind text on patterned fills (`hatch`, `dots`, `grid`, `accent`).
- */
-export function renderTextPlate(bounds: Rect, clipBounds: Rect): string {
-  const clamped = clampRectInside(bounds, clipBounds, 3)
-  return `<rect class="bp-text-plate" x="${fmt(clamped.x)}" y="${fmt(clamped.y)}" width="${fmt(clamped.w)}" height="${fmt(clamped.h)}" rx="3" aria-hidden="true" />`
-}
-
 interface TextLayout {
   readonly labelLines: readonly string[]
   readonly noteLines: readonly string[]
   readonly metrics: TypographyMetrics
-  readonly totalH: number
   readonly labelFirstY: number
   readonly noteFirstY: number
-  readonly blockW: number
 }
 
 function computeTextLayout(
@@ -250,52 +198,30 @@ function computeTextLayout(
   const gap = hasBoth ? metrics.gap : 0
   const totalH = labelH + gap + noteH
   const topY = centerY - totalH / 2
-  const blockW = Math.max(
-    maxChars(labelLines) * LABEL_CHAR_PX,
-    maxChars(noteLines) * NOTE_CHAR_PX,
-  )
   return {
     labelLines,
     noteLines,
     metrics,
-    totalH,
     labelFirstY: topY + metrics.labelLh / 2,
     noteFirstY: topY + labelH + gap + metrics.noteLh / 2,
-    blockW,
   }
 }
 
 /**
- * Renders centered/aligned label & note text (plus pattern knockout plate)
- * inside an explicit screen-space box (used for standard shapes and 3D
- * extruded isometric cylinders).
+ * Renders centered/aligned label & note text inside an explicit
+ * screen-space box (used for standard shapes and 3D extruded isometric
+ * cylinders), relying on CSS `paint-order: stroke fill` glyph-tight halos
+ * for crisp legibility over patterned fills.
  */
 export function renderWordsInBox(
   label: string | undefined,
   note: string | undefined,
-  fill: Fill,
   box: TextBox,
-  clipRect: Rect,
   align: 'start' | 'center' | 'end',
 ): string {
   if (!label && !note) return ''
   const layout = computeTextLayout(label, note, box.h, box.centerY)
   const { x, anchor } = resolveAnchorX(box, align)
-  const isPattern = PATTERN_FILLS.has(fill)
-  const plateW = layout.blockW + 8
-  const plateH = layout.totalH + 4
-  const plate = isPattern
-    ? renderTextPlate(
-        {
-          x: plateLeftX(x, plateW, anchor),
-          y: box.centerY - plateH / 2,
-          w: plateW,
-          h: plateH,
-        },
-        clipRect,
-      )
-    : ''
-  const withHalo = !isPattern && fill !== 'solid'
   const labelEl = renderTextBlock(
     layout.labelLines,
     x,
@@ -303,7 +229,7 @@ export function renderWordsInBox(
     layout.metrics.labelLh,
     'bp-label',
     anchor,
-    withHalo,
+    false,
   )
   const noteEl = renderTextBlock(
     layout.noteLines,
@@ -312,9 +238,9 @@ export function renderWordsInBox(
     layout.metrics.noteLh,
     'bp-note',
     anchor,
-    withHalo,
+    false,
   )
-  return `${plate}${labelEl}${noteEl}`
+  return `${labelEl}${noteEl}`
 }
 
 function renderSmallStateLabel(part: PlannedPart): string {
@@ -328,7 +254,7 @@ function renderSmallStateLabel(part: PlannedPart): string {
     13,
     'bp-note',
     'middle',
-    true,
+    false,
   )
 }
 
@@ -342,7 +268,7 @@ function isSmallStateCircle(part: PlannedPart): boolean {
 
 /**
  * Renders a part's label and subtitle note with shape-specific optical
- * centering, multi-line `<tspan>`, and pattern knockout plates.
+ * centering and multi-line `<tspan>` support.
  */
 export function renderPartWords(part: PlannedPart): string {
   if (part.shape === 'record' || part.shape === 'packet') return ''
@@ -350,9 +276,7 @@ export function renderPartWords(part: PlannedPart): string {
   return renderWordsInBox(
     part.label,
     part.note,
-    part.fill,
     computeTextBox(part),
-    part.rect,
     resolveAlign(part),
   )
 }

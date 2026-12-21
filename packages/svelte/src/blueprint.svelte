@@ -501,6 +501,14 @@
     width: 100%;
   }
 
+  .bp-stage-host :global(.bp-svg) {
+    width: 100%;
+    max-width: min(100%, calc(var(--bp-w, 720px) * 1.15));
+    max-height: var(--bp-max-h, 520px);
+    height: auto;
+    margin-inline: auto;
+  }
+
   .bp-expand {
     display: inline-flex;
     position: absolute;

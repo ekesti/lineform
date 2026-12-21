@@ -660,7 +660,7 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
       '.bp-svg.is-armed.is-live.is-iso .bp-part.is-hidden-layer',
     )
     expect(BLUEPRINT_CSS).toContain(
-      '.fill-solid :is(.bp-label, .bp-note) {\n  fill: var(--_paper);\n}',
+      '.fill-solid :is(.bp-label, .bp-note) {\n  fill: var(--_paper);\n  stroke: var(--_ink);\n}',
     )
     expect(BLUEPRINT_CSS).not.toContain(
       '.fill-solid :is(.bp-label, .bp-note, .bp-port-label)',
@@ -744,15 +744,33 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     )
   })
 
-  test('emits opaque knockout .bp-text-plate on patterned fills and softens pattern ink', () => {
+  test('omits .bp-text-plate rectangles, uses glyph-tight paint-order halos, and softens pattern ink', () => {
     const svg = renderSvg(makeRichScene())
-    expect(svg).toContain('class="bp-text-plate"')
-    expect(svg).toContain('rx="3"')
+    expect(svg).not.toContain('bp-text-plate')
+    expect(BLUEPRINT_CSS).not.toContain('.bp-text-plate')
+    expect(BLUEPRINT_CSS).toContain('paint-order: stroke fill;')
+    expect(BLUEPRINT_CSS).toContain('stroke-width: 4.5px;')
     expect(BLUEPRINT_CSS).toContain(
-      'color-mix(in oklab, var(--_ink) 24%, transparent)',
+      'color-mix(in oklab, var(--_ink) 20%, transparent)',
     )
     expect(BLUEPRINT_CSS).toContain(
-      'color-mix(in oklab, var(--_ink) 30%, transparent)',
+      'color-mix(in oklab, var(--_ink) 16%, transparent)',
+    )
+    expect(BLUEPRINT_CSS).toContain(
+      'color-mix(in oklab, var(--_ink) 28%, transparent)',
+    )
+  })
+
+  test('emits --bp-w/--bp-h inline scale vars, caps default display scale, and keeps fullscreen unconstrained', () => {
+    const svg = renderSvg(makeRichScene({ width: 412, height: 412 }))
+    expect(svg).toContain('style="--bp-w:412px;--bp-h:412px"')
+    expect(BLUEPRINT_CSS).toContain(
+      'max-width: min(100%, calc(var(--bp-w, 720px) * 1.15));',
+    )
+    expect(BLUEPRINT_CSS).toContain('max-height: var(--bp-max-h, 520px);')
+    expect(BLUEPRINT_CSS).toContain('.bp-fs-stage .bp-svg')
+    expect(BLUEPRINT_CSS).toContain(
+      'fill: color-mix(in oklab, var(--_paper) 94%, var(--_tone));',
     )
   })
 
@@ -956,14 +974,63 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
       marks: [],
     })
     const svg = renderSvg(isoScene)
+    expect(svg).toContain('class="bp-slab"')
+    expect(svg).toContain('rx="6"')
     expect(svg).toContain('class="bp-slab-wall"')
+    expect(svg).toContain('class="bp-slab-edge"')
+    // Iso slab wall must connect tangent points, never sharp unrounded bottom corner (200 + 34.64, 180 + 100)
+    expect(svg).not.toContain('L 234.64 280')
     expect(svg).toContain('class="bp-face bp-iso-cyl-body"')
     expect(svg).toContain('class="bp-face bp-iso-cyl-top"')
-    expect(svg).toContain('class="bp-text-plate"')
+    expect(svg).not.toContain('bp-text-plate')
     // Iso store should not wrap its cylinder inside the skewed plane transform
     const pgStart = svg.indexOf('data-bp-id="pg"')
     const pgChunk = svg.slice(pgStart, pgStart + 600)
     expect(pgChunk).not.toContain('matrix(0.866')
+  })
+
+  test('shortens riser arrow path by 3.5px so arrowhead never collides with collar pin', () => {
+    const isoScene = makeRichScene({
+      iso: true,
+      parts: [
+        {
+          key: 'top',
+          scopedId: 'top',
+          shape: 'plate',
+          rect: { x: 0, y: 0, w: 120, h: 80 },
+          fill: 'none',
+          accent: false,
+          plane: 'translate(200 60) matrix(0.866 0.5 -0.866 0.5 0 0)',
+          drop: 9,
+          z: 6,
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [
+        {
+          id: 'r1',
+          points: [
+            [200, 100],
+            [200, 200],
+          ],
+          d: 'M 200 100 L 200 200',
+          style: 'line',
+          arrow: 'end',
+          ends: ['top', 'bottom'],
+          under: 'top',
+          accent: false,
+        },
+      ],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(isoScene)
+    expect(svg).toContain('d="M 200 100 L 200 196.5"')
+    expect(svg).toContain(
+      '<circle class="bp-riser-pin" cx="200" cy="200" r="2.5" />',
+    )
   })
 
   test('expands 3D iso cylinder rx cleanly to fit wide labels like Object Store with bounded ry', () => {

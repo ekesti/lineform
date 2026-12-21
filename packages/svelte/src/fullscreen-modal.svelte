@@ -480,6 +480,8 @@
   .bp-fs-stage :global(.bp-svg) {
     width: 100%;
     height: 100%;
+    max-width: none;
+    max-height: none;
     overflow: visible;
   }
 
