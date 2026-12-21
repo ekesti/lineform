@@ -30,7 +30,7 @@ waf -> origin "fetch"
 
 ## Track Grids: `grid`
 
-Use `grid cols=<n> gap=<g>` for structured matrices, dashboards, and architecture layers. Individual children can span multiple tracks with `colSpan` and `rowSpan`:
+Use `grid cols=<n> gap=<g>` (or independent `colGap` and `rowGap`) for structured matrices, dashboards, and sparse aligned trees. Individual children can span multiple tracks with `colSpan` and `rowSpan`, pin exact 1-based cells with `row` and `col` (leaving intentional empty corridors), and override alignment per cell with `align`. Adjacent column and row gutters expand automatically for labeled wires:
 
 ```lineform
 title "Layered Runtime Matrix"
@@ -103,7 +103,7 @@ lint -> svg style=dashed color=yellow
 
 ## Swimlane Timelines: `lanes` & `lane`
 
-`lanes` aligns parallel horizontal tracks (`lane`) to a shared numeric domain (`from`..`to`), auto-stacking overlapping `bar` and `region` spans and rendering a calibrated `mark axis` ruler:
+`lanes` aligns parallel horizontal tracks (`lane`) to a shared numeric domain (`from`..`to`), auto-stacking overlapping `bar` and `region` spans and projecting wires straight onto wide spanning bars. Declare `phase "<label>" from=.. to=.. [accent]` for top interval dimension brackets and vertical boundary guides, place a direct `region` child inside `lanes` to span across all tracks as a background band, or pass `ticks=[]` to omit the bottom ruler:
 
 ```lineform
 title "16.6ms Frame Budget"
