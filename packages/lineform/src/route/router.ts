@@ -657,19 +657,36 @@ function plan_sequence_wire(
   return attach_wire_optionals(base, wire, labelAt)
 }
 
+function merge_planned_side_usage(
+  stateUsage: ReadonlyMap<string, number>,
+  ctx: PlanWiresContext,
+): Map<string, number> {
+  const usage = new Map(stateUsage)
+  for (const w of ctx.wires) {
+    if (w.from.nodeId === w.to.nodeId) continue
+    const ends = ctx.wireEnds.get(w.id)
+    if (!ends) continue
+    bump_side_usage(usage, w.from.nodeId, ends.from.side)
+    bump_side_usage(usage, w.to.nodeId, ends.to.side)
+  }
+  return usage
+}
+
 function plan_self_loop_wire(
   wire: ResolvedWire,
   part: PlannedPart,
   obstacles: readonly Rect[],
+  ctx: PlanWiresContext,
   state: _RoutingState,
 ): PlannedWire {
   const otherObs = obstacles.filter((r) => r !== part.rect)
+  const loopUsage = merge_planned_side_usage(state.sideUsage, ctx)
   const side = pickSelfLoopSide(
     part.scopedId,
     part.rect,
     wire.from.side ?? wire.to.side,
     otherObs,
-    state.sideUsage,
+    loopUsage,
   )
   const loop = buildSelfLoop(part.rect, side, wire.curve, wire.label)
   bump_side_usage(state.sideUsage, part.scopedId, side)
@@ -885,7 +902,7 @@ function build_plan_wire(
     ctx,
   )
   if (wire.from.nodeId === wire.to.nodeId) {
-    return plan_self_loop_wire(wire, fromPart, obstacles, state)
+    return plan_self_loop_wire(wire, fromPart, obstacles, ctx, state)
   }
   if (wire.via?.length) {
     return plan_explicit_via_wire(wire, ends, partRects, ctx.groups, state)
