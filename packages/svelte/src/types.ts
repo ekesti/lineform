@@ -93,6 +93,11 @@ export interface BlueprintProps {
   readonly layers?: readonly LayerSpec[]
   readonly interactive?: boolean
   readonly showControls?: boolean
+  /**
+   * Enables clicking or keyboard-activating parts to pin them and reveal
+   * the detail/trace inspector bar below the diagram. Defaults to `false`.
+   */
+  readonly showInspector?: boolean
   readonly initialStep?: number
   readonly labels?: BlueprintLabels
   readonly class?: string

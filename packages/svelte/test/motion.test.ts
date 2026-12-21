@@ -27,6 +27,8 @@ import {
   slideFade,
   wheelZoomFactor,
 } from '#src/motion'
+import { computeScrollFade, scrollFade } from '#src/scroll-fade'
+import type { ScrollFadeElement } from '#src/scroll-fade'
 
 interface _FakeClockTask {
   readonly id: number
@@ -488,5 +490,81 @@ step "Ingress" focus=[a] caption="Receive traffic"
     expect(inspOut.body).toContain('bp-trace-bar')
     expect(inspOut.body).toContain('bp-trace-seg')
     expect(inspOut.body).toContain('Downstream')
+  })
+
+  test('ControlsBar locks step-dot width and uses single-line edge-faded caption scrolling', () => {
+    const source = readFileSync(
+      join(import.meta.dir, '../src/controls-bar.svelte'),
+      'utf8',
+    )
+    expect(source).toContain('flex: 0 0 1.45rem;')
+    expect(source).toContain('width: 1.45rem;')
+    expect(source).toContain('white-space: nowrap;')
+    expect(source).toContain('scrollbar-width: none;')
+    expect(source).toContain('{@attach scrollFade()}')
+    expect(source).toContain("data-scroll-fade='right'")
+    expect(source).toContain("data-scroll-fade='both'")
+  })
+})
+
+describe('scrollFade horizontal edge-fade attachment', () => {
+  test('computeScrollFade transitions cleanly across none, right, both, and left', () => {
+    expect(computeScrollFade(0, 200, 200)).toBe('none')
+    expect(computeScrollFade(0, 200, 201)).toBe('none')
+    expect(computeScrollFade(0, 200, 360)).toBe('right')
+    expect(computeScrollFade(40, 200, 360)).toBe('both')
+    expect(computeScrollFade(160, 200, 360)).toBe('left')
+  })
+
+  test('scrollFade attachment syncs dataset on mount, scroll, resize, and cleans up', () => {
+    const listeners = new Map<string, () => void>()
+    let resizeCb: (() => void) | undefined
+    let disconnected = false
+    const fakeEl: ScrollFadeElement & {
+      scrollLeft: number
+      clientWidth: number
+      scrollWidth: number
+    } = {
+      scrollLeft: 0,
+      clientWidth: 120,
+      scrollWidth: 280,
+      dataset: {},
+      addEventListener(type, fn) {
+        listeners.set(type, fn)
+      },
+      removeEventListener(type) {
+        listeners.delete(type)
+      },
+    }
+    const attach = scrollFade({
+      ResizeObserver: class {
+        constructor(cb: () => void) {
+          resizeCb = cb
+        }
+        observe() {}
+        disconnect() {
+          disconnected = true
+        }
+      },
+    })
+    const cleanup = attach(fakeEl as unknown as HTMLElement)
+    expect(fakeEl.dataset.scrollFade).toBe('right')
+
+    fakeEl.scrollLeft = 50
+    listeners.get('scroll')?.()
+    expect(fakeEl.dataset.scrollFade).toBe('both')
+
+    fakeEl.scrollLeft = 160
+    listeners.get('scroll')?.()
+    expect(fakeEl.dataset.scrollFade).toBe('left')
+
+    fakeEl.clientWidth = 300
+    resizeCb?.()
+    expect(fakeEl.dataset.scrollFade).toBe('none')
+
+    cleanup?.()
+    expect(disconnected).toBe(true)
+    expect(listeners.size).toBe(0)
+    expect(fakeEl.dataset.scrollFade).toBeUndefined()
   })
 })

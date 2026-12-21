@@ -68,6 +68,7 @@
     layers,
     interactive = true,
     showControls = true,
+    showInspector = false,
     initialStep,
     labels,
     class: className = '',
@@ -163,9 +164,10 @@
       ? undefined
       : getInspectorInfo(compiled.scene, inspectorId),
   )
-  const showInspector = $derived(
+  const inspectorVisible = $derived(
     interactive &&
       showControls &&
+      showInspector &&
       inspectorInfo !== undefined &&
       (snapshot.pinnedPart !== undefined ||
         hasInspectorContent(inspectorInfo)),
@@ -287,7 +289,7 @@
   }
 
   function handle_stage_click(event: MouseEvent): void {
-    if (!interactive) return
+    if (!interactive || !showInspector) return
     const partId = findClickablePartId(event.target)
     if (partId !== undefined) {
       handle_toggle_pin(partId)
@@ -319,7 +321,9 @@
   }
 
   function handle_part_key_activation(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' && event.key !== ' ') return
+    if (!showInspector || (event.key !== 'Enter' && event.key !== ' ')) {
+      return
+    }
     const partId = findClickablePartId(event.target)
     if (partId === undefined) return
     event.preventDefault()
@@ -415,7 +419,11 @@
   class={[
     'bp-figure',
     className,
-    { 'is-iso': compiled.scene.iso, 'has-focus': snapshot.dimmed },
+    {
+      'is-iso': compiled.scene.iso,
+      'has-focus': snapshot.dimmed,
+      'is-inspectable': interactive && showInspector,
+    },
   ]}
   style={figureThemeStyle}
   data-wide=""
@@ -491,7 +499,7 @@
     />
   {/if}
 
-  {#if showInspector && inspectorInfo}
+  {#if inspectorVisible && inspectorInfo}
     <InspectorBar
       info={inspectorInfo}
       pinned={snapshot.pinnedPart === inspectorInfo.id}
@@ -515,6 +523,7 @@
     {customThemes}
     {snapshot}
     {interactive}
+    inspectable={showInspector}
     labels={uiLabels}
     rotateDeg={expandViewport.rotateDeg}
     initialWidth={expandViewport.width}
@@ -576,6 +585,14 @@
     max-height: var(--bp-max-h, 520px);
     height: auto;
     margin-inline: auto;
+  }
+
+  .bp-figure:not(.is-inspectable) :global(.bp-part) {
+    cursor: default;
+  }
+
+  .bp-figure:not(.is-inspectable) :global(.bp-part .bp-href) {
+    cursor: pointer;
   }
 
   .bp-expand {

@@ -51,6 +51,7 @@
     readonly customThemes?: Readonly<Record<string, BlueprintTheme>>
     readonly snapshot: InteractionSnapshot
     readonly interactive: boolean
+    readonly inspectable?: boolean
     readonly labels: ResolvedBlueprintLabels
     readonly rotateDeg?: number
     readonly initialWidth?: number
@@ -72,6 +73,7 @@
     customThemes,
     snapshot,
     interactive,
+    inspectable = false,
     labels,
     rotateDeg: initialRotateDeg = 0,
     initialWidth = 1024,
@@ -232,7 +234,7 @@
   }
 
   function handle_stage_click(event: MouseEvent): void {
-    if (!interactive || dragMoved) return
+    if (!interactive || !inspectable || dragMoved) return
     const partId = findClickablePartId(event.target)
     if (partId !== undefined) onTogglePin(partId)
   }
@@ -290,7 +292,7 @@
 
 <div
   bind:this={dialogEl}
-  class="bp-fs-root"
+  class={['bp-fs-root', { 'is-inspectable': interactive && inspectable }]}
   {@attach portalToBody}
   role="dialog"
   aria-modal="true"
@@ -617,6 +619,14 @@
 
   .bp-fs-canvas :global(.bp-paper) {
     opacity: 0;
+  }
+
+  .bp-fs-root:not(.is-inspectable) :global(.bp-part) {
+    cursor: inherit;
+  }
+
+  .bp-fs-root:not(.is-inspectable) :global(.bp-part .bp-href) {
+    cursor: pointer;
   }
 
   @media (width < 640px) {

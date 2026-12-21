@@ -2,6 +2,7 @@
   import type { PlannedLayer, PlannedStep } from '@ekesti/blueprint-core'
 
   import { captionSwap, slideFade } from './motion'
+  import { scrollFade } from './scroll-fade'
   import type { ResolvedBlueprintLabels } from './types'
 
   interface _Props {
@@ -99,6 +100,7 @@
           {#if activeStep}
             <div
               class="bp-step-caption-item"
+              {@attach scrollFade()}
               in:captionSwap={{ duration: 220, y: 4 }}
               out:captionSwap={{ duration: 130, y: -3 }}
             >
@@ -158,15 +160,16 @@
 
   .bp-stepper {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 0.75rem;
+    gap: 0.75rem;
+    min-width: 0;
   }
 
   .bp-stepper-nav {
     display: inline-flex;
-    flex-wrap: wrap;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 0.35rem;
   }
@@ -207,16 +210,17 @@
   .bp-step-dots {
     display: inline-flex;
     align-items: center;
-    gap: 0.125rem;
+    gap: 0;
   }
 
   .bp-step-dot {
     display: inline-flex;
+    flex: 0 0 1.45rem;
+    width: 1.45rem;
+    height: 1.65rem;
     align-items: center;
     justify-content: center;
-    min-width: 1.35rem;
-    height: 1.65rem;
-    padding: 0 0.25rem;
+    padding: 0;
     border: 0;
     background: transparent;
     cursor: pointer;
@@ -236,7 +240,7 @@
   }
 
   .bp-step-dot.is-active .bp-step-pip {
-    width: 20px;
+    width: 18px;
     border-color: var(--_accent);
     background: var(--_accent);
   }
@@ -256,7 +260,10 @@
   }
 
   .bp-step-count {
+    min-width: 3.85rem;
     padding: 0 0.25rem;
+    text-align: center;
+    white-space: nowrap;
     color: var(--_muted);
     font-family: var(--_mono);
     font-size: 0.7rem;
@@ -264,10 +271,13 @@
   }
 
   .bp-step-caption {
+    --_fade: 24px;
     display: grid;
     align-items: center;
-    flex: 1 1 14rem;
-    min-height: 1.25rem;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 1.65rem;
+    overflow: hidden;
     color: var(--_muted);
     font-size: 0.8rem;
     line-height: 1.4;
@@ -275,6 +285,74 @@
 
   .bp-step-caption-item {
     grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    white-space: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .bp-step-caption-item::-webkit-scrollbar {
+    display: none;
+  }
+
+  .bp-step-caption
+    :global(.bp-step-caption-item[data-scroll-fade='right']) {
+    mask-image: linear-gradient(
+      to right,
+      #000 0,
+      #000 calc(100% - var(--_fade)),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 0,
+      #000 calc(100% - var(--_fade)),
+      transparent 100%
+    );
+  }
+
+  .bp-step-caption :global(.bp-step-caption-item[data-scroll-fade='left']) {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--_fade),
+      #000 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--_fade),
+      #000 100%
+    );
+  }
+
+  .bp-step-caption :global(.bp-step-caption-item[data-scroll-fade='both']) {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--_fade),
+      #000 calc(100% - var(--_fade)),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--_fade),
+      #000 calc(100% - var(--_fade)),
+      transparent 100%
+    );
+  }
+
+  .bp-step-title,
+  .bp-step-sep,
+  .bp-step-text {
+    flex-shrink: 0;
   }
 
   .bp-step-title {
@@ -285,6 +363,19 @@
   .bp-step-sep {
     margin: 0 0.3rem;
     opacity: 0.6;
+  }
+
+  @container (width < 420px) {
+    .bp-stepper {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.4rem;
+    }
+
+    .bp-step-caption {
+      flex: none;
+      width: 100%;
+    }
   }
 
   .bp-pill-rows {

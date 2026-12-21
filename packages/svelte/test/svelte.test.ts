@@ -587,6 +587,30 @@ row gap=2 {
     )
   })
 
+  test('showInspector defaults to false and opts into click-to-inspect when true', () => {
+    const defaultOut = render(Blueprint, {
+      props: {
+        source: 'row { a: box "API" detail="Gateway" }',
+      },
+    })
+    expect(defaultOut.body).not.toContain('is-inspectable')
+
+    const enabledOut = render(Blueprint, {
+      props: {
+        source: 'row { a: box "API" detail="Gateway" }',
+        showInspector: true,
+      },
+    })
+    expect(enabledOut.body).toContain('is-inspectable')
+
+    const bpSource = readFileSync(
+      join(import.meta.dir, '../src/blueprint.svelte'),
+      'utf8',
+    )
+    expect(bpSource).toContain('showInspector = false')
+    expect(bpSource).toContain('if (!interactive || !showInspector) return')
+  })
+
   test('FullscreenModal passes activeState snapshot for WYSIWYG SVG copy', () => {
     const source = readFileSync(
       join(import.meta.dir, '../src/fullscreen-modal.svelte'),

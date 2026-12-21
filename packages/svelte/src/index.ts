@@ -40,6 +40,7 @@ import {
   slideFade,
   wheelZoomFactor,
 } from './motion'
+import { computeScrollFade, scrollFade } from './scroll-fade'
 import ShotComponent from './shot.svelte'
 import type { BlueprintProps, ShotProps } from './types'
 
@@ -58,6 +59,7 @@ export {
   captionSwap,
   compileBlueprint,
   compileBlueprintSvg,
+  computeScrollFade,
   createHoverScheduler,
   createInteractionState,
   createVariant,
@@ -76,6 +78,7 @@ export {
   resolveBlueprintInput,
   resolveLabels,
   resolveVariant,
+  scrollFade,
   slideFade,
   syncSvgClasses,
   viewportTransform,
@@ -138,6 +141,11 @@ export type {
   SlideFadeParams,
   ViewportMetrics,
 } from './motion'
+export type {
+  ScrollFadeElement,
+  ScrollFadeHost,
+  ScrollFadeState,
+} from './scroll-fade'
 export type {
   BlueprintLabels,
   BlueprintProps,
