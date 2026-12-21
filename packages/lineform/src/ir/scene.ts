@@ -107,6 +107,8 @@ export interface ResolvedNodeCommon {
   readonly size?: Point
   readonly nudge?: Point
   readonly anchor?: RelativeAnchor
+  readonly row?: number
+  readonly col?: number
   readonly colSpan?: number
   readonly rowSpan?: number
   readonly fill: Fill
@@ -170,6 +172,8 @@ export interface ResolvedContainerNode extends ResolvedNodeCommon {
   readonly layout: LayoutKind
   readonly children: readonly ResolvedNode[]
   readonly gap?: number
+  readonly colGap?: number
+  readonly rowGap?: number
   readonly padding?: number
   readonly justify?: Justify
   readonly cols?: number

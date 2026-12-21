@@ -6,10 +6,10 @@
 import type { ResolvedNode, ResolvedWire } from '#src/ir'
 import { UNIT, wirePillWidthPx } from '#src/route'
 
-const VERTICAL_LABEL_GAP = 2.5
+const VERTICAL_LABEL_GAP = 2.8
 const VERTICAL_GROUP_LABEL_GAP = 3.2
-const LABEL_SIDE_SLACK_PX = 34
-const MULTI_WIRE_LABEL_SLACK_PX = 48
+const LABEL_SIDE_SLACK_PX = 50
+const MULTI_WIRE_LABEL_SLACK_PX = 64
 
 export { wirePillWidthPx }
 

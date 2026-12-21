@@ -78,6 +78,8 @@ interface _MutableNodeCommon {
   size?: Point
   nudge?: Point
   anchor?: _MutableAnchor
+  row?: number
+  col?: number
   colSpan?: number
   rowSpan?: number
   fill?: Fill
@@ -108,6 +110,8 @@ interface _MutableContainer extends _MutableNodeCommon {
   layout: LayoutKind
   children: NodeSpec[]
   gap?: number
+  colGap?: number
+  rowGap?: number
   padding?: number
   justify?: Justify
   cols?: number
@@ -213,6 +217,12 @@ const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
   },
   nudge: (c, n, a) => {
     n.nudge = asPoint(c, a.value, a.rawKey) ?? n.nudge
+  },
+  row: (c, n, a) => {
+    n.row = asNumber(c, a.value, a.rawKey) ?? n.row
+  },
+  col: (c, n, a) => {
+    n.col = asNumber(c, a.value, a.rawKey) ?? n.col
   },
   colSpan: (c, n, a) => {
     n.colSpan = asNumber(c, a.value, a.rawKey) ?? n.colSpan
@@ -322,6 +332,12 @@ const SHAPE_HANDLERS: Readonly<Record<string, _ShapeHandler>> = {
 const CONTAINER_HANDLERS: Readonly<Record<string, _ContainerHandler>> = {
   gap: (c, n, a) => {
     n.gap = asNumber(c, a.value, a.rawKey) ?? n.gap
+  },
+  colGap: (c, n, a) => {
+    n.colGap = asNumber(c, a.value, a.rawKey) ?? n.colGap
+  },
+  rowGap: (c, n, a) => {
+    n.rowGap = asNumber(c, a.value, a.rawKey) ?? n.rowGap
   },
   padding: (c, n, a) => {
     n.padding = asNumber(c, a.value, a.rawKey) ?? n.padding

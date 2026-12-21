@@ -459,3 +459,48 @@ lanes ticks=[] {
     expect(scene.marks.filter((m) => m.kind === 'axis')).toHaveLength(0)
   })
 })
+
+describe('sparse grid placement (row/col) and labeled column gutter expansion', () => {
+  test('aligns sparse scope-tree columns horizontally so triggers route as zero-crossing straight wires', () => {
+    const dsl = `
+grid cols=4 colGap=2.8 rowGap=1.1 align=stretch {
+  root: box "Window" note="root scope" col=1 row=1 rowSpan=5 align=center
+  side: box "Sidebar" note="memo, skipped" col=2 row=1
+  tool: box "Toolbar" note="reads the theme" col=2 row=2 accent
+  edit: box "Editor" note="left as it is" col=2 row=3 rowSpan=2 align=center
+  stat: box "Status bar" note="left as it is" col=2 row=5
+
+  count: box "Counter" note="reads count" col=3 row=3 accent
+  rows: box "10,000 rows" note="keyed list, kept" col=3 row=4 fill=hatch
+  hover: box "Action button" note="L1 Interactive" col=3 row=5 fill=dots
+
+  env: box "Dark mode on" note="an environment change" col=4 row=2
+  set: box "count.Set(3)" note="a state change" col=4 row=3
+  leaf: box "Pointer hover" note="L1 GPU lease" col=4 row=5
+}
+root.e -> side.w arrow=none
+root.e -> tool.w arrow=none
+root.e -> edit.w arrow=none
+root.e -> stat.w arrow=none
+edit.e -> count.w arrow=none
+edit.e -> rows.w arrow=none
+stat.e -> hover.w arrow=none
+env.w -> tool.e "re-runs the scopes that read it" style=signal
+set.w -> count.e "re-runs this scope" style=signal
+leaf.w -> hover.e "GPU spring, no rebuild" style=dashed
+`
+    const { scene, diagnostics } = compileLineform(dsl)
+    expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    const triggerWires = scene.wires.slice(-3)
+    for (const w of triggerWires) {
+      expect(w.points).toHaveLength(2)
+      expect(w.points[0]![1]).toBeCloseTo(w.points[1]![1], 1)
+    }
+    const report = auditSceneCollisions(
+      scene.wires,
+      scene.parts,
+      scene.groups,
+    )
+    expect(report.totalSeverity).toBe(0)
+  })
+})

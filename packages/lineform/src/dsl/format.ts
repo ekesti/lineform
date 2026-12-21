@@ -112,6 +112,8 @@ function collect_common_attrs(
   push_if(out, node.at, (v) => `at=${format_point(v)}`)
   push_if(out, node.size, (v) => `size=${format_point(v)}`)
   push_if(out, node.nudge, (v) => `nudge=${format_point(v)}`)
+  push_if(out, node.row, (v) => `row=${v}`)
+  push_if(out, node.col, (v) => `col=${v}`)
   push_if(out, node.colSpan, (v) => `col_span=${v}`)
   push_if(out, node.rowSpan, (v) => `row_span=${v}`)
   format_anchor_attrs(
@@ -156,6 +158,8 @@ function collect_shape_attrs(node: ShapeNodeSpec): string[] {
 function collect_container_attrs(node: ContainerNodeSpec): string[] {
   const out: string[] = []
   push_if(out, node.gap, (v) => `gap=${v}`)
+  push_if(out, node.colGap, (v) => `col_gap=${v}`)
+  push_if(out, node.rowGap, (v) => `row_gap=${v}`)
   push_if(out, node.padding, (v) => `padding=${v}`)
   push_if(out, node.align, (v) => `align=${v}`)
   push_if(out, node.justify, (v) => `justify=${v}`)
