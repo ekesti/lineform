@@ -24,6 +24,7 @@ import type {
 import {
   UNIT,
   distance,
+  isoPoint,
   isoScreenRect,
   lerp,
   nearestOnRect,
@@ -210,14 +211,32 @@ function offsetClearCoord(
   return clear + offset * UNIT
 }
 
+function isCoordOnlyDim(dim: ResolvedDim): boolean {
+  return isPoint(dim.from) && isPoint(dim.to)
+}
+
+function explicitPointDimCoord(
+  dim: ResolvedDim,
+  ca: number,
+  cb: number,
+): number | undefined {
+  if (dim.offset === 0) return (ca + cb) / 2
+  if (dim.offset === undefined || !isCoordOnlyDim(dim)) return undefined
+  const base = dim.offset > 0 ? Math.max(ca, cb) : Math.min(ca, cb)
+  return base + dim.offset * UNIT
+}
+
 function computeClearDimCoord(
+  dim: ResolvedDim,
   a: Point,
   b: Point,
   vertical: boolean,
-  offset: number,
   obstacles: readonly Rect[],
 ): number {
   const { spanLo, spanHi, ca, cb } = pointAxisPair(a, b, vertical)
+  const exact = explicitPointDimCoord(dim, ca, cb)
+  if (exact !== undefined) return exact
+  const offset = dim.offset ?? 1
   const edges = spanObstacleBounds(obstacles, spanLo, spanHi, vertical)
   return offsetClearCoord(ca, cb, offset, edges)
 }
@@ -253,12 +272,11 @@ export function planDim(
   const toPt = resolveAttachmentPoint(dim.to, ctx)
   const vertical =
     Math.abs(toPt[0] - fromPt[0]) < Math.abs(toPt[1] - fromPt[1])
-  const offset = dim.offset ?? 1
   const lineCoord = computeClearDimCoord(
+    dim,
     fromPt,
     toPt,
     vertical,
-    offset,
     collectDimObstacles(ctx),
   )
   const [a, b] = dimLineEndpoints(fromPt, toPt, vertical, lineCoord)
@@ -411,6 +429,56 @@ function noteTargetPorts(
   return ctx.partMap.get(to.nodeId)?.ports ?? []
 }
 
+function isoDiamondAnchor(
+  part: PlannedPart,
+  side: NoteSide,
+  origin: Point,
+): Point {
+  const z = part.z ?? 0
+  const x0 = part.rect.x / UNIT
+  const y0 = part.rect.y / UNIT
+  const x1 = (part.rect.x + part.rect.w) / UNIT
+  const y1 = (part.rect.y + part.rect.h) / UNIT
+  const pN = isoPoint([x0, y0], z, origin)
+  const pE = isoPoint([x1, y0], z, origin)
+  const pW = isoPoint([x0, y1], z, origin)
+  const pS = isoPoint([x1, y1], z, origin)
+  const table: Record<NoteSide, Point> = {
+    n: pN,
+    e: pE,
+    s: pS,
+    w: pW,
+    ne: lerp(pN, pE, 0.5),
+    se: lerp(pE, pS, 0.5),
+    sw: lerp(pW, pS, 0.5),
+    nw: lerp(pN, pW, 0.5),
+  }
+  return table[side]
+}
+
+function resolveNoteTargetPart(
+  to: EndpointRef | Point,
+  ctx: AttachmentContext,
+): PlannedPart | undefined {
+  return isPoint(to) ? undefined : ctx.partMap.get(to.nodeId)
+}
+
+function resolveDirectionalTarget(
+  note: ResolvedNote,
+  rect: Rect,
+  side: NoteSide,
+  ctx: AttachmentContext,
+): Point {
+  const part = resolveNoteTargetPart(note.to, ctx)
+  if (part?.plane) return isoDiamondAnchor(part, side, ctx.origin)
+  const rawTarget = sideAnchorOnRect(rect, side)
+  const cardinal = asCardinalSide(side)
+  const ports = noteTargetPorts(note.to, ctx)
+  return cardinal && ports.length > 0
+    ? dodgePortPins(rawTarget, rect, cardinal, ports)
+    : rawTarget
+}
+
 function resolveDirectionalNote(
   note: ResolvedNote,
   ctx: AttachmentContext,
@@ -419,13 +487,7 @@ function resolveDirectionalNote(
   const distPx = (note.dist ?? 2) * UNIT
   const side =
     note.side ?? pickBestNoteSide(rect, distPx, note.text, ctx.obstacles)
-  const rawTarget = sideAnchorOnRect(rect, side)
-  const cardinal = asCardinalSide(side)
-  const ports = noteTargetPorts(note.to, ctx)
-  const target =
-    cardinal && ports.length > 0
-      ? dodgePortPins(rawTarget, rect, cardinal, ports)
-      : rawTarget
+  const target = resolveDirectionalTarget(note, rect, side, ctx)
   const [vx, vy] = NOTE_VECTORS[side]
   return {
     target,
@@ -434,8 +496,8 @@ function resolveDirectionalNote(
 }
 
 /**
- * Plans an annotation callout note with explicit or least-crowded
- * directional placement.
+ * Plans an annotation callout note with explicit, isometric diamond-edge,
+ * or least-crowded directional placement.
  */
 export function planNote(
   note: ResolvedNote,
@@ -458,6 +520,92 @@ export function planNote(
     ...optional('part', part),
     ...optional('layer', note.layer),
   }
+}
+
+function isIsoSideNote(
+  note: ResolvedNote,
+  side: 'e' | 'w',
+  ctx: AttachmentContext,
+): boolean {
+  if (note.at || note.side !== side) return false
+  return Boolean(resolveNoteTargetPart(note.to, ctx)?.plane)
+}
+
+function railBound(a: number, b: number, side: 'e' | 'w'): number {
+  return side === 'e' ? Math.max(a, b) : Math.min(a, b)
+}
+
+function obstacleRailEdge(obs: Rect, side: 'e' | 'w'): number {
+  return side === 'e' ? obs.x + obs.w + 1.5 * UNIT : obs.x - 1.5 * UNIT
+}
+
+function maxNoteRailX(
+  indices: readonly number[],
+  planned: readonly PlannedNote[],
+  side: 'e' | 'w',
+): number {
+  let railX = side === 'e' ? -Infinity : Infinity
+  for (const idx of indices) {
+    const item = planned[idx]
+    if (item) railX = railBound(railX, item.anchor[0], side)
+  }
+  return railX
+}
+
+function computeIsoRailX(
+  indices: readonly number[],
+  planned: readonly PlannedNote[],
+  side: 'e' | 'w',
+  obstacles: readonly Rect[],
+): number {
+  let railX = maxNoteRailX(indices, planned, side)
+  for (const obs of obstacles) {
+    railX = railBound(railX, obstacleRailEdge(obs, side), side)
+  }
+  return railX
+}
+
+function alignIsoRail(
+  indices: readonly number[],
+  planned: PlannedNote[],
+  side: 'e' | 'w',
+  ctx: AttachmentContext,
+): void {
+  if (indices.length < 2) return
+  const railX = computeIsoRailX(indices, planned, side, ctx.obstacles)
+  for (const idx of indices) {
+    const item = planned[idx]
+    if (item) {
+      planned[idx] = {
+        ...item,
+        anchor: [railX, item.anchor[1]],
+        flip: item.target[0] > railX,
+      }
+    }
+  }
+}
+
+/**
+ * Plans all annotation notes for a scene, aligning multiple sibling
+ * isometric notes on `'e'` or `'w'` onto a single crisp vertical callout
+ * rail.
+ */
+export function planNotes(
+  notes: readonly ResolvedNote[],
+  ctx: AttachmentContext,
+): PlannedNote[] {
+  const planned = notes.map((n) => planNote(n, ctx))
+  const eastIdx: number[] = []
+  const westIdx: number[] = []
+  for (let i = 0; i < notes.length; i += 1) {
+    const note = notes[i]
+    if (!note) continue
+    if (isIsoSideNote(note, 'e', ctx)) eastIdx.push(i)
+    if (isIsoSideNote(note, 'w', ctx)) westIdx.push(i)
+  }
+  alignIsoRail(eastIdx, planned, 'e', ctx)
+  alignIsoRail(westIdx, planned, 'w', ctx)
+  return planned
 }
 
 function buildAxisTicks(

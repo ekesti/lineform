@@ -365,6 +365,109 @@ function diagonalHitsRect(
 }
 
 /**
+ * Inflates a rectangle symmetrically on all sides by `pad` pixels.
+ */
+export function inflateRect(rect: Rect, pad: number): Rect {
+  return {
+    x: rect.x - pad,
+    y: rect.y - pad,
+    w: rect.w + pad * 2,
+    h: rect.h + pad * 2,
+  }
+}
+
+/**
+ * Estimates the bounding rectangle of a centered wire label pill at
+ * `point`.
+ */
+export function wirePillRect(
+  point: Point,
+  label: string | undefined,
+): Rect {
+  const w = label ? Math.max(24, label.length * 6.8 + 16) : 24
+  const h = 16
+  return { x: point[0] - w / 2, y: point[1] - h / 2, w, h }
+}
+
+/**
+ * Returns `true` when segment `a -> b` enters or rides within `clearance`
+ * pixels of `rect`'s boundary (preventing wires from riding collinearly
+ * along non-ancestor group frames).
+ */
+export function segmentNearRectBorder(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  clearance = 6,
+): boolean {
+  return segmentIntersectsRect(a, b, inflateRect(rect, clearance), 0.1)
+}
+
+function orient2d(a: Point, b: Point, c: Point): number {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+function sharesEndpoint(
+  a1: Point,
+  a2: Point,
+  b1: Point,
+  b2: Point,
+): boolean {
+  return (
+    distance(a1, b1) < 1 ||
+    distance(a1, b2) < 1 ||
+    distance(a2, b1) < 1 ||
+    distance(a2, b2) < 1
+  )
+}
+
+function sameCoord(a: number, b: number, c: number, d: number): boolean {
+  return Math.abs(a - c) < 1 && Math.abs(b - d) < 1
+}
+
+function collinearSegmentsOverlap(
+  a1: Point,
+  a2: Point,
+  b1: Point,
+  b2: Point,
+): boolean {
+  const sameX = sameCoord(a1[0], a2[0], b1[0], b2[0])
+  if (sameX) return rangesOverlap(a1[1], a2[1], b1[1], b2[1], 0.5)
+  const sameY = sameCoord(a1[1], a2[1], b1[1], b2[1])
+  return sameY && rangesOverlap(a1[0], a2[0], b1[0], b2[0], 0.5)
+}
+
+function strictSegmentsCross(
+  a1: Point,
+  a2: Point,
+  b1: Point,
+  b2: Point,
+): boolean {
+  const o1 = orient2d(a1, a2, b1)
+  const o2 = orient2d(a1, a2, b2)
+  const o3 = orient2d(b1, b2, a1)
+  const o4 = orient2d(b1, b2, a2)
+  return o1 * o2 < -0.5 && o3 * o4 < -0.5
+}
+
+/**
+ * Returns `true` when two interior line segments strictly cross or overlap
+ * collinearly (ignoring shared start/end port points).
+ */
+export function segmentsCross(
+  a1: Point,
+  a2: Point,
+  b1: Point,
+  b2: Point,
+): boolean {
+  if (sharesEndpoint(a1, a2, b1, b2)) return false
+  if (strictSegmentsCross(a1, a2, b1, b2)) return true
+  const collinear =
+    Math.abs(orient2d(a1, a2, b1)) < 1 && Math.abs(orient2d(a1, a2, b2)) < 1
+  return collinear && collinearSegmentsOverlap(a1, a2, b1, b2)
+}
+
+/**
  * Removes redundant consecutive duplicate or collinear points from a
  * polyline.
  */

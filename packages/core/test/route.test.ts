@@ -20,10 +20,13 @@ import {
   UNIT,
   facing,
   isoPoint,
+  rectsOverlap,
   routeWire,
   roundedPath,
   segmentIntersectsRect,
+  segmentNearRectBorder,
   sidePoint,
+  wirePillRect,
 } from '#src/route/index.ts'
 
 const BASE_ANALYSIS: BlueprintAnalysis = {
@@ -604,5 +607,302 @@ describe('semantic attachments (dim, note, mark)', () => {
       note.target[1] - errPort.at[1],
     )
     expect(dist).toBeGreaterThanOrEqual(10)
+  })
+})
+
+describe('Wave B smart routing intelligence — multi-side, straight snap, asymmetric elbows, self-loops, parallel & smooth curves', () => {
+  test('routes Monitor -> Host (health) as clean 1-bend Monitor.w -> Host.s L-route clearing group borders and dispatch pill', () => {
+    const grp = container(
+      'pool',
+      'group',
+      [
+        shape('pool.w1', 'box', { size: [4, 2], label: 'Worker 1' }),
+        shape('pool.w2', 'box', { size: [4, 2], label: 'Worker 2' }),
+      ],
+      {
+        label: 'Worker Pool',
+        padding: 1,
+        anchor: { rightOf: 'host', gap: 5 },
+      },
+    )
+    const root = container('m', 'manual', [
+      shape('host', 'box', { at: [0, 0], size: [4, 2], label: 'Host' }),
+      grp,
+      shape('monitor', 'box', {
+        size: [4, 2],
+        label: 'Monitor',
+        anchor: { below: 'pool', gap: 2 },
+      }),
+    ])
+    const scene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [
+          wire('w-dispatch', 'host', 'pool.w1', { label: 'dispatch' }),
+          wire('w-health', 'monitor', 'host', { label: 'health' }),
+        ],
+      }),
+    )
+    const dispatch = must(
+      scene.wires.find((w) => w.id === 'w-dispatch'),
+      'dispatch',
+    )
+    const health = must(
+      scene.wires.find((w) => w.id === 'w-health'),
+      'health',
+    )
+    const host = must(
+      scene.parts.find((p) => p.scopedId === 'host'),
+      'host',
+    )
+    const monitor = must(
+      scene.parts.find((p) => p.scopedId === 'monitor'),
+      'monitor',
+    )
+    const pool = must(
+      scene.groups.find((g) => g.scopedId === 'pool'),
+      'pool',
+    )
+    expect(health.points).toHaveLength(3)
+    expect(health.points[0]?.[0]).toBeCloseTo(monitor.rect.x, 1)
+    expect(health.points.at(-1)?.[1]).toBeCloseTo(
+      host.rect.y + host.rect.h,
+      1,
+    )
+    for (let i = 0; i < health.points.length - 1; i += 1) {
+      expect(
+        segmentNearRectBorder(
+          health.points[i]!,
+          health.points[i + 1]!,
+          pool.rect,
+          6,
+        ),
+      ).toBe(false)
+    }
+    const dispatchPill = wirePillRect(dispatch.labelAt!, 'dispatch')
+    const healthPill = wirePillRect(health.labelAt!, 'health')
+    expect(rectsOverlap(dispatchPill, healthPill, 0)).toBe(false)
+  })
+
+  test('snaps overlapping-peer ports straight between 40px box and 50px store/chip with zero Z-jog', () => {
+    const root = container('m', 'manual', [
+      shape('svc', 'box', { at: [0, 0], size: [4, 2], label: 'Service' }),
+      shape('db', 'store', {
+        at: [8, 0],
+        size: [4, 2.5],
+        label: 'Metrics',
+      }),
+      shape('agent', 'chip', {
+        at: [16, 0],
+        size: [4, 2.5],
+        label: 'OTel',
+      }),
+    ])
+    const scene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [
+          wire('otlp', 'svc', 'db', { label: 'OTLP' }),
+          wire('scrape', 'db', 'agent', { label: 'scrape' }),
+        ],
+      }),
+    )
+    for (const w of scene.wires) {
+      expect(w.points).toHaveLength(2)
+      expect(w.points[0]?.[1]).toBeCloseTo(w.points[1]?.[1] ?? -1, 3)
+    }
+  })
+
+  test('shifts labeled hh elbow asymmetrically so xDS config sits on a wide horizontal run', () => {
+    const root = container('m', 'manual', [
+      shape('cp', 'box', { at: [0, 0], size: [4, 2], label: 'Control' }),
+      shape('dp', 'box', { at: [10, 3], size: [4, 2], label: 'Proxy' }),
+    ])
+    const scene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [
+          {
+            id: 'xds',
+            from: { raw: 'cp.e', nodeId: 'cp', side: 'e' },
+            to: { raw: 'dp.w', nodeId: 'dp', side: 'w' },
+            label: 'xDS config',
+            style: 'line',
+            arrow: 'end',
+            accent: false,
+          },
+        ],
+      }),
+    )
+    const xds = must(scene.wires[0], 'xds')
+    const p0 = must(xds.points[0], 'p0')
+    const p1 = must(xds.points[1], 'p1')
+    const pEnd = must(xds.points.at(-1), 'pEnd')
+    const lbl = must(xds.labelAt, 'labelAt')
+    const midX = (p0[0] + pEnd[0]) / 2
+    expect(Math.abs(p1[0] - midX)).toBeGreaterThan(10)
+    const distY = Math.min(
+      Math.abs(lbl[1] - p0[1]),
+      Math.abs(lbl[1] - pEnd[1]),
+    )
+    expect(distY).toBeLessThan(1)
+  })
+
+  test('routes self-loops cleanly outside the box with unobstructed labelAt', () => {
+    const root = container('m', 'manual', [
+      shape('retry', 'box', { at: [4, 4], size: [4, 2], label: 'Retry' }),
+    ])
+    const scene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [wire('self', 'retry', 'retry', { label: 'backoff' })],
+      }),
+    )
+    const box = must(scene.parts[0], 'retry')
+    const loop = must(scene.wires[0], 'self')
+    expect(loop.points).toHaveLength(4)
+    expect(loop.labelAt).toBeDefined()
+    const pill = wirePillRect(loop.labelAt!, 'backoff')
+    expect(rectsOverlap(pill, box.rect, 0)).toBe(false)
+  })
+
+  test('separates bidirectional parallel edges and curves smooth cubic Beziers apart', () => {
+    const root = container('m', 'manual', [
+      shape('a', 'box', { at: [0, 2], size: [5, 3], label: 'ActiveGPU' }),
+      shape('b', 'box', {
+        at: [12, 2],
+        size: [5, 3],
+        label: 'SingleRetry',
+      }),
+    ])
+    const orthoScene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [
+          wire('ab', 'a', 'b', { label: 'fault' }),
+          wire('ba', 'b', 'a', { label: 'recover' }),
+        ],
+      }),
+    )
+    const o1Start = must(
+      must(orthoScene.wires[0], 'o1').points[0],
+      'o1Start',
+    )
+    const o2Start = must(
+      must(orthoScene.wires[1], 'o2').points[0],
+      'o2Start',
+    )
+    expect(Math.abs(o1Start[1] - o2Start[1])).toBeGreaterThan(10)
+
+    const smoothScene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [
+          wire('s1', 'a', 'b', { label: 'fault', curve: 'smooth' }),
+          wire('s2', 'b', 'a', { label: 'recover', curve: 'smooth' }),
+        ],
+      }),
+    )
+    const s1 = must(smoothScene.wires[0], 's1')
+    const s2 = must(smoothScene.wires[1], 's2')
+    const s1Lbl = must(s1.labelAt, 's1Lbl')
+    const s2Lbl = must(s2.labelAt, 's2Lbl')
+    expect(s1.d).toContain(' C ')
+    expect(s2.d).toContain(' C ')
+    expect(Math.abs(s1Lbl[1] - s2Lbl[1])).toBeGreaterThan(20)
+  })
+
+  test('honors explicit dim offset=0 verbatim and anchors iso notes to diamond tips on an aligned rail', () => {
+    const root = container('m', 'manual', [
+      shape('a', 'box', { at: [2, 2], size: [8, 2] }),
+    ])
+    const dimScene = layoutBlueprint(
+      makeAnalyzed([root], {
+        dims: [
+          {
+            id: 'd-zero',
+            from: [2, 0.5],
+            to: [10, 0.5],
+            label: 'Header',
+            offset: 0,
+            accent: false,
+          },
+        ],
+      }),
+    )
+    const d0 = must(dimScene.dims[0], 'd-zero')
+    const ext0 = must(d0.extensions[0], 'ext0')
+    expect(d0.line[0][1]).toBeCloseTo(MARGIN + 0.5 * UNIT, 2)
+    expect(ext0[0][1]).toBeCloseTo(d0.line[0][1], 2)
+
+    const isoStack = container('st', 'stack', [
+      shape('p0', 'box', { size: [8, 4], z: 0, label: 'Bottom' }),
+      shape('p1', 'box', { size: [8, 4], z: 4, label: 'Mid' }),
+      shape('p2', 'box', { size: [8, 4], z: 8, label: 'Top' }),
+    ])
+    const isoScene = layoutBlueprint(
+      makeAnalyzed([isoStack], {
+        projection: 'iso',
+        notes: [
+          {
+            id: 'n0',
+            to: { raw: 'p0', nodeId: 'p0' },
+            side: 'e',
+            text: 'Layer 0',
+          },
+          {
+            id: 'n1',
+            to: { raw: 'p1', nodeId: 'p1' },
+            side: 'e',
+            text: 'Layer 1',
+          },
+          {
+            id: 'n2',
+            to: { raw: 'p2', nodeId: 'p2' },
+            side: 'e',
+            text: 'Layer 2',
+          },
+        ],
+      }),
+    )
+    const n0 = must(isoScene.notes[0], 'n0')
+    const n1 = must(isoScene.notes[1], 'n1')
+    const n2 = must(isoScene.notes[2], 'n2')
+    expect(n0.anchor[0]).toBeCloseTo(n1.anchor[0], 2)
+    expect(n1.anchor[0]).toBeCloseTo(n2.anchor[0], 2)
+    const p0 = must(
+      isoScene.parts.find((p) => p.scopedId === 'p0'),
+      'p0',
+    )
+    expect(n0.target[0]).toBeGreaterThan(p0.rect.x)
+  })
+
+  test('offsets defaultRiserAt away from nested child label centers', () => {
+    const lower = shape('data', 'plate', {
+      label: 'Data',
+      children: [
+        shape('pg', 'store', { size: [4, 2.5], label: 'Postgres' }),
+      ],
+    })
+    const upper = shape('app', 'plate', {
+      label: 'App',
+      children: [shape('api', 'box', { size: [4, 2], label: 'API' })],
+    })
+    const st = container('st', 'stack', [lower, upper], { dz: 5 })
+    const scene = layoutBlueprint(
+      makeAnalyzed([st], {
+        projection: 'iso',
+        wires: [wire('r', 'api', 'pg', { style: 'signal' })],
+      }),
+    )
+    const pg = must(
+      scene.parts.find((p) => p.scopedId === 'pg'),
+      'pg',
+    )
+    const riser = must(scene.wires[0], 'riser')
+    expect(riser.under).toBe('app')
+    const centerPt = isoPoint(
+      [
+        (pg.rect.x + pg.rect.w / 2) / UNIT,
+        (pg.rect.y + pg.rect.h / 2) / UNIT,
+      ],
+      pg.z ?? 0,
+      [0, 0],
+    )
+    expect(riser.points.at(-1)?.[0]).not.toBeCloseTo(centerPt[0], 0)
   })
 })
