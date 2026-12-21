@@ -6,10 +6,13 @@
 
 import type {
   BlueprintScene,
+  FieldEntry,
   PlannedPart,
   PlannedPort,
   PlannedStep,
   ShapeKind,
+  StateKind,
+  Tone,
 } from '../ir/index.ts'
 import {
   buildAdjacencyGraph,
@@ -39,6 +42,10 @@ export interface InspectorInfo {
   readonly note?: string
   readonly detail?: string
   readonly shape: ShapeKind
+  readonly tone?: Tone
+  readonly badge?: string
+  readonly state?: StateKind
+  readonly fields?: readonly FieldEntry[]
   readonly layer?: string
   readonly href?: string
   readonly ports: readonly PlannedPort[]
@@ -332,6 +339,25 @@ function collectConnections(
   return { incoming, outgoing }
 }
 
+function optionalEntry<K extends string, V>(
+  key: K,
+  value: V | undefined,
+): Partial<Record<K, V>> {
+  return value === undefined ? {} : ({ [key]: value } as Record<K, V>)
+}
+
+function optionalPartMeta(
+  part: PlannedPart,
+): Pick<InspectorInfo, 'tone' | 'badge' | 'state' | 'fields'> {
+  const tone = part.tone ?? (part.accent ? 'accent' : undefined)
+  return {
+    ...optionalEntry('tone', tone),
+    ...optionalEntry('badge', part.badge),
+    ...optionalEntry('state', part.state),
+    ...optionalEntry('fields', part.parsedFields),
+  }
+}
+
 function optionalPartFields(
   part: PlannedPart,
 ): Pick<InspectorInfo, 'note' | 'detail' | 'layer' | 'href'> {
@@ -350,7 +376,8 @@ function optionalPartFields(
 
 /**
  * Builds an {@link InspectorInfo} payload for `partId`, including resolved
- * incoming and outgoing neighbor labels.
+ * incoming and outgoing neighbor labels, semantic tone, badge, state, and
+ * structured record/packet fields.
  */
 export function getInspectorInfo(
   scene: BlueprintScene,
@@ -363,6 +390,7 @@ export function getInspectorInfo(
     id: part.scopedId,
     label: part.label ?? part.shortId ?? part.scopedId,
     ...optionalPartFields(part),
+    ...optionalPartMeta(part),
     shape: part.shape,
     ports: part.ports,
     incoming,

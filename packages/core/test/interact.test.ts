@@ -294,6 +294,123 @@ describe('hover vs pin precedence and inspector', () => {
     ])
     expect(getInspectorInfo(makeGraphScene(), 'nope')).toBeUndefined()
   })
+
+  test('getInspectorInfo surfaces tone, badge, state, and parsedFields', () => {
+    const base = makeGraphScene()
+    const enriched: BlueprintScene = {
+      ...base,
+      parts: [
+        ...base.parts,
+        {
+          key: 'user',
+          scopedId: 'user',
+          shape: 'record',
+          rect: { x: 20, y: 240, w: 140, h: 72 },
+          fill: 'none',
+          accent: false,
+          tone: 'info',
+          badge: 'PK',
+          label: 'User',
+          parsedFields: [
+            { name: 'id', type: 'uuid' },
+            { name: 'email', type: 'text' },
+          ],
+          ports: [],
+        },
+        {
+          key: 'endState',
+          scopedId: 'endState',
+          shape: 'circle',
+          rect: { x: 200, y: 240, w: 24, h: 24 },
+          fill: 'none',
+          accent: false,
+          tone: 'ok',
+          state: 'terminal',
+          ports: [],
+        },
+      ],
+    }
+
+    const userInfo = getInspectorInfo(enriched, 'user')
+    expect(userInfo).toMatchObject({
+      tone: 'info',
+      badge: 'PK',
+      fields: [
+        { name: 'id', type: 'uuid' },
+        { name: 'email', type: 'text' },
+      ],
+    })
+
+    const endInfo = getInspectorInfo(enriched, 'endState')
+    expect(endInfo).toMatchObject({ tone: 'ok', state: 'terminal' })
+  })
+
+  test('traces self-loops and multi-message sequence wires without infinite loops', () => {
+    const base = makeGraphScene()
+    const seqScene: BlueprintScene = {
+      ...base,
+      wires: [
+        {
+          id: 'self-call',
+          points: [
+            [60, 100],
+            [90, 100],
+            [90, 120],
+            [60, 120],
+          ],
+          d: 'M 60 100 H 90 V 120 H 60',
+          style: 'line',
+          arrow: 'end',
+          ends: ['a', 'a'],
+          label: 'validate',
+          accent: false,
+        },
+        {
+          id: 'req-1',
+          points: [
+            [60, 140],
+            [200, 140],
+          ],
+          d: 'M 60 140 L 200 140',
+          style: 'line',
+          arrow: 'end',
+          ends: ['a', 'b'],
+          label: 'req',
+          accent: false,
+        },
+        {
+          id: 'res-1',
+          points: [
+            [200, 170],
+            [60, 170],
+          ],
+          d: 'M 200 170 L 60 170',
+          style: 'dashed',
+          arrow: 'end',
+          ends: ['b', 'a'],
+          label: 'res',
+          accent: false,
+        },
+      ],
+    }
+
+    const graph = buildAdjacencyGraph(seqScene)
+    const directA = traceFromPart(graph, 'a', 'direct')
+    expect([...directA.parts].sort()).toEqual(['a', 'b'])
+    expect([...directA.wires].sort()).toEqual([
+      'req-1',
+      'res-1',
+      'self-call',
+    ])
+
+    const downA = traceFromPart(graph, 'a', 'downstream')
+    expect([...downA.parts].sort()).toEqual(['a', 'b'])
+    expect([...downA.wires].sort()).toEqual(['req-1', 'res-1', 'self-call'])
+
+    const selfWire = traceFromWire(graph, 'self-call')
+    expect([...selfWire.parts]).toEqual(['a'])
+    expect([...selfWire.wires]).toEqual(['self-call'])
+  })
 })
 
 describe('walkthrough steps and layers', () => {
