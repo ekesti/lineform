@@ -17,8 +17,6 @@ import { routeAStar, segmentKey } from './astar'
 import { buildFastPolylines, selectBestMultiSideRoute } from './candidates'
 import { buildSelfLoop, buildSmoothCurve, pickSelfLoopSide } from './curves'
 import {
-  ISO_STORE_LIFT,
-  SLAB_DROP,
   UNIT,
   collectChromeObstacles,
   distance,
@@ -29,7 +27,6 @@ import {
   lerp,
   nodeBadgeRect,
   optional,
-  pointInRect,
   rectsOverlap,
   roundedPath,
   segmentIntersectsRect,
@@ -38,6 +35,8 @@ import {
   wirePillRect,
 } from './geom'
 import type { EndpointPosition, ResolvedWireEnds } from './ports'
+import { pick_upper_part, planRiser } from './riser'
+import type { PlacedRiser } from './riser'
 import { solvePlanWireCollisions } from './solver'
 
 /**
@@ -384,6 +383,7 @@ interface _RoutingState {
   readonly usedSegments: Set<string>
   readonly placedSegments: (readonly [Point, Point])[]
   readonly placedPills: Rect[]
+  readonly placedRisers: PlacedRiser[]
   readonly sideUsage: Map<string, number>
   readonly parallelMeta: ReadonlyMap<string, _ParallelMeta>
   readonly chromeObstacles: readonly Rect[]
@@ -499,140 +499,6 @@ function build_wire_obstacles(
   return { obstacles, nonAncGroups }
 }
 
-const RISER_OFFSETS: readonly Point[] = [
-  [0.78, 0.25],
-  [0.22, 0.25],
-  [0.82, 0.72],
-  [0.5, 0.22],
-  [0.82, 0.5],
-  [0.5, 0.5],
-]
-
-function is_leaf_iso_target(part: PlannedPart): boolean {
-  return part.shape !== 'plate'
-}
-
-function child_label_zone(part: PlannedPart): Rect {
-  return {
-    x: part.rect.x + part.rect.w * 0.1,
-    y: part.rect.y + part.rect.h * 0.25,
-    w: part.rect.w * 0.75,
-    h: part.rect.h * 0.65,
-  }
-}
-
-function shares_plane_z(
-  part: PlannedPart,
-  a: PlannedPart,
-  b: PlannedPart,
-): boolean {
-  const pz = part.z ?? 0
-  return pz === (a.z ?? 0) || pz === (b.z ?? 0)
-}
-
-function is_sibling_child_on_planes(
-  part: PlannedPart,
-  a: PlannedPart,
-  b: PlannedPart,
-): boolean {
-  if (part === a || part === b || part.shape === 'plate') return false
-  return shares_plane_z(part, a, b)
-}
-
-function hits_nested_child_label(
-  ptPx: Point,
-  a: PlannedPart,
-  b: PlannedPart,
-  parts: readonly PlannedPart[],
-): boolean {
-  for (const part of parts) {
-    if (
-      is_sibling_child_on_planes(part, a, b) &&
-      pointInRect(ptPx, child_label_zone(part), 2)
-    ) {
-      return true
-    }
-  }
-  return false
-}
-
-function pick_clear_riser_point(
-  region: Rect,
-  a: PlannedPart,
-  b: PlannedPart,
-  parts: readonly PlannedPart[],
-): Point {
-  for (const [fx, fy] of RISER_OFFSETS) {
-    const cand: Point = [region.x + region.w * fx, region.y + region.h * fy]
-    if (!hits_nested_child_label(cand, a, b, parts)) {
-      return [cand[0] / UNIT, cand[1] / UNIT]
-    }
-  }
-  return [
-    (region.x + region.w * 0.78) / UNIT,
-    (region.y + region.h * 0.25) / UNIT,
-  ]
-}
-
-function overlap_rect(a: Rect, b: Rect): Rect | undefined {
-  const x0 = Math.max(a.x, b.x)
-  const y0 = Math.max(a.y, b.y)
-  const x1 = Math.min(a.x + a.w, b.x + b.w)
-  const y1 = Math.min(a.y + a.h, b.y + b.h)
-  return x1 > x0 && y1 > y0
-    ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
-    : undefined
-}
-
-function clamp_riser_x(
-  rawX: number,
-  target: PlannedPart,
-  other: PlannedPart,
-): number {
-  const overlap = is_leaf_iso_target(other)
-    ? overlap_rect(target.rect, other.rect)
-    : undefined
-  if (!overlap || overlap.w < 12) return rawX
-  return Math.min(Math.max(rawX, overlap.x + 6), overlap.x + overlap.w - 6)
-}
-
-function leaf_riser_at(target: PlannedPart, other: PlannedPart): Point {
-  const rawX = target.rect.x + target.rect.w * 0.78
-  const x = clamp_riser_x(rawX, target, other)
-  const y = target.rect.y + target.rect.h * 0.25
-  return [x / UNIT, y / UNIT]
-}
-
-function default_riser_at(
-  a: PlannedPart,
-  b: PlannedPart,
-  parts: readonly PlannedPart[] = [],
-): Point {
-  if (is_leaf_iso_target(b)) return leaf_riser_at(b, a)
-  if (is_leaf_iso_target(a)) return leaf_riser_at(a, b)
-  const region = overlap_rect(a.rect, b.rect) ?? a.rect
-  return pick_clear_riser_point(region, a, b, parts)
-}
-
-function lower_part_lift(part: PlannedPart): number {
-  return part.shape === 'store' && Boolean(part.plane) ? ISO_STORE_LIFT : 0
-}
-
-function part_riser_z(part: PlannedPart, upper: PlannedPart): number {
-  const z = part.z ?? 0
-  if (part === upper) return part.drop ? z - SLAB_DROP : z
-  return z + lower_part_lift(part)
-}
-
-function riser_end(
-  part: PlannedPart,
-  upper: PlannedPart,
-  at: Point,
-  origin: Point,
-): Point {
-  return isoPoint(at, part_riser_z(part, upper), origin)
-}
-
 function find_enclosing_plate(
   anc: ReadonlySet<string>,
   partMap: ReadonlyMap<string, PlannedPart>,
@@ -650,61 +516,6 @@ function resolve_riser_under(
   if (upper.shape === 'plate') return upper.scopedId
   const anc = ctx.ancestors.get(upper.scopedId)
   return (anc && find_enclosing_plate(anc, ctx.partMap)) ?? upper.scopedId
-}
-
-function pick_upper_part(a: PlannedPart, b: PlannedPart): PlannedPart {
-  return (a.z ?? 0) >= (b.z ?? 0) ? a : b
-}
-
-function resolve_riser_endpoints(
-  wire: ResolvedWire,
-  fromPart: PlannedPart,
-  toPart: PlannedPart,
-  origin: Point,
-  parts: readonly PlannedPart[],
-): readonly [Point, Point] {
-  const upper = pick_upper_part(fromPart, toPart)
-  const at = wire.at ?? default_riser_at(fromPart, toPart, parts)
-  return [
-    riser_end(fromPart, upper, at, origin),
-    riser_end(toPart, upper, at, origin),
-  ]
-}
-
-/**
- * Plans an isometric vertical riser dropping between two elevated plates or
- * nested parts through the unified `isoPoint(at, z + lift, origin)`
- * projection, targeting lifted 2.5D `store` top faces cleanly away from
- * centered labels.
- */
-export function planRiser(
-  wire: ResolvedWire,
-  fromPart: PlannedPart,
-  toPart: PlannedPart,
-  origin: Point,
-  underId?: string,
-  parts: readonly PlannedPart[] = [],
-): PlannedWire {
-  const upper = pick_upper_part(fromPart, toPart)
-  const [start, end] = resolve_riser_endpoints(
-    wire,
-    fromPart,
-    toPart,
-    origin,
-    parts,
-  )
-  const points: readonly Point[] = [start, end]
-  const base: PlannedWire = {
-    id: wire.id,
-    points,
-    d: `M ${formatPoint(start)} L ${formatPoint(end)}`,
-    style: wire.style,
-    arrow: wire.arrow,
-    ends: [wire.from.nodeId, wire.to.nodeId],
-    under: underId ?? upper.scopedId,
-    accent: wire.accent,
-  }
-  return attach_wire_optionals(base, wire, lerp(start, end, 0.5))
 }
 
 function attach_wire_optionals(
@@ -748,13 +559,22 @@ function plan_iso_wire(
   toPart: PlannedPart,
   ends: ResolvedWireEnds | undefined,
   ctx: PlanWiresContext,
+  state: _RoutingState,
 ): PlannedWire {
   if (should_use_riser(wire, fromPart, toPart, ends) || !ends) {
     const underId = resolve_riser_under(
       pick_upper_part(fromPart, toPart),
       ctx,
     )
-    return planRiser(wire, fromPart, toPart, ctx.origin, underId, ctx.parts)
+    return planRiser(
+      wire,
+      fromPart,
+      toPart,
+      ctx.origin,
+      underId,
+      ctx.parts,
+      state.placedRisers,
+    )
   }
   return plan_same_plane_iso_wire(wire, fromPart, ends, ctx.origin)
 }
@@ -1056,7 +876,7 @@ function plan_endpoint_wire(
 ): PlannedWire | undefined {
   const ends = ctx.wireEnds.get(wire.id)
   if (is_iso_pair(ctx, fromPart, toPart)) {
-    return plan_iso_wire(wire, fromPart, toPart, ends, ctx)
+    return plan_iso_wire(wire, fromPart, toPart, ends, ctx, state)
   }
   return ends
     ? build_plan_wire(wire, fromPart, toPart, ends, ctx, partRects, state)
@@ -1102,6 +922,7 @@ export function planWires(ctx: PlanWiresContext): PlannedWire[] {
     usedSegments: new Set(),
     placedSegments: [],
     placedPills: [],
+    placedRisers: [],
     sideUsage: new Map(),
     parallelMeta: build_parallel_meta(ctx.wires),
     chromeObstacles,
@@ -1135,4 +956,5 @@ export function planWires(ctx: PlanWiresContext): PlannedWire[] {
   })
 }
 
-export type { EndpointPosition }
+export { planRiser }
+export type { EndpointPosition, PlacedRiser }

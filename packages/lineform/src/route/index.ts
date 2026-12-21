@@ -157,6 +157,7 @@ export type {
   PortLayoutResult,
   ResolvedWireEnds,
 } from './ports'
+export type { PlacedRiser } from './riser'
 export type {
   PlanWiresContext,
   RouteWireInput,

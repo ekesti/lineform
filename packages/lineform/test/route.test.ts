@@ -28,6 +28,7 @@ import {
   inflateRect,
   isoPoint,
   nodeBadgeRect,
+  pointInRect,
   rectsOverlap,
   routeWire,
   roundedPath,
@@ -1226,8 +1227,19 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       expect(u).toBeGreaterThan(store.rect.x + 4)
       expect(u).toBeLessThan(store.rect.x + store.rect.w - 4)
       expect(v).toBeGreaterThan(store.rect.y + 4)
-      // Must land on the upper/back quadrant away from the centered label (v = y + 0.5*h)
-      expect(v).toBeLessThan(store.rect.y + store.rect.h * 0.4)
+      expect(v).toBeLessThan(store.rect.y + store.rect.h - 4)
+      // Must land cleanly outside the store's centered label area
+      const labelW = Math.min(
+        store.rect.w - 16,
+        (store.label?.length ?? 6) * 7,
+      )
+      const labelBox: Rect = {
+        x: store.rect.x + (store.rect.w - labelW) / 2,
+        y: store.rect.y + store.rect.h / 2 - 8,
+        w: labelW,
+        h: 16,
+      }
+      expect(pointInRect([u, v], labelBox, 0)).toBe(false)
     }
   })
 

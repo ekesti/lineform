@@ -240,3 +240,53 @@ row gap=2 {
     expect(svg).toContain('lengthAdjust="spacingAndGlyphs"')
   })
 })
+
+describe('smart isometric vertical riser placement', () => {
+  test('separates overlapping-Z multi-tier fanout and bidirectional risers cleanly along front-rim lanes', () => {
+    const dsl = `
+projection iso
+stack dz=3.2 {
+  os: plate "OS · sys/*" size=[9, 7] fill=solid
+  l0: plate "L0 · gfx/*" size=[9, 7] fill=hatch
+  l1: plate "L1 · motion" size=[9, 7] accent
+  l2: plate "L2 · ui" size=[9, 7] fill=grid
+  l3: plate "L3 · kit/*" size=[9, 7] fill=dots
+  app: plate "Application" size=[9, 7]
+}
+app -> l3
+l3 -> l1
+l3 -> l0
+l3 -> os
+l2 -> l1
+`
+    const { scene } = compileLineform(dsl)
+    const fanout = scene.wires.slice(1)
+    expect(fanout).toHaveLength(4)
+    const xs = fanout.map((w) => must(w.points[0], 'p0')[0])
+    for (let i = 0; i < xs.length; i += 1) {
+      for (let j = i + 1; j < xs.length; j += 1) {
+        expect(Math.abs(xs[i]! - xs[j]!)).toBeGreaterThanOrEqual(24)
+      }
+    }
+  })
+
+  test('aligns sequential single-hop stack risers on the unoccluded front-right rim and centers labels on the visible shaft', () => {
+    const dsl = `
+projection iso
+stack dz=3.2 {
+  gpu: plate "L0 · GPU" size=[9, 7] fill=hatch
+  ui: plate "L1 · UI" size=[9, 7] accent
+  app: plate "Application" size=[9, 7]
+}
+app -> ui "IPC"
+ui -> gpu
+`
+    const { scene } = compileLineform(dsl)
+    const w0 = must(scene.wires[0], 'w0')
+    const w1 = must(scene.wires[1], 'w1')
+    expect(w0.points[0]![0]).toBeCloseTo(w1.points[0]![0], 1)
+    const [, lblY] = must(w0.labelAt, 'w0 label')
+    const midY = (w0.points[0]![1] + w0.points[1]![1]) / 2
+    expect(lblY).toBeGreaterThan(midY)
+  })
+})
