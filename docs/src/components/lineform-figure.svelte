@@ -16,10 +16,14 @@
   const badge = $derived(
     [rest.variant, rest.theme].filter(Boolean).join(' · ') || undefined,
   )
+  const tabSeeds = $derived([
+    { label: t.diagram(), value: 'diagram' },
+    { label: t.source(), value: 'source', badge },
+  ])
 </script>
 
 {#if showTabs}
-  <Tabs label={t.view()}>
+  <Tabs label={t.view()} tabs={tabSeeds}>
     <Tab label={t.diagram()} value="diagram">
       <Lineform {...rest} />
     </Tab>
