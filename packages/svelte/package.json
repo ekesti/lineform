@@ -1,38 +1,67 @@
 {
-  "name": "@ekesti/blueprint-svelte",
+  "name": "@lineform/svelte",
   "version": "0.1.0",
-  "description": "Svelte 5 wrapper and interactive schematic viewer for @ekesti/blueprint-core.",
+  "description": "Svelte 5 interactive viewer and components for Lineform.",
   "keywords": [
-    "blueprint",
     "diagram",
     "isometric",
+    "lineform",
     "schematic",
     "svelte",
     "svg"
   ],
+  "homepage": "https://github.com/ekesti/lineform#readme",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ekesti/lineform.git",
+    "directory": "packages/svelte"
+  },
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "svelte": "./dist/index.js",
   "imports": {
     "#src": "./src/index.ts",
     "#src/*.svelte": "./src/*.svelte",
     "#src/*": "./src/*.ts"
   },
   "exports": {
-    ".": "./src/index.ts",
-    "./blueprint": "./src/blueprint.svelte",
-    "./shot": "./src/shot.svelte",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "svelte": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./lineform": {
+      "types": "./dist/lineform.svelte.d.ts",
+      "svelte": "./dist/lineform.svelte",
+      "default": "./dist/lineform.svelte"
+    },
+    "./shot": {
+      "types": "./dist/shot.svelte.d.ts",
+      "svelte": "./dist/shot.svelte",
+      "default": "./dist/shot.svelte"
+    },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
+    "build": "tsdown",
     "check": "tsc --noEmit",
     "test": "bun test"
   },
   "dependencies": {
-    "@ekesti/blueprint-core": "workspace:*"
+    "lineform": "workspace:*"
   },
   "devDependencies": {
-    "svelte": "^5.60.2"
+    "svelte": "^5.60.2",
+    "svelte2tsx": "^0.7.67"
   },
   "peerDependencies": {
     "svelte": "^5.0.0"

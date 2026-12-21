@@ -9,15 +9,15 @@ import {
   pinPart,
   setTraceMode,
   toggleLayer,
-} from '@ekesti/blueprint-core'
+} from 'lineform'
 import { compile } from 'svelte/compiler'
 import { render } from 'svelte/server'
 
 import {
-  Blueprint,
+  Lineform,
   Shot,
-  findBlueprintTarget,
-  resolveBlueprintInput,
+  findLineformTarget,
+  resolveLineformInput,
   resolveLabels,
   syncSvgClasses,
 } from '#src'
@@ -80,7 +80,7 @@ function make_target(
   } as unknown as EventTarget
 }
 
-describe('Blueprint SSR — DSL source rendering', () => {
+describe('Lineform SSR — DSL source rendering', () => {
   test('renders nested auto-in-group-in-row DSL with unique defs prefixes', () => {
     const source = `
 title "Request Pipeline"
@@ -101,27 +101,27 @@ row gap=2 align=center {
 client -> edge.waf "HTTPS"
 edge.auth -> api "SQL"
 `
-    const first = render(Blueprint, {
+    const first = render(Lineform, {
       props: { source },
       idPrefix: 'one',
     })
-    const second = render(Blueprint, {
+    const second = render(Lineform, {
       props: { source },
       idPrefix: 'two',
     })
 
     expect(first.body).toContain('<figure')
     expect(first.body).toContain('<svg ')
-    expect(first.body).toContain('data-bp-id="client"')
-    expect(first.body).toContain('data-bp-id="edge.waf"')
-    expect(first.body).toContain('data-bp-id="edge.auth"')
-    expect(first.body).toContain('data-bp-id="api"')
-    expect(first.body).toContain('data-bp-group="edge"')
-    expect(first.body).toContain('data-bp-wire=')
-    expect(first.body).toContain('.bp-svg')
+    expect(first.body).toContain('data-lf-id="client"')
+    expect(first.body).toContain('data-lf-id="edge.waf"')
+    expect(first.body).toContain('data-lf-id="edge.auth"')
+    expect(first.body).toContain('data-lf-id="api"')
+    expect(first.body).toContain('data-lf-group="edge"')
+    expect(first.body).toContain('data-lf-wire=')
+    expect(first.body).toContain('.lf-svg')
 
-    const prefix1 = first.body.match(/id="(bp-[^"]+)-arrow"/)?.[1]
-    const prefix2 = second.body.match(/id="(bp-[^"]+)-arrow"/)?.[1]
+    const prefix1 = first.body.match(/id="(lf-[^"]+)-arrow"/)?.[1]
+    const prefix2 = second.body.match(/id="(lf-[^"]+)-arrow"/)?.[1]
     expect(prefix1).toBeDefined()
     expect(prefix2).toBeDefined()
     expect(prefix1).not.toBe(prefix2)
@@ -143,10 +143,10 @@ stack dz=3 {
 }
 app.web -> base.pg
 `
-    const isoOut = render(Blueprint, { props: { source: isoDsl } })
+    const isoOut = render(Lineform, { props: { source: isoDsl } })
     expect(isoOut.body).toContain('is-iso')
-    expect(isoOut.body).toContain('data-bp-id="app.web"')
-    expect(isoOut.body).toContain('data-bp-id="base.pg"')
+    expect(isoOut.body).toContain('data-lf-id="app.web"')
+    expect(isoOut.body).toContain('data-lf-id="base.pg"')
 
     const lanesDsl = `
 variant sketch
@@ -160,15 +160,15 @@ lanes ticks=[0, 2, 4] {
   }
 }
 `
-    const lanesOut = render(Blueprint, { props: { source: lanesDsl } })
-    expect(lanesOut.body).toContain('bp-variant-sketch')
+    const lanesOut = render(Lineform, { props: { source: lanesDsl } })
+    expect(lanesOut.body).toContain('lf-variant-sketch')
     expect(lanesOut.body).toContain('is-bar')
     expect(lanesOut.body).toContain('DNS')
     expect(lanesOut.body).toContain('Run')
   })
 
   test('renders sequence, record, packet, and ANSI color diagrams via SSR', () => {
-    const seqOut = render(Blueprint, {
+    const seqOut = render(Lineform, {
       props: {
         source: `
 sequence {
@@ -185,14 +185,14 @@ sequence {
 `,
       },
     })
-    expect(seqOut.body).toContain('data-bp-lifeline="app"')
-    expect(seqOut.body).toContain('data-bp-lifeline="gpu"')
-    expect(seqOut.body).toContain('data-bp-frame=')
+    expect(seqOut.body).toContain('data-lf-lifeline="app"')
+    expect(seqOut.body).toContain('data-lf-lifeline="gpu"')
+    expect(seqOut.body).toContain('data-lf-frame=')
     expect(seqOut.body).toContain('color-blue')
     expect(seqOut.body).toContain('color-green')
     expect(seqOut.body).toContain('cache hit')
 
-    const schemaOut = render(Blueprint, {
+    const schemaOut = render(Lineform, {
       props: {
         source: `
 row gap=2 {
@@ -210,9 +210,9 @@ user.id -> hdr
   })
 })
 
-describe('Blueprint SSR — structured spec and direct props', () => {
+describe('Lineform SSR — structured spec and direct props', () => {
   test('renders from structured spec prop', () => {
-    const out = render(Blueprint, {
+    const out = render(Lineform, {
       props: {
         spec: {
           title: 'Spec Diagram',
@@ -243,15 +243,15 @@ describe('Blueprint SSR — structured spec and direct props', () => {
       },
     })
 
-    expect(out.body).toContain('bp-variant-technical')
-    expect(out.body).toContain('data-bp-id="a"')
-    expect(out.body).toContain('data-bp-id="b"')
+    expect(out.body).toContain('lf-variant-technical')
+    expect(out.body).toContain('data-lf-id="a"')
+    expect(out.body).toContain('data-lf-id="b"')
     expect(out.body).toContain('Alpha')
     expect(out.body).toContain('Beta')
   })
 
   test('renders from direct top-level spec props', () => {
-    const out = render(Blueprint, {
+    const out = render(Lineform, {
       props: {
         title: 'Inline Props',
         variant: 'minimal',
@@ -275,13 +275,13 @@ describe('Blueprint SSR — structured spec and direct props', () => {
       },
     })
 
-    expect(out.body).toContain('bp-variant-minimal')
-    expect(out.body).toContain('data-bp-id="hub"')
-    expect(out.body).toContain('data-bp-id="db"')
+    expect(out.body).toContain('lf-variant-minimal')
+    expect(out.body).toContain('data-lf-id="hub"')
+    expect(out.body).toContain('data-lf-id="db"')
   })
 })
 
-describe('Blueprint SSR — stepper, layers, and diagnostics', () => {
+describe('Lineform SSR — stepper, layers, and diagnostics', () => {
   test('renders stepper bar with initialStep caption and aria-live region', () => {
     const source = `
 row gap=2 {
@@ -295,9 +295,9 @@ b -> c
 step "Receive" focus=[a, b] wires=[a->b] caption="Request enters ingress"
 step "Persist" focus=[b, c] wires=[b->c] caption="Worker commits to DB"
 `
-    const out = render(Blueprint, { props: { source, initialStep: 0 } })
+    const out = render(Lineform, { props: { source, initialStep: 0 } })
 
-    expect(out.body).toContain('bp-stepper')
+    expect(out.body).toContain('lf-stepper')
     expect(out.body).toContain('aria-live="polite"')
     expect(out.body).toContain('1 / 2')
     expect(out.body).toContain('Receive')
@@ -317,14 +317,14 @@ row gap=2 {
 }
 api -> metrics layer=obs
 `
-    const out = render(Blueprint, { props: { source } })
+    const out = render(Lineform, { props: { source } })
 
     expect(out.body).toContain('Data Plane')
     expect(out.body).toContain('Observability')
     expect(out.body).toContain('aria-pressed="true"')
     expect(out.body).toContain('aria-pressed="false"')
     expect(out.body).toContain(
-      '.bp-svg.is-armed.is-live .bp-part.is-hidden-layer',
+      '.lf-svg.is-armed.is-live .lf-part.is-hidden-layer',
     )
   })
 
@@ -336,15 +336,15 @@ row gap=2 {
 }
 api -> dbb
 `
-    const out = render(Blueprint, { props: { source } })
+    const out = render(Lineform, { props: { source } })
 
     expect(out.body).toContain('role="alert"')
-    expect(out.body).toContain('BP2003')
+    expect(out.body).toContain('LF2003')
     expect(out.body).toContain('dbb')
     expect(out.body).toContain('^^^')
     expect(out.body).toContain('Fix')
-    expect(out.body).toContain('data-bp-id="api"')
-    expect(out.body).toContain('data-bp-id="db"')
+    expect(out.body).toContain('data-lf-id="api"')
+    expect(out.body).toContain('data-lf-id="db"')
   })
 })
 
@@ -363,7 +363,7 @@ describe('Shot SSR', () => {
       },
     })
 
-    expect(out.body).toContain('class="bp-shot')
+    expect(out.body).toContain('class="lf-shot')
     expect(out.body).toContain('src="/images/console.png"')
     expect(out.body).toContain('alt="Prophecy drafting console"')
     expect(out.body).toContain('aspect-ratio: 16 / 9')
@@ -382,7 +382,7 @@ describe('Shot SSR', () => {
       },
     })
 
-    expect(out.body).toContain('bp-shot-empty')
+    expect(out.body).toContain('lf-shot-empty')
     expect(out.body).toContain('Pending capture')
     expect(out.body).toContain('4:3')
     expect(out.body).not.toContain('<img')
@@ -390,14 +390,14 @@ describe('Shot SSR', () => {
 })
 
 describe('DOM & interaction helper utilities', () => {
-  test('resolveBlueprintInput supports source, spec, and inline fields', () => {
-    const fromDsl = resolveBlueprintInput({
+  test('resolveLineformInput supports source, spec, and inline fields', () => {
+    const fromDsl = resolveLineformInput({
       source: 'row { a: box "A"\nb: box "B" }\na -> b',
     })
     expect(fromDsl.ok).toBe(true)
     expect(fromDsl.scene.parts).toHaveLength(2)
 
-    const fromInline = resolveBlueprintInput({
+    const fromInline = resolveLineformInput({
       nodes: [{ nodeType: 'shape', shape: 'box', id: 'x', label: 'X' }],
     })
     expect(fromInline.ok).toBe(true)
@@ -405,7 +405,7 @@ describe('DOM & interaction helper utilities', () => {
   })
 
   test('syncSvgClasses toggles lit, pinned, dim, and hidden-layer classes', () => {
-    const compiled = resolveBlueprintInput({
+    const compiled = resolveLineformInput({
       source: `
 layer ops "Ops"
 row gap=2 {
@@ -423,13 +423,13 @@ a -> b
     const snap = getInteractionSnapshot(state)
     const wireId = compiled.scene.wires[0]?.id ?? ''
 
-    const elA = new MockElement({ 'data-bp-id': 'a' })
-    const elB = new MockElement({ 'data-bp-id': 'b' })
+    const elA = new MockElement({ 'data-lf-id': 'a' })
+    const elB = new MockElement({ 'data-lf-id': 'b' })
     const elC = new MockElement({
-      'data-bp-id': 'c',
-      'data-bp-layer': 'ops',
+      'data-lf-id': 'c',
+      'data-lf-layer': 'ops',
     })
-    const elWire = new MockElement({ 'data-bp-wire': wireId })
+    const elWire = new MockElement({ 'data-lf-wire': wireId })
     const svg = new MockElement({}, [elA, elB, elC, elWire])
 
     syncSvgClasses(svg, snap)
@@ -446,7 +446,7 @@ a -> b
   })
 
   test('syncSvgClasses dims unfocused groups and syncs sequence lifelines & frames', () => {
-    const compiled = resolveBlueprintInput({
+    const compiled = resolveLineformInput({
       source: `
 layer aux "Aux"
 row gap=2 {
@@ -466,19 +466,19 @@ edge.waf -> db.pg
     state = toggleLayer(state, 'aux')
     const snap = getInteractionSnapshot(state)
 
-    const grpEdge = new MockElement({ 'data-bp-group': 'edge' })
+    const grpEdge = new MockElement({ 'data-lf-group': 'edge' })
     const grpDb = new MockElement({
-      'data-bp-group': 'db',
-      'data-bp-layer': 'aux',
+      'data-lf-group': 'db',
+      'data-lf-layer': 'aux',
     })
-    const lifeActive = new MockElement({ 'data-bp-lifeline': 'edge.waf' })
+    const lifeActive = new MockElement({ 'data-lf-lifeline': 'edge.waf' })
     const lifeIdle = new MockElement({
-      'data-bp-lifeline': 'db.pg',
-      'data-bp-layer': 'aux',
+      'data-lf-lifeline': 'db.pg',
+      'data-lf-layer': 'aux',
     })
     const seqFrame = new MockElement({
-      'data-bp-frame': 'f0',
-      'data-bp-layer': 'aux',
+      'data-lf-frame': 'f0',
+      'data-lf-layer': 'aux',
     })
     const svg = new MockElement({}, [
       grpEdge,
@@ -505,7 +505,7 @@ edge.waf -> db.pg
   })
 
   test('InspectorBar renders color swatch, integrated trace controls, badge, state, and record/packet fields', () => {
-    const compiled = resolveBlueprintInput({
+    const compiled = resolveLineformInput({
       source: `
 row gap=2 {
   user: record "User" color=green badge="v2" fields=["id: uuid", "role: enum"]
@@ -531,10 +531,10 @@ row gap=2 {
         onClearPin: () => {},
       },
     })
-    expect(userOut.body).toContain('bp-color-swatch')
-    expect(userOut.body).toContain('--_chip-color:var(--bp-ansi-green)')
+    expect(userOut.body).toContain('lf-color-swatch')
+    expect(userOut.body).toContain('--_chip-color:var(--lf-ansi-green)')
     expect(userOut.body).toContain('green')
-    expect(userOut.body).toContain('bp-trace-bar')
+    expect(userOut.body).toContain('lf-trace-bar')
     expect(userOut.body).toContain('Direct')
     expect(userOut.body).toContain('Upstream')
     expect(userOut.body).toContain('Downstream')
@@ -558,44 +558,44 @@ row gap=2 {
     })
     expect(pktOut.body).toContain('--_chip-color:#e06c75')
     expect(pktOut.body).toContain('#e06c75')
-    expect(pktOut.body).not.toContain('bp-trace-bar')
+    expect(pktOut.body).not.toContain('lf-trace-bar')
     expect(pktOut.body).toContain('magic')
     expect(pktOut.body).toContain('(16b)')
     expect(pktOut.body).toContain('(32b)')
   })
 
-  test('Blueprint forwards theme & accent props and scopes expand hover border strictly to .bp-expand', () => {
-    const themedOut = render(Blueprint, {
+  test('Lineform forwards theme & accent props and scopes expand hover border strictly to .lf-expand', () => {
+    const themedOut = render(Lineform, {
       props: {
         source: 'row { a: box "API" color=cyan\nb: store "DB" }\na -> b',
         theme: 'catppuccin',
         accent: 'cyan',
       },
     })
-    expect(themedOut.body).toContain('data-bp-theme="catppuccin"')
-    expect(themedOut.body).toContain('--_accent:var(--bp-ansi-cyan)')
+    expect(themedOut.body).toContain('data-lf-theme="catppuccin"')
+    expect(themedOut.body).toContain('--_accent:var(--lf-ansi-cyan)')
     expect(themedOut.body).toContain('color-cyan')
 
     const bpSource = readFileSync(
-      join(import.meta.dir, '../src/blueprint.svelte'),
+      join(import.meta.dir, '../src/lineform.svelte'),
       'utf8',
     )
-    expect(bpSource).not.toContain('.bp-canvas:hover .bp-expand-chip')
-    expect(bpSource).not.toContain('.bp-figure:hover .bp-expand')
+    expect(bpSource).not.toContain('.lf-canvas:hover .lf-expand-chip')
+    expect(bpSource).not.toContain('.lf-figure:hover .lf-expand')
     expect(bpSource).toContain(
-      '.bp-expand:is(:hover, :focus-visible) .bp-expand-chip {\n    border-color: var(--_accent);\n  }',
+      '.lf-expand:is(:hover, :focus-visible) .lf-expand-chip {\n    border-color: var(--_accent);\n  }',
     )
   })
 
   test('showInspector defaults to false and opts into click-to-inspect when true', () => {
-    const defaultOut = render(Blueprint, {
+    const defaultOut = render(Lineform, {
       props: {
         source: 'row { a: box "API" detail="Gateway" }',
       },
     })
     expect(defaultOut.body).not.toContain('is-inspectable')
 
-    const enabledOut = render(Blueprint, {
+    const enabledOut = render(Lineform, {
       props: {
         source: 'row { a: box "API" detail="Gateway" }',
         showInspector: true,
@@ -604,7 +604,7 @@ row gap=2 {
     expect(enabledOut.body).toContain('is-inspectable')
 
     const bpSource = readFileSync(
-      join(import.meta.dir, '../src/blueprint.svelte'),
+      join(import.meta.dir, '../src/lineform.svelte'),
       'utf8',
     )
     expect(bpSource).toContain('showInspector = false')
@@ -619,20 +619,20 @@ row gap=2 {
     expect(source).toContain('activeState: snapshot')
   })
 
-  test('findBlueprintTarget and findClickablePartId identify parts, wires, and links', () => {
+  test('findLineformTarget and findClickablePartId identify parts, wires, and links', () => {
     expect(
-      findBlueprintTarget(make_target({ 'data-bp-id': 'api' })),
+      findLineformTarget(make_target({ 'data-lf-id': 'api' })),
     ).toEqual({ kind: 'part', id: 'api' })
     expect(
-      findBlueprintTarget(make_target({ 'data-bp-wire': 'w0' })),
+      findLineformTarget(make_target({ 'data-lf-wire': 'w0' })),
     ).toEqual({ kind: 'wire', id: 'w0' })
-    expect(findBlueprintTarget(null)).toBeUndefined()
+    expect(findLineformTarget(null)).toBeUndefined()
 
     expect(
-      findClickablePartId(make_target({ 'data-bp-id': 'api' }, false)),
+      findClickablePartId(make_target({ 'data-lf-id': 'api' }, false)),
     ).toBe('api')
     expect(
-      findClickablePartId(make_target({ 'data-bp-id': 'api' }, true)),
+      findClickablePartId(make_target({ 'data-lf-id': 'api' }, true)),
     ).toBeUndefined()
   })
 
@@ -642,7 +642,7 @@ row gap=2 {
     expect(labels.copySvg).toBe('Copy')
     expect(labels.close).toBe('Close full view')
 
-    const compiled = resolveBlueprintInput({
+    const compiled = resolveLineformInput({
       source: 'row { a: box "A" detail="Gateway"\nb: box "B" }',
     })
     expect(hasInspectorContent(getInspectorInfo(compiled.scene, 'a'))).toBe(
@@ -661,7 +661,7 @@ row gap=2 {
 describe('Svelte 5 component standards & compiler cleanliness', () => {
   const srcDir = join(import.meta.dir, '../src')
   const components = [
-    'blueprint.svelte',
+    'lineform.svelte',
     'controls-bar.svelte',
     'inspector-bar.svelte',
     'fullscreen-modal.svelte',
@@ -685,7 +685,7 @@ describe('Svelte 5 component standards & compiler cleanliness', () => {
     }
   })
 
-  test('all components use --bp-* tokens exclusively with zero --p-* leaks', () => {
+  test('all components use --lf-* tokens exclusively with zero --p-* leaks', () => {
     for (const file of components) {
       const source = readFileSync(join(srcDir, file), 'utf8')
       expect(source).not.toMatch(/--p-/)

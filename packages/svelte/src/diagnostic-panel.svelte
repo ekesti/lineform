@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { formatDiagnostic } from '@ekesti/blueprint-core'
-  import type { Diagnostic } from '@ekesti/blueprint-core'
+  import { formatDiagnostic } from 'lineform'
+  import type { Diagnostic } from 'lineform'
 
   interface _Props {
     readonly diagnostics: readonly Diagnostic[]
@@ -16,36 +16,36 @@
 
 {#if errors.length > 0}
   <aside
-    class="bp-diag-panel"
+    class="lf-diag-panel"
     role="alert"
-    aria-label="Blueprint diagnostics"
+    aria-label="Lineform diagnostics"
   >
-    <div class="bp-diag-head">
-      <span class="bp-diag-title">Blueprint Diagnostics</span>
-      <span class="bp-diag-count">
+    <div class="lf-diag-head">
+      <span class="lf-diag-title">Lineform Diagnostics</span>
+      <span class="lf-diag-count">
         {errors.length}
         {errors.length === 1 ? 'error' : 'errors'}
       </span>
     </div>
-    <ul class="bp-diag-list">
+    <ul class="lf-diag-list">
       {#each errors as diag, index (`${diag.code}-${index}`)}
-        <li class="bp-diag-item">
-          <div class="bp-diag-row">
-            <span class="bp-diag-code">{diag.code}</span>
-            <span class="bp-diag-msg">{diag.message}</span>
+        <li class="lf-diag-item">
+          <div class="lf-diag-row">
+            <span class="lf-diag-code">{diag.code}</span>
+            <span class="lf-diag-msg">{diag.message}</span>
           </div>
-          <pre class="bp-diag-snippet"><code
+          <pre class="lf-diag-snippet"><code
               >{formatDiagnostic(diag, source)}</code
             ></pre>
           {#if diag.hint}
-            <p class="bp-diag-meta">
-              <span class="bp-diag-tag">Hint</span>
+            <p class="lf-diag-meta">
+              <span class="lf-diag-tag">Hint</span>
               {diag.hint}
             </p>
           {/if}
           {#if diag.fix}
-            <p class="bp-diag-meta is-fix">
-              <span class="bp-diag-tag">Fix</span>
+            <p class="lf-diag-meta is-fix">
+              <span class="lf-diag-tag">Fix</span>
               {diag.fix.message}
             </p>
           {/if}
@@ -56,7 +56,7 @@
 {/if}
 
 <style>
-  .bp-diag-panel {
+  .lf-diag-panel {
     margin-bottom: 0.75rem;
     border: 1px solid
       color-mix(in oklab, var(--_danger, #dc2626) 42%, var(--_border));
@@ -71,7 +71,7 @@
     overflow: hidden;
   }
 
-  .bp-diag-head {
+  .lf-diag-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -85,17 +85,17 @@
     text-transform: uppercase;
   }
 
-  .bp-diag-title {
+  .lf-diag-title {
     color: var(--_danger, #dc2626);
   }
 
-  .bp-diag-count {
+  .lf-diag-count {
     color: var(--_muted);
     font-family: var(--_mono);
     font-variant-numeric: tabular-nums;
   }
 
-  .bp-diag-list {
+  .lf-diag-list {
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
@@ -104,13 +104,13 @@
     list-style: none;
   }
 
-  .bp-diag-item {
+  .lf-diag-item {
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
   }
 
-  .bp-diag-row {
+  .lf-diag-row {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -118,7 +118,7 @@
     font-size: 0.8125rem;
   }
 
-  .bp-diag-code {
+  .lf-diag-code {
     padding: 0.1rem 0.35rem;
     border: 1px solid
       color-mix(in oklab, var(--_danger, #dc2626) 38%, transparent);
@@ -134,11 +134,11 @@
     font-weight: 600;
   }
 
-  .bp-diag-msg {
+  .lf-diag-msg {
     font-weight: 500;
   }
 
-  .bp-diag-snippet {
+  .lf-diag-snippet {
     margin: 0;
     padding: 0.5rem 0.65rem;
     border: 1px solid var(--_border);
@@ -152,7 +152,7 @@
     white-space: pre;
   }
 
-  .bp-diag-meta {
+  .lf-diag-meta {
     display: flex;
     align-items: baseline;
     gap: 0.4rem;
@@ -161,11 +161,11 @@
     font-size: 0.75rem;
   }
 
-  .bp-diag-meta.is-fix {
+  .lf-diag-meta.is-fix {
     color: var(--_ink);
   }
 
-  .bp-diag-tag {
+  .lf-diag-tag {
     flex: none;
     padding: 0.05rem 0.3rem;
     border: 1px solid var(--_border);

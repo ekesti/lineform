@@ -1,0 +1,81 @@
+{
+  "name": "lineform",
+  "version": "0.1.0",
+  "description": "A schematic engine and DSL for composable 2D and isometric technical diagrams.",
+  "keywords": [
+    "diagram",
+    "isometric",
+    "lineform",
+    "schematic",
+    "svg"
+  ],
+  "homepage": "https://github.com/ekesti/lineform#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ekesti/lineform.git",
+    "directory": "packages/lineform"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "imports": {
+    "#src": "./src/index.ts",
+    "#src/analyze": "./src/analyze/index.ts",
+    "#src/dsl": "./src/dsl/index.ts",
+    "#src/interact": "./src/interact/index.ts",
+    "#src/ir": "./src/ir/index.ts",
+    "#src/layout": "./src/layout/index.ts",
+    "#src/route": "./src/route/index.ts",
+    "#src/svg": "./src/svg/index.ts",
+    "#src/*": "./src/*.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./analyze": {
+      "types": "./dist/analyze.d.ts",
+      "default": "./dist/analyze.js"
+    },
+    "./dsl": {
+      "types": "./dist/dsl.d.ts",
+      "default": "./dist/dsl.js"
+    },
+    "./interact": {
+      "types": "./dist/interact.d.ts",
+      "default": "./dist/interact.js"
+    },
+    "./ir": {
+      "types": "./dist/ir.d.ts",
+      "default": "./dist/ir.js"
+    },
+    "./layout": {
+      "types": "./dist/layout.d.ts",
+      "default": "./dist/layout.js"
+    },
+    "./route": {
+      "types": "./dist/route.d.ts",
+      "default": "./dist/route.js"
+    },
+    "./svg": {
+      "types": "./dist/svg.d.ts",
+      "default": "./dist/svg.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  }
+}

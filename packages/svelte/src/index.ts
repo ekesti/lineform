@@ -1,35 +1,35 @@
 import {
-  BLUEPRINT_CORE_VERSION,
-  BLUEPRINT_CSS,
+  LINEFORM_VERSION,
+  LINEFORM_CSS,
   MARGIN,
   STYLE_VARIANTS,
   UNIT,
-  analyzeBlueprint,
+  analyzeLineform,
   applyFix,
-  compileBlueprint,
-  compileBlueprintSvg,
+  compileLineform,
+  compileLineformSvg,
   createInteractionState,
   createVariant,
-  formatBlueprint,
+  formatLineform,
   formatDiagnostic,
   getInspectorInfo,
   getInteractionSnapshot,
-  layoutBlueprint,
-  parseBlueprint,
+  layoutLineform,
+  parseLineform,
   renderSvg,
   resolveVariant,
   viewportTransform,
-} from '@ekesti/blueprint-core'
+} from 'lineform'
 import type { Component } from 'svelte'
 
-import BlueprintComponent from './blueprint.svelte'
 import {
-  findBlueprintTarget,
-  resolveBlueprintInput,
+  findLineformTarget,
+  resolveLineformInput,
   resolveLabels,
   syncSvgClasses,
 } from './dom'
 import { createHoverScheduler } from './hover'
+import LineformComponent from './lineform.svelte'
 import {
   backdropFade,
   captionSwap,
@@ -42,40 +42,40 @@ import {
 } from './motion'
 import { computeScrollFade, scrollFade } from './scroll-fade'
 import ShotComponent from './shot.svelte'
-import type { BlueprintProps, ShotProps } from './types'
+import type { LineformProps, ShotProps } from './types'
 
-export const BLUEPRINT_SVELTE_VERSION = BLUEPRINT_CORE_VERSION
-export const Blueprint: Component<BlueprintProps> = BlueprintComponent
+export const LINEFORM_SVELTE_VERSION = LINEFORM_VERSION
+export const Lineform: Component<LineformProps> = LineformComponent
 export const Shot: Component<ShotProps> = ShotComponent
 
 export {
-  BLUEPRINT_CSS,
+  LINEFORM_CSS,
   MARGIN,
   STYLE_VARIANTS,
   UNIT,
-  analyzeBlueprint,
+  analyzeLineform,
   applyFix,
   backdropFade,
   captionSwap,
-  compileBlueprint,
-  compileBlueprintSvg,
+  compileLineform,
+  compileLineformSvg,
   computeScrollFade,
   createHoverScheduler,
   createInteractionState,
   createVariant,
   expandAndRotate,
-  findBlueprintTarget,
-  formatBlueprint,
+  findLineformTarget,
+  formatLineform,
   formatDiagnostic,
   getInspectorInfo,
   getInteractionSnapshot,
   hudSlide,
-  layoutBlueprint,
+  layoutLineform,
   motionDuration,
-  parseBlueprint,
+  parseLineform,
   readViewportMetrics,
   renderSvg,
-  resolveBlueprintInput,
+  resolveLineformInput,
   resolveLabels,
   resolveVariant,
   scrollFade,
@@ -86,8 +86,8 @@ export {
 }
 
 export type {
-  BlueprintScene,
-  BlueprintSpec,
+  LineformScene,
+  LineformSpec,
   CompileOptions,
   CompileResult,
   ContainerNodeSpec,
@@ -127,8 +127,8 @@ export type {
   ViewportState,
   WireSpec,
   WireStyle,
-} from '@ekesti/blueprint-core'
-export type { BlueprintTarget, ClassListLike, ElementLike } from './dom'
+} from 'lineform'
+export type { LineformTarget, ClassListLike, ElementLike } from './dom'
 export type {
   HoverScheduler,
   HoverSchedulerOptions,
@@ -147,9 +147,9 @@ export type {
   ScrollFadeState,
 } from './scroll-fade'
 export type {
-  BlueprintLabels,
-  BlueprintProps,
-  ResolvedBlueprintLabels,
+  LineformLabels,
+  LineformProps,
+  ResolvedLineformLabels,
   ShotNote,
   ShotProps,
 } from './types'

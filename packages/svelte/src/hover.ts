@@ -1,4 +1,4 @@
-import type { BlueprintTarget } from './dom'
+import type { LineformTarget } from './dom'
 
 export type TimerHandle = ReturnType<typeof setTimeout>
 
@@ -21,7 +21,7 @@ export interface HoverSchedulerOptions {
   /**
    * Invoked whenever the committed hover target changes.
    */
-  readonly onChange: (target: BlueprintTarget | undefined) => void
+  readonly onChange: (target: LineformTarget | undefined) => void
   /**
    * Custom timer scheduling function (defaults to `setTimeout`).
    */
@@ -37,12 +37,12 @@ export interface HoverSchedulerOptions {
  * exit grace delay, and immediate cancellation/flush.
  */
 export interface HoverScheduler {
-  hover(target: BlueprintTarget | undefined): void
+  hover(target: LineformTarget | undefined): void
   leave(): void
-  flush(target?: BlueprintTarget): void
+  flush(target?: LineformTarget): void
   cancel(): void
   reset(): void
-  current(): BlueprintTarget | undefined
+  current(): LineformTarget | undefined
 }
 
 interface _ResolvedTimings {
@@ -60,7 +60,7 @@ const DEFAULT_ENTER_MS = 45
 const DEFAULT_SWITCH_MS = 30
 const DEFAULT_LEAVE_MS = 110
 
-function target_key(target: BlueprintTarget | undefined): string {
+function target_key(target: LineformTarget | undefined): string {
   return target ? `${target.kind}:${target.id}` : ''
 }
 
@@ -82,8 +82,8 @@ function resolve_timers({
 }
 
 function pick_delay(
-  active: BlueprintTarget | undefined,
-  next: BlueprintTarget | undefined,
+  active: LineformTarget | undefined,
+  next: LineformTarget | undefined,
   timings: _ResolvedTimings,
 ): number {
   if (next === undefined) return timings.leaveMs
@@ -102,8 +102,8 @@ export function createHoverScheduler(
   const timers = resolve_timers(options)
   const { onChange } = options
 
-  let active: BlueprintTarget | undefined
-  let pending: BlueprintTarget | undefined
+  let active: LineformTarget | undefined
+  let pending: LineformTarget | undefined
   let hasPending = false
   let timer: TimerHandle | undefined
 
@@ -116,7 +116,7 @@ export function createHoverScheduler(
     pending = undefined
   }
 
-  function commit(next: BlueprintTarget | undefined): void {
+  function commit(next: LineformTarget | undefined): void {
     cancel()
     if (target_key(active) === target_key(next)) return
     active = next
@@ -124,7 +124,7 @@ export function createHoverScheduler(
   }
 
   function schedule_commit(
-    next: BlueprintTarget | undefined,
+    next: LineformTarget | undefined,
     delay: number,
   ): void {
     if (delay <= 0) {
@@ -143,7 +143,7 @@ export function createHoverScheduler(
     }, delay)
   }
 
-  function hover(next: BlueprintTarget | undefined): void {
+  function hover(next: LineformTarget | undefined): void {
     if (hasPending && target_key(next) === target_key(pending)) return
     if (target_key(next) === target_key(active)) {
       cancel()

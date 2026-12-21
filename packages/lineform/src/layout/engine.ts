@@ -1,0 +1,788 @@
+/**
+ * Recursive two-pass composable layout engine orchestrating Pass 1
+ * (`measureNode`), Pass 2 (`placeNode`), port computation, obstacle-aware
+ * routing, semantic attachments, and auto-fit scene assembly.
+ */
+
+import type {
+  AnalyzedLineform,
+  LineformScene,
+  Diagnostic,
+  LayoutKind,
+  PlannedLayer,
+  PlannedLifeline,
+  PlannedMark,
+  PlannedMarkTick,
+  PlannedPart,
+  PlannedSequenceFrame,
+  PlannedStep,
+  Point,
+  Rect,
+  ResolvedContainerNode,
+  ResolvedNode,
+  ResolvedShapeNode,
+} from '#src/ir'
+import type { SequenceWireRoute } from '#src/route'
+import {
+  ISO_STORE_LIFT,
+  MARGIN,
+  SLAB_DROP,
+  UNIT,
+  computePorts,
+  isoPlaneTransform,
+  isoScreenRect,
+  lerp,
+  optional,
+  partScreenRect,
+  planDim,
+  planMark,
+  planNotes,
+  planWires,
+  px,
+  toPx,
+} from '#src/route'
+
+import { fitSceneBounds } from './bounds'
+import { measureGrid } from './grid'
+import { measureGroup } from './group'
+import { measureLanes, measureStandaloneLane } from './lanes'
+import { measureLinear } from './linear'
+import { measureManual } from './manual'
+import { measureShape } from './measure'
+import { measureSequence } from './sequence'
+import { measureStack } from './stack'
+import { measureAuto } from './sugiyama'
+import type {
+  LaneAxisSpec,
+  LaneHeaderSpec,
+  MeasureContext,
+  MeasuredNode,
+  SequenceLayoutMeta,
+} from './types'
+
+const TECHNICAL_MARGIN = MARGIN + 12
+
+function contains_stack(nodes: readonly ResolvedNode[]): boolean {
+  for (const node of nodes) {
+    if (node.nodeType === 'container' && node.layout === 'stack') {
+      return true
+    }
+    if (contains_stack(node.children)) {
+      return true
+    }
+  }
+  return false
+}
+
+type _ContainerMeasurer = (
+  node: ResolvedContainerNode,
+  ctx: MeasureContext,
+  isRoot: boolean,
+) => MeasuredNode
+
+const CONTAINER_MEASURERS: Record<LayoutKind, _ContainerMeasurer> = {
+  row: (node, ctx) => measureLinear(node, ctx),
+  col: (node, ctx) => measureLinear(node, ctx),
+  grid: (node, ctx) => measureGrid(node, ctx),
+  group: (node, ctx) => measureGroup(node, ctx),
+  lanes: (node, ctx) => measureLanes(node, ctx),
+  lane: (node, ctx) => measureStandaloneLane(node, ctx),
+  stack: (node, ctx) => measureStack(node, ctx),
+  auto: (node, ctx) => measureAuto(node, ctx),
+  manual: (node, ctx, isRoot) => measureManual(node, ctx, isRoot),
+  sequence: (node, ctx) => measureSequence(node, ctx),
+}
+
+function measure_container(
+  node: ResolvedContainerNode,
+  ctx: MeasureContext,
+  isRoot: boolean,
+): MeasuredNode {
+  return CONTAINER_MEASURERS[node.layout](node, ctx, isRoot)
+}
+
+function create_measure_context(
+  analyzed: AnalyzedLineform,
+  iso: boolean,
+  diagnostics: Diagnostic[],
+): MeasureContext {
+  const ctx: MeasureContext = {
+    wires: analyzed.wires,
+    iso,
+    diagnostics,
+    measure: (node, isRoot = false) =>
+      node.nodeType === 'shape'
+        ? measureShape(node, ctx)
+        : measure_container(node, ctx, isRoot),
+  }
+  return ctx
+}
+
+function has_iso_slab(node: ResolvedShapeNode): boolean {
+  return (
+    node.shape === 'plate' || (node.shape === 'box' && node.z !== undefined)
+  )
+}
+
+function is_iso_elevated_node(node: ResolvedNode): boolean {
+  if (node.nodeType !== 'shape') return false
+  return has_iso_slab(node)
+}
+
+function infer_root_layout(
+  nodes: readonly ResolvedNode[],
+  iso: boolean,
+): 'manual' | 'stack' | 'col' {
+  const anyPositioned = nodes.some(
+    (n) => n.at !== undefined || n.anchor !== undefined,
+  )
+  if (anyPositioned) return 'manual'
+  const allElevated = nodes.every(is_iso_elevated_node)
+  return iso && allElevated ? 'stack' : 'col'
+}
+
+function synthetic_root(
+  analyzed: AnalyzedLineform,
+  iso: boolean,
+): ResolvedContainerNode {
+  return {
+    nodeType: 'container',
+    scopedId: '__root__',
+    layout: infer_root_layout(analyzed.nodes, iso),
+    children: analyzed.nodes,
+    fill: 'none',
+    accent: false,
+    ports: [],
+  }
+}
+
+function measure_root(
+  analyzed: AnalyzedLineform,
+  ctx: MeasureContext,
+  iso: boolean,
+): MeasuredNode | undefined {
+  if (analyzed.nodes.length === 0) return undefined
+  if (analyzed.nodes.length === 1) {
+    const [only] = analyzed.nodes
+    return only ? ctx.measure(only, true) : undefined
+  }
+  return ctx.measure(synthetic_root(analyzed, iso), true)
+}
+
+interface _IsoBounds {
+  minX: number
+  minY: number
+}
+
+function apply_nudge(
+  x: number,
+  y: number,
+  nudge: Point | undefined,
+): Point {
+  return nudge ? [x + nudge[0], y + nudge[1]] : [x, y]
+}
+
+function record_iso_shape_bound(
+  measured: MeasuredNode,
+  x: number,
+  y: number,
+  z: number,
+  acc: _IsoBounds,
+): void {
+  if (measured.node.nodeType !== 'shape') return
+  const rectPx: Rect = {
+    x: x * UNIT,
+    y: y * UNIT,
+    w: measured.w * UNIT,
+    h: measured.h * UNIT,
+  }
+  const drop = has_iso_slab(measured.node) ? SLAB_DROP * UNIT : 0
+  const lift = measured.node.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
+  const screen = isoScreenRect(rectPx, z, [0, 0], drop, lift)
+  acc.minX = Math.min(acc.minX, screen.x)
+  acc.minY = Math.min(acc.minY, screen.y)
+}
+
+function scan_iso_bounds(
+  measured: MeasuredNode,
+  wx: number,
+  wy: number,
+  planeZ: number | undefined,
+  acc: _IsoBounds,
+): void {
+  const [x, y] = apply_nudge(wx, wy, measured.node.nudge)
+  const z = resolve_node_z(measured.node, planeZ)
+  record_iso_shape_bound(measured, x, y, z, acc)
+  for (const child of measured.children) {
+    scan_iso_bounds(
+      child.measured,
+      x + child.x,
+      y + child.y,
+      child.z ?? z,
+      acc,
+    )
+  }
+}
+
+function resolve_node_z(
+  node: ResolvedNode,
+  inherited: number | undefined,
+): number {
+  if (node.nodeType === 'shape' && node.z !== undefined) return node.z
+  return inherited ?? 0
+}
+
+function compute_iso_origin(
+  analyzed: AnalyzedLineform,
+  root: MeasuredNode | undefined,
+  iso: boolean,
+): Point {
+  if (analyzed.origin) return analyzed.origin
+  if (!iso || !root) return [0, 0]
+  const acc: _IsoBounds = { minX: Infinity, minY: Infinity }
+  scan_iso_bounds(root, 0, 0, undefined, acc)
+  if (!Number.isFinite(acc.minX)) return [10, 2]
+  const ox = Math.ceil((MARGIN - acc.minX) / UNIT)
+  const oy = Math.ceil((MARGIN - acc.minY) / UNIT)
+  return [ox, oy]
+}
+
+interface _PlaceContext {
+  readonly iso: boolean
+  readonly origin: Point
+  readonly parts: PlannedPart[]
+  readonly groups: PlannedPart[]
+  readonly extraMarks: PlannedMark[]
+  readonly lifelines: PlannedLifeline[]
+  readonly frames: PlannedSequenceFrame[]
+  readonly sequenceWireRoutes: Map<string, SequenceWireRoute>
+  readonly ancestors: Map<string, Set<string>>
+}
+
+interface _PlaceFrame {
+  readonly x: number
+  readonly y: number
+  readonly w?: number
+  readonly h?: number
+  readonly z?: number
+  readonly inIso: boolean
+  readonly ancestorIds: readonly string[]
+}
+
+function common_part_fields(
+  node: ResolvedNode,
+): Pick<
+  PlannedPart,
+  | 'key'
+  | 'scopedId'
+  | 'shortId'
+  | 'parentId'
+  | 'fill'
+  | 'accent'
+  | 'color'
+  | 'label'
+  | 'note'
+  | 'detail'
+  | 'href'
+  | 'layer'
+  | 'align'
+  | 'border'
+  | 'badge'
+  | 'portLabels'
+  | 'span'
+> {
+  return {
+    key: node.scopedId,
+    scopedId: node.scopedId,
+    fill: node.fill,
+    accent: node.accent,
+    ...optional('color', node.color),
+    ...optional('shortId', node.shortId),
+    ...optional('parentId', node.parentId),
+    ...optional('label', node.label),
+    ...optional('note', node.note),
+    ...optional('detail', node.detail),
+    ...optional('href', node.href),
+    ...optional('layer', node.layer),
+    ...optional('align', node.align),
+    ...optional('border', node.border),
+    ...optional('badge', node.badge),
+    ...optional('portLabels', node.portLabels),
+    ...optional('span', node.span),
+  }
+}
+
+function shape_extra_fields(
+  node: ResolvedShapeNode,
+): Pick<PlannedPart, 'state' | 'parsedFields'> {
+  return {
+    ...optional('state', node.state),
+    ...optional('parsedFields', node.parsedFields),
+  }
+}
+
+function build_shape_part(
+  node: ResolvedShapeNode,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  inIso: boolean,
+  z: number,
+  origin: Point,
+): PlannedPart {
+  if (inIso) {
+    const drop = has_iso_slab(node) ? SLAB_DROP * UNIT : undefined
+    return {
+      ...common_part_fields(node),
+      ...shape_extra_fields(node),
+      shape: node.shape,
+      rect: { x: x * UNIT, y: y * UNIT, w: w * UNIT, h: h * UNIT },
+      ports: [],
+      plane: isoPlaneTransform(z, origin),
+      z,
+      ...optional('drop', drop),
+    }
+  }
+  return {
+    ...common_part_fields(node),
+    ...shape_extra_fields(node),
+    shape: node.shape,
+    rect: { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT },
+    ports: [],
+  }
+}
+
+function build_group_part(
+  node: ResolvedContainerNode,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): PlannedPart {
+  return {
+    ...common_part_fields(node),
+    shape: 'box',
+    rect: { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT },
+    ports: [],
+    isGroup: true,
+    border: node.border ?? 'dashed',
+    ...optional('badge', node.badge),
+  }
+}
+
+function emit_lane_headers(
+  headers: readonly LaneHeaderSpec[] | undefined,
+  wx: number,
+  wy: number,
+  ctx: _PlaceContext,
+): void {
+  if (!headers) return
+  for (const h of headers) {
+    ctx.parts.push({
+      key: h.id,
+      scopedId: h.id,
+      shape: 'label',
+      rect: {
+        x: px(wx + h.x),
+        y: px(wy + h.y),
+        w: h.w * UNIT,
+        h: h.h * UNIT,
+      },
+      fill: 'none',
+      accent: false,
+      label: h.label,
+      ports: [],
+      ...optional('layer', h.layer),
+      ...optional('span', h.span),
+    })
+  }
+}
+
+function build_lane_axis_ticks(
+  fromPx: Point,
+  toPxPt: Point,
+  axis: LaneAxisSpec,
+): PlannedMarkTick[] {
+  const out: PlannedMarkTick[] = []
+  const count = Math.max(1, axis.ticks)
+  for (let i = 0; i <= count; i += 1) {
+    const label = axis.labels[i]
+    const tick: PlannedMarkTick = { at: lerp(fromPx, toPxPt, i / count) }
+    out.push(label ? { ...tick, label } : tick)
+  }
+  return out
+}
+
+function emit_lane_axis(
+  axis: LaneAxisSpec | undefined,
+  wx: number,
+  wy: number,
+  ctx: _PlaceContext,
+): void {
+  if (!axis) return
+  const fromPx = toPx([wx + axis.from[0], wy + axis.from[1]])
+  const toPxPt = toPx([wx + axis.to[0], wy + axis.to[1]])
+  ctx.extraMarks.push({
+    key: axis.id,
+    kind: 'axis',
+    at: fromPx,
+    to: toPxPt,
+    r: UNIT,
+    ticks: build_lane_axis_ticks(fromPx, toPxPt, axis),
+    accent: false,
+    ...optional('layer', axis.layer),
+  })
+}
+
+function record_ancestors(
+  scopedId: string,
+  ancestorIds: readonly string[],
+  ctx: _PlaceContext,
+): void {
+  if (ancestorIds.length > 0) {
+    ctx.ancestors.set(scopedId, new Set(ancestorIds))
+  }
+}
+
+function next_ancestors(
+  node: ResolvedNode,
+  ancestorIds: readonly string[],
+): readonly string[] {
+  const isGroup = node.nodeType === 'container' && node.layout === 'group'
+  const isPlate = node.nodeType === 'shape' && node.shape === 'plate'
+  return isGroup || isPlate ? [...ancestorIds, node.scopedId] : ancestorIds
+}
+
+function emit_sequence_frames(
+  frames: SequenceLayoutMeta['frames'],
+  wx: number,
+  wy: number,
+  ctx: _PlaceContext,
+): void {
+  for (const frame of frames) {
+    const dividerYs = frame.dividerYs?.map((y) => px(wy + y))
+    ctx.frames.push({
+      key: frame.key,
+      kind: frame.kind,
+      rect: {
+        x: px(wx + frame.rect.x),
+        y: px(wy + frame.rect.y),
+        w: frame.rect.w * UNIT,
+        h: frame.rect.h * UNIT,
+      },
+      ...optional('label', frame.label),
+      ...optional('dividerYs', dividerYs),
+      ...optional('dividerLabels', frame.dividerLabels),
+      ...optional('color', frame.color),
+      ...optional('layer', frame.layer),
+    })
+  }
+}
+
+function emit_sequence_meta(
+  seq: SequenceLayoutMeta | undefined,
+  wx: number,
+  wy: number,
+  ctx: _PlaceContext,
+): void {
+  if (!seq) return
+  for (const line of seq.lifelines) {
+    ctx.lifelines.push({
+      partId: line.partId,
+      x: px(wx + line.x),
+      y1: px(wy + line.y1),
+      y2: px(wy + line.y2),
+      ...optional('color', line.color),
+      ...optional('layer', line.layer),
+    })
+  }
+  emit_sequence_frames(seq.frames, wx, wy, ctx)
+  for (const row of seq.wireRows) {
+    ctx.sequenceWireRoutes.set(row.wireId, {
+      fromX: px(wx + row.fromX),
+      toX: px(wx + row.toX),
+      y: px(wy + row.y),
+      isSelf: row.isSelf,
+    })
+  }
+}
+
+function emit_container_extras(
+  meta: MeasuredNode['meta'],
+  wx: number,
+  wy: number,
+  ctx: _PlaceContext,
+): void {
+  if (!meta) return
+  emit_lane_headers(meta.laneHeaders, wx, wy, ctx)
+  emit_lane_axis(meta.laneAxis, wx, wy, ctx)
+  emit_sequence_meta(meta.sequence, wx, wy, ctx)
+}
+
+function emit_node_self(
+  measured: MeasuredNode,
+  wx: number,
+  wy: number,
+  w: number,
+  h: number,
+  inIso: boolean,
+  z: number,
+  ctx: _PlaceContext,
+): void {
+  const { node } = measured
+  if (node.nodeType === 'shape') {
+    ctx.parts.push(
+      build_shape_part(node, wx, wy, w, h, inIso, z, ctx.origin),
+    )
+    return
+  }
+  if (node.layout === 'group') {
+    ctx.groups.push(build_group_part(node, wx, wy, w, h))
+  }
+  emit_container_extras(measured.meta, wx, wy, ctx)
+}
+
+function place_children(
+  measured: MeasuredNode,
+  wx: number,
+  wy: number,
+  z: number,
+  inIso: boolean,
+  childAnc: readonly string[],
+  ctx: _PlaceContext,
+): void {
+  for (const child of measured.children) {
+    place_node(
+      child.measured,
+      {
+        x: wx + child.x,
+        y: wy + child.y,
+        ...optional('w', child.w),
+        ...optional('h', child.h),
+        z: child.z ?? z,
+        inIso,
+        ancestorIds: childAnc,
+      },
+      ctx,
+    )
+  }
+}
+
+function place_node(
+  measured: MeasuredNode,
+  frame: _PlaceFrame,
+  ctx: _PlaceContext,
+): void {
+  const { node } = measured
+  const [wx, wy] = apply_nudge(frame.x, frame.y, node.nudge)
+  const w = frame.w ?? measured.w
+  const h = frame.h ?? measured.h
+  const inIso = frame.inIso || Boolean(measured.meta?.isoStack)
+  const z = resolve_node_z(node, frame.z)
+
+  record_ancestors(node.scopedId, frame.ancestorIds, ctx)
+  emit_node_self(measured, wx, wy, w, h, inIso, z, ctx)
+  const childAnc = next_ancestors(node, frame.ancestorIds)
+  place_children(measured, wx, wy, z, inIso, childAnc, ctx)
+}
+
+function iso_sort_rank(part: PlannedPart): number {
+  const base = (part.z ?? 0) * 2
+  return part.shape === 'plate' ? base : base + 1
+}
+
+function sort_iso_parts(parts: PlannedPart[]): PlannedPart[] {
+  const indexed = parts.map((part, idx) => ({
+    part,
+    idx,
+    rank: iso_sort_rank(part),
+  }))
+  indexed.sort((a, b) =>
+    a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx,
+  )
+  return indexed.map((entry) => entry.part)
+}
+
+function attach_ports(
+  parts: readonly PlannedPart[],
+  portsByPart: ReadonlyMap<string, PlannedPart['ports']>,
+): PlannedPart[] {
+  return parts.map((part) => {
+    const ports = portsByPart.get(part.scopedId)
+    return ports ? { ...part, ports } : part
+  })
+}
+
+function build_part_maps(
+  parts: readonly PlannedPart[],
+  groups: readonly PlannedPart[],
+): {
+  partMap: Map<string, PlannedPart>
+  rectMap: Map<string, Rect>
+} {
+  const partMap = new Map<string, PlannedPart>()
+  const rectMap = new Map<string, Rect>()
+  for (const group of groups) {
+    partMap.set(group.scopedId, group)
+    rectMap.set(group.scopedId, group.rect)
+  }
+  for (const part of parts) {
+    partMap.set(part.scopedId, part)
+    rectMap.set(part.scopedId, part.rect)
+  }
+  return { partMap, rectMap }
+}
+
+function map_steps(analyzed: AnalyzedLineform): PlannedStep[] {
+  return analyzed.steps.map((step) => ({
+    id: step.id,
+    index: step.index,
+    title: step.title,
+    focus: step.focus,
+    wires: step.wires,
+    layers: step.layers,
+    ...optional('caption', step.caption),
+  }))
+}
+
+function map_layers(analyzed: AnalyzedLineform): PlannedLayer[] {
+  return analyzed.layers.map((layer) => ({
+    id: layer.id,
+    label: layer.label,
+    visible: layer.visible,
+  }))
+}
+
+function place_scene_parts(
+  root: MeasuredNode | undefined,
+  iso: boolean,
+  origin: Point,
+): _PlaceContext {
+  const ctx: _PlaceContext = {
+    iso,
+    origin,
+    parts: [],
+    groups: [],
+    extraMarks: [],
+    lifelines: [],
+    frames: [],
+    sequenceWireRoutes: new Map(),
+    ancestors: new Map(),
+  }
+  if (root) {
+    place_node(root, { x: 0, y: 0, inIso: iso, ancestorIds: [] }, ctx)
+  }
+  return ctx
+}
+
+function non_empty<T>(items: readonly T[]): readonly T[] | undefined {
+  return items.length > 0 ? items : undefined
+}
+
+function is_iso_scene(analyzed: AnalyzedLineform): boolean {
+  return (
+    analyzed.projection === 'iso' ||
+    analyzed.analysis.hasIso ||
+    contains_stack(analyzed.nodes)
+  )
+}
+
+function route_and_fit_scene(
+  analyzed: AnalyzedLineform,
+  placed: _PlaceContext,
+  iso: boolean,
+  origin: Point,
+  diagnostics: Diagnostic[],
+): LineformScene {
+  const orderedParts = iso ? sort_iso_parts(placed.parts) : placed.parts
+  const { rectMap } = build_part_maps(orderedParts, placed.groups)
+  const { portsByPart, wireEnds } = computePorts(
+    analyzed.nodeIndex,
+    rectMap,
+    analyzed.wires,
+  )
+  const partsWithPorts = attach_ports(orderedParts, portsByPart)
+  const groupsWithPorts = attach_ports(placed.groups, portsByPart)
+  const { partMap } = build_part_maps(partsWithPorts, groupsWithPorts)
+  const seqRoutes =
+    placed.sequenceWireRoutes.size > 0
+      ? placed.sequenceWireRoutes
+      : undefined
+  const wires = planWires({
+    wires: analyzed.wires,
+    wireEnds,
+    parts: partsWithPorts,
+    groups: groupsWithPorts,
+    partMap,
+    ancestors: placed.ancestors,
+    iso,
+    origin,
+    ...optional('sequenceWireRoutes', seqRoutes),
+  })
+  const attachCtx = {
+    partMap,
+    obstacles: partsWithPorts.map((p) => partScreenRect(p, origin)),
+    groups: groupsWithPorts.map((g) => partScreenRect(g, origin)),
+    origin,
+  }
+  const margin =
+    analyzed.variant === 'technical' ? TECHNICAL_MARGIN : MARGIN
+  const fitted = fitSceneBounds({
+    parts: partsWithPorts,
+    groups: groupsWithPorts,
+    wires,
+    dims: analyzed.dims.map((d) => planDim(d, attachCtx)),
+    notes: planNotes(analyzed.notes, attachCtx),
+    marks: [
+      ...placed.extraMarks,
+      ...analyzed.marks.map((m) => planMark(m, attachCtx)),
+    ],
+    ...optional('lifelines', non_empty(placed.lifelines)),
+    ...optional('frames', non_empty(placed.frames)),
+    origin,
+    margin,
+    ...optional('minGrid', analyzed.grid),
+  })
+  return {
+    width: fitted.width,
+    height: fitted.height,
+    field: fitted.field,
+    variant: analyzed.variant,
+    ...optional('theme', analyzed.theme),
+    ...optional('accent', analyzed.accent),
+    iso,
+    seed: analyzed.seed,
+    parts: fitted.parts,
+    groups: fitted.groups,
+    wires: fitted.wires,
+    dims: fitted.dims,
+    notes: fitted.notes,
+    marks: fitted.marks,
+    ...optional('lifelines', fitted.lifelines),
+    ...optional('frames', fitted.frames),
+    steps: map_steps(analyzed),
+    layers: map_layers(analyzed),
+    analysis: analyzed.analysis,
+    diagnostics,
+    ...optional('title', analyzed.title),
+    ...optional('label', analyzed.label),
+    ...optional('portLabels', analyzed.portLabels),
+  }
+}
+
+/**
+ * Runs the complete two-pass composable layout engine, obstacle-aware
+ * orthogonal/isometric wire router, and semantic attachment planner on an
+ * {@link AnalyzedLineform}, producing a render-ready
+ * {@link LineformScene}.
+ */
+export function layoutLineform(analyzed: AnalyzedLineform): LineformScene {
+  const iso = is_iso_scene(analyzed)
+  const diagnostics: Diagnostic[] = [...analyzed.diagnostics]
+  const measureCtx = create_measure_context(analyzed, iso, diagnostics)
+  const root = measure_root(analyzed, measureCtx, iso)
+  const origin = compute_iso_origin(analyzed, root, iso)
+  const placed = place_scene_parts(root, iso, origin)
+  return route_and_fit_scene(analyzed, placed, iso, origin, diagnostics)
+}

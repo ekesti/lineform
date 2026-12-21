@@ -1,6 +1,6 @@
 import type {
-  BlueprintSpec,
-  BlueprintTheme,
+  LineformSpec,
+  LineformTheme,
   ColorValue,
   DimSpec,
   LayerSpec,
@@ -13,13 +13,13 @@ import type {
   StyleVariantConfig,
   Variant,
   WireSpec,
-} from '@ekesti/blueprint-core'
+} from 'lineform'
 
 /**
- * Localizable UI labels for interactive Blueprint controls and
+ * Localizable UI labels for interactive Lineform controls and
  * accessibility.
  */
-export interface BlueprintLabels {
+export interface LineformLabels {
   readonly expand?: string
   readonly dialog?: string
   readonly close?: string
@@ -41,10 +41,9 @@ export interface BlueprintLabels {
 }
 
 /**
- * Fully resolved, non-optional UI labels used internally by Blueprint
- * views.
+ * Fully resolved, non-optional UI labels used internally by Lineform views.
  */
-export interface ResolvedBlueprintLabels {
+export interface ResolvedLineformLabels {
   readonly expand: string
   readonly dialog: string
   readonly close: string
@@ -66,20 +65,20 @@ export interface ResolvedBlueprintLabels {
 }
 
 /**
- * Props accepted by the `<Blueprint>` Svelte 5 component.
+ * Props accepted by the `<Lineform>` Svelte 5 component.
  *
- * Provide diagram content via either `source` (Blueprint DSL), `spec`
- * (structured {@link BlueprintSpec}), or direct top-level spec fields.
+ * Provide diagram content via either `source` (Lineform DSL), `spec`
+ * (structured {@link LineformSpec}), or direct top-level spec fields.
  */
-export interface BlueprintProps {
+export interface LineformProps {
   readonly source?: string
-  readonly spec?: BlueprintSpec
+  readonly spec?: LineformSpec
   readonly title?: string
   readonly label?: string
   readonly variant?: Variant | StyleVariantConfig
   readonly theme?: string
   readonly accent?: ColorValue
-  readonly customThemes?: Readonly<Record<string, BlueprintTheme>>
+  readonly customThemes?: Readonly<Record<string, LineformTheme>>
   readonly projection?: Projection
   readonly grid?: Point
   readonly origin?: Point
@@ -99,7 +98,7 @@ export interface BlueprintProps {
    */
   readonly showInspector?: boolean
   readonly initialStep?: number
-  readonly labels?: BlueprintLabels
+  readonly labels?: LineformLabels
   readonly class?: string
   readonly onSelect?: (partId: string | undefined) => void
   readonly onStepChange?: (stepIndex: number | undefined) => void

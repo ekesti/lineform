@@ -1,16 +1,16 @@
 import {
   ANSI_COLORS,
-  compileBlueprint,
+  compileLineform,
   createInteractionState,
   goToStep,
   isAnsiColor,
   isSafeCssColor,
   resolveTheme,
   viewportTransform,
-} from '@ekesti/blueprint-core'
+} from 'lineform'
 import type {
-  BlueprintSpec,
-  BlueprintTheme,
+  LineformSpec,
+  LineformTheme,
   ColorValue,
   CompileOptions,
   CompileResult,
@@ -19,18 +19,18 @@ import type {
   InteractionState,
   Variant,
   ViewportState,
-} from '@ekesti/blueprint-core'
+} from 'lineform'
 
 import type {
-  BlueprintLabels,
-  BlueprintProps,
-  ResolvedBlueprintLabels,
+  LineformLabels,
+  LineformProps,
+  ResolvedLineformLabels,
 } from './types'
 
 /**
- * Interactive Blueprint SVG target identified from a DOM event.
+ * Interactive Lineform SVG target identified from a DOM event.
  */
-export interface BlueprintTarget {
+export interface LineformTarget {
   readonly kind: 'part' | 'wire'
   readonly id: string
 }
@@ -55,9 +55,9 @@ interface _ClosestCapable {
   ): { getAttribute(name: string): string | null } | null
 }
 
-const DEFAULT_LABELS: ResolvedBlueprintLabels = {
+const DEFAULT_LABELS: ResolvedLineformLabels = {
   expand: 'Expand diagram',
-  dialog: 'Blueprint full view',
+  dialog: 'Lineform full view',
   close: 'Close full view',
   copySvg: 'Copy SVG',
   copied: 'Copied',
@@ -88,13 +88,13 @@ function strip_undefined<T extends object>(obj: T): Partial<T> {
  * Merges user-provided partial labels with sensible English defaults.
  */
 export function resolveLabels(
-  labels?: BlueprintLabels,
-): ResolvedBlueprintLabels {
+  labels?: LineformLabels,
+): ResolvedLineformLabels {
   if (!labels) return DEFAULT_LABELS
   return { ...DEFAULT_LABELS, ...strip_undefined(labels) }
 }
 
-function build_inline_spec(props: BlueprintProps): BlueprintSpec {
+function build_inline_spec(props: LineformProps): LineformSpec {
   const variant: Variant | undefined =
     typeof props.variant === 'string' ? props.variant : undefined
   const fields = strip_undefined({
@@ -118,7 +118,7 @@ function build_inline_spec(props: BlueprintProps): BlueprintSpec {
 }
 
 function merge_compile_options(
-  props: BlueprintProps,
+  props: LineformProps,
   options?: CompileOptions,
 ): CompileOptions {
   return {
@@ -136,19 +136,19 @@ function resolve_accent_var(
   accent: ColorValue | undefined,
 ): string | undefined {
   if (accent === undefined || accent === 'accent') return undefined
-  if (isAnsiColor(accent)) return `--_accent:var(--bp-ansi-${accent})`
+  if (isAnsiColor(accent)) return `--_accent:var(--lf-ansi-${accent})`
   return isSafeCssColor(accent) ? `--_accent:${accent.trim()}` : undefined
 }
 
 function theme_palette_decls(
   themeName: string | undefined,
-  customThemes?: Readonly<Record<string, BlueprintTheme>>,
+  customThemes?: Readonly<Record<string, LineformTheme>>,
 ): string[] {
   if (themeName === undefined || themeName === 'cosmofi') return []
   const theme = resolveTheme(themeName, customThemes)
   return ANSI_COLORS.map(
     (name) =>
-      `--bp-ansi-${name}:light-dark(${theme.light[name]},${theme.dark[name]})`,
+      `--lf-ansi-${name}:light-dark(${theme.light[name]},${theme.dark[name]})`,
   )
 }
 
@@ -160,7 +160,7 @@ function theme_palette_decls(
 export function resolveFigureThemeStyle(
   themeName: string | undefined,
   accent: ColorValue | undefined,
-  customThemes?: Readonly<Record<string, BlueprintTheme>>,
+  customThemes?: Readonly<Record<string, LineformTheme>>,
 ): string | undefined {
   const decls = theme_palette_decls(themeName, customThemes)
   const accentDecl = resolve_accent_var(accent)
@@ -169,19 +169,19 @@ export function resolveFigureThemeStyle(
 }
 
 /**
- * Compiles `<Blueprint>` props (`source`, `spec`, or inline spec fields)
- * via {@link compileBlueprint}.
+ * Compiles `<Lineform>` props (`source`, `spec`, or inline spec fields) via
+ * {@link compileLineform}.
  */
-export function resolveBlueprintInput(
-  props: BlueprintProps,
+export function resolveLineformInput(
+  props: LineformProps,
   options?: CompileOptions,
 ): CompileResult {
   const compileOpts = merge_compile_options(props, options)
   if (props.source !== undefined) {
-    return compileBlueprint(props.source, compileOpts)
+    return compileLineform(props.source, compileOpts)
   }
   const spec = props.spec ?? build_inline_spec(props)
-  return compileBlueprint(spec, compileOpts)
+  return compileLineform(spec, compileOpts)
 }
 
 /**
@@ -217,16 +217,16 @@ function read_closest_attr(
 }
 
 /**
- * Finds the nearest Blueprint part (`[data-bp-id]`) or wire
- * (`[data-bp-wire]`) from a DOM event target.
+ * Finds the nearest Lineform part (`[data-lf-id]`) or wire
+ * (`[data-lf-wire]`) from a DOM event target.
  */
-export function findBlueprintTarget(
+export function findLineformTarget(
   target: EventTarget | null,
-): BlueprintTarget | undefined {
+): LineformTarget | undefined {
   if (!has_closest(target)) return undefined
-  const partId = read_closest_attr(target, '[data-bp-id]', 'data-bp-id')
+  const partId = read_closest_attr(target, '[data-lf-id]', 'data-lf-id')
   if (partId !== undefined) return { kind: 'part', id: partId }
-  const wireId = read_closest_attr(target, '[data-bp-wire]', 'data-bp-wire')
+  const wireId = read_closest_attr(target, '[data-lf-wire]', 'data-lf-wire')
   if (wireId !== undefined) return { kind: 'wire', id: wireId }
   return undefined
 }
@@ -240,14 +240,14 @@ export function isInsideLink(target: EventTarget | null): boolean {
 }
 
 /**
- * Finds the part ID if `target` is inside a Blueprint part and not inside a
+ * Finds the part ID if `target` is inside a Lineform part and not inside a
  * link.
  */
 export function findClickablePartId(
   target: EventTarget | null,
 ): string | undefined {
   if (isInsideLink(target)) return undefined
-  const found = findBlueprintTarget(target)
+  const found = findLineformTarget(target)
   return found?.kind === 'part' ? found.id : undefined
 }
 
@@ -255,7 +255,7 @@ function sync_layer_flag(
   el: ElementLike,
   hiddenLayers: ReadonlySet<string>,
 ): void {
-  const layer = el.getAttribute('data-bp-layer')
+  const layer = el.getAttribute('data-lf-layer')
   const hidden = layer !== null && hiddenLayers.has(layer)
   el.classList.toggle('is-hidden-layer', hidden)
 }
@@ -272,8 +272,8 @@ function sync_parts(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
-  for (const el of svgEl.querySelectorAll('[data-bp-id]')) {
-    const id = el.getAttribute('data-bp-id') ?? ''
+  for (const el of svgEl.querySelectorAll('[data-lf-id]')) {
+    const id = el.getAttribute('data-lf-id') ?? ''
     const lit = snapshot.activeParts.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-pinned', snapshot.pinnedPart === id)
@@ -287,8 +287,8 @@ function sync_wires(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
-  for (const el of svgEl.querySelectorAll('[data-bp-wire]')) {
-    const id = el.getAttribute('data-bp-wire') ?? ''
+  for (const el of svgEl.querySelectorAll('[data-lf-wire]')) {
+    const id = el.getAttribute('data-lf-wire') ?? ''
     const lit = snapshot.activeWires.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
@@ -312,8 +312,8 @@ function sync_groups(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
-  for (const el of svgEl.querySelectorAll('[data-bp-group]')) {
-    const id = el.getAttribute('data-bp-group') ?? ''
+  for (const el of svgEl.querySelectorAll('[data-lf-group]')) {
+    const id = el.getAttribute('data-lf-group') ?? ''
     const lit = group_has_active_part(id, snapshot.activeParts)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
@@ -325,8 +325,8 @@ function sync_lifelines(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
-  for (const el of svgEl.querySelectorAll('[data-bp-lifeline]')) {
-    const id = el.getAttribute('data-bp-lifeline') ?? ''
+  for (const el of svgEl.querySelectorAll('[data-lf-lifeline]')) {
+    const id = el.getAttribute('data-lf-lifeline') ?? ''
     const lit = snapshot.activeParts.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
@@ -338,8 +338,8 @@ function sync_frames(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
-  for (const el of svgEl.querySelectorAll('[data-bp-frame]')) {
-    const id = el.getAttribute('data-bp-frame') ?? ''
+  for (const el of svgEl.querySelectorAll('[data-lf-frame]')) {
+    const id = el.getAttribute('data-lf-frame') ?? ''
     const lit = snapshot.activeParts.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
@@ -351,7 +351,7 @@ function sync_other_layers(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
-  for (const el of svgEl.querySelectorAll('[data-bp-layer]')) {
+  for (const el of svgEl.querySelectorAll('[data-lf-layer]')) {
     sync_layer_flag(el, snapshot.hiddenLayers)
   }
 }
@@ -410,14 +410,14 @@ export function hasInspectorContent(
 const SKIP_STAGE_TAGS = new Set(['title', 'desc', 'style', 'defs'])
 
 /**
- * Ensures the SVG element has a `<g class="bp-stage">` wrapping all visual
+ * Ensures the SVG element has a `<g class="lf-stage">` wrapping all visual
  * body elements so pan/zoom transforms update cleanly in place.
  */
 export function ensureStageGroup(svgEl: SVGSVGElement): SVGGElement {
-  const existing = svgEl.querySelector<SVGGElement>(':scope > g.bp-stage')
+  const existing = svgEl.querySelector<SVGGElement>(':scope > g.lf-stage')
   if (existing) return existing
   const stage = document.createElementNS('http://www.w3.org/2000/svg', 'g')
-  stage.setAttribute('class', 'bp-stage')
+  stage.setAttribute('class', 'lf-stage')
   const children = [...svgEl.children]
   for (const child of children) {
     if (!SKIP_STAGE_TAGS.has(child.tagName.toLowerCase())) {
@@ -429,7 +429,7 @@ export function ensureStageGroup(svgEl: SVGSVGElement): SVGGElement {
 }
 
 /**
- * Applies {@link viewportTransform} to the `<g class="bp-stage">` inside
+ * Applies {@link viewportTransform} to the `<g class="lf-stage">` inside
  * `svgEl`.
  */
 export function syncStageViewport(
@@ -455,8 +455,7 @@ export function rotateDragDelta(
 }
 
 /**
- * Default identity pan/zoom viewport state matching
- * `@ekesti/blueprint-core`.
+ * Default identity pan/zoom viewport state matching `lineform`.
  */
 export const INITIAL_VIEWPORT: ViewportState = {
   scale: 1,

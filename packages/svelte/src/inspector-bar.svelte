@@ -1,19 +1,15 @@
 <script lang="ts">
-  import { isAnsiColor, isSafeCssColor } from '@ekesti/blueprint-core'
-  import type {
-    ColorValue,
-    InspectorInfo,
-    TraceMode,
-  } from '@ekesti/blueprint-core'
+  import { isAnsiColor, isSafeCssColor } from 'lineform'
+  import type { ColorValue, InspectorInfo, TraceMode } from 'lineform'
 
   import { captionSwap, slideFade } from './motion'
-  import type { ResolvedBlueprintLabels } from './types'
+  import type { ResolvedLineformLabels } from './types'
 
   interface _Props {
     readonly info: InspectorInfo
     readonly pinned: boolean
     readonly traceMode?: TraceMode
-    readonly labels: ResolvedBlueprintLabels
+    readonly labels: ResolvedLineformLabels
     readonly onTraceMode?: (mode: TraceMode) => void
     readonly onJumpPart: (partId: string) => void
     readonly onClearPin: () => void
@@ -41,7 +37,7 @@
 
   function resolve_chip_color(color: ColorValue): string {
     if (color === 'accent') return 'var(--_accent)'
-    if (isAnsiColor(color)) return `var(--bp-ansi-${color})`
+    if (isAnsiColor(color)) return `var(--lf-ansi-${color})`
     return isSafeCssColor(color) ? color.trim() : 'var(--_accent)'
   }
 
@@ -65,55 +61,55 @@
 </script>
 
 <aside
-  class="bp-inspector"
+  class="lf-inspector"
   aria-label="Part details"
   transition:slideFade={{ duration: 240, y: 6 }}
 >
-  <div class="bp-inspector-swap">
+  <div class="lf-inspector-swap">
     {#key info.id}
       <div
-        class="bp-inspector-body"
+        class="lf-inspector-body"
         in:captionSwap={{ duration: 210, y: 4 }}
         out:captionSwap={{ duration: 110, y: -3 }}
       >
-        <div class="bp-inspector-head">
-          <div class="bp-inspector-title-row">
-            <strong class="bp-inspector-title">{info.label}</strong>
-            <span class="bp-inspector-tag">{info.shape}</span>
+        <div class="lf-inspector-head">
+          <div class="lf-inspector-title-row">
+            <strong class="lf-inspector-title">{info.label}</strong>
+            <span class="lf-inspector-tag">{info.shape}</span>
             {#if info.state}
-              <span class="bp-inspector-tag">{info.state}</span>
+              <span class="lf-inspector-tag">{info.state}</span>
             {/if}
             {#if info.color}
               <span
-                class="bp-inspector-color"
+                class="lf-inspector-color"
                 style={`--_chip-color:${resolve_chip_color(info.color)}`}
               >
-                <span class="bp-color-swatch" aria-hidden="true"></span>
+                <span class="lf-color-swatch" aria-hidden="true"></span>
                 <span>{info.color}</span>
               </span>
             {/if}
             {#if info.badge}
-              <span class="bp-inspector-badge">{info.badge}</span>
+              <span class="lf-inspector-badge">{info.badge}</span>
             {/if}
             {#if info.layer}
-              <span class="bp-inspector-tag">{info.layer}</span>
+              <span class="lf-inspector-tag">{info.layer}</span>
             {/if}
           </div>
 
-          <div class="bp-inspector-actions">
+          <div class="lf-inspector-actions">
             {#if pinned && onTraceMode}
               <div
-                class="bp-trace-bar"
+                class="lf-trace-bar"
                 role="group"
                 aria-label="Path trace mode"
               >
-                <span class="bp-trace-caption">Trace</span>
-                <div class="bp-trace-seg">
+                <span class="lf-trace-caption">Trace</span>
+                <div class="lf-trace-seg">
                   {#each traceModes as mode (mode.id)}
                     <button
                       type="button"
                       class={[
-                        'bp-trace-chip',
+                        'lf-trace-chip',
                         { 'is-active': traceMode === mode.id },
                       ]}
                       aria-pressed={traceMode === mode.id}
@@ -127,7 +123,7 @@
             {/if}
             {#if safeHref}
               <a
-                class="bp-inspector-link"
+                class="lf-inspector-link"
                 href={safeHref}
                 target={safeHref.startsWith('http') ? '_blank' : undefined}
                 rel={safeHref.startsWith('http')
@@ -140,7 +136,7 @@
             {#if pinned}
               <button
                 type="button"
-                class="bp-inspector-close"
+                class="lf-inspector-close"
                 aria-label={labels.clearPin}
                 onclick={onClearPin}
               >
@@ -151,39 +147,39 @@
         </div>
 
         {#if info.detail || info.note}
-          <p class="bp-inspector-copy">
+          <p class="lf-inspector-copy">
             {#if info.detail}
               <span>{info.detail}</span>
             {/if}
             {#if info.detail && info.note}
-              <span class="bp-inspector-dot" aria-hidden="true">·</span>
+              <span class="lf-inspector-dot" aria-hidden="true">·</span>
             {/if}
             {#if info.note}
-              <span class="bp-inspector-note">{info.note}</span>
+              <span class="lf-inspector-note">{info.note}</span>
             {/if}
           </p>
         {/if}
 
         {#if hasMeta}
-          <div class="bp-inspector-meta">
+          <div class="lf-inspector-meta">
             {#if fields.length > 0}
-              <div class="bp-inspector-group">
-                <span class="bp-inspector-key">Fields</span>
+              <div class="lf-inspector-group">
+                <span class="lf-inspector-key">Fields</span>
                 {#each fields as field, index (`${field.name}-${index}`)}
                   <span
                     class={[
-                      'bp-field-chip',
+                      'lf-field-chip',
                       { 'has-field-color': field.color !== undefined },
                     ]}
                     style={field.color !== undefined
                       ? `--_chip-color:${resolve_chip_color(field.color)}`
                       : undefined}
                   >
-                    <span class="bp-field-name">{field.name}</span>
+                    <span class="lf-field-name">{field.name}</span>
                     {#if field.type}
-                      <span class="bp-field-meta">: {field.type}</span>
+                      <span class="lf-field-meta">: {field.type}</span>
                     {:else if field.bits !== undefined}
-                      <span class="bp-field-meta">({field.bits}b)</span>
+                      <span class="lf-field-meta">({field.bits}b)</span>
                     {/if}
                   </span>
                 {/each}
@@ -191,26 +187,26 @@
             {/if}
 
             {#if info.ports.length > 0}
-              <div class="bp-inspector-group">
-                <span class="bp-inspector-key">Ports</span>
+              <div class="lf-inspector-group">
+                <span class="lf-inspector-key">Ports</span>
                 {#each info.ports as port (port.id)}
-                  <span class="bp-port-chip">{port.label ?? port.id}</span>
+                  <span class="lf-port-chip">{port.label ?? port.id}</span>
                 {/each}
               </div>
             {/if}
 
             {#if info.incoming.length > 0}
-              <div class="bp-inspector-group">
-                <span class="bp-inspector-key">In</span>
+              <div class="lf-inspector-group">
+                <span class="lf-inspector-key">In</span>
                 {#each info.incoming as conn (conn.wireId)}
                   <button
                     type="button"
-                    class="bp-conn-chip"
+                    class="lf-conn-chip"
                     onclick={() => onJumpPart(conn.partId)}
                   >
                     ← {conn.label}
                     {#if conn.wireLabel}
-                      <span class="bp-conn-wire">({conn.wireLabel})</span>
+                      <span class="lf-conn-wire">({conn.wireLabel})</span>
                     {/if}
                   </button>
                 {/each}
@@ -218,17 +214,17 @@
             {/if}
 
             {#if info.outgoing.length > 0}
-              <div class="bp-inspector-group">
-                <span class="bp-inspector-key">Out</span>
+              <div class="lf-inspector-group">
+                <span class="lf-inspector-key">Out</span>
                 {#each info.outgoing as conn (conn.wireId)}
                   <button
                     type="button"
-                    class="bp-conn-chip"
+                    class="lf-conn-chip"
                     onclick={() => onJumpPart(conn.partId)}
                   >
                     → {conn.label}
                     {#if conn.wireLabel}
-                      <span class="bp-conn-wire">({conn.wireLabel})</span>
+                      <span class="lf-conn-wire">({conn.wireLabel})</span>
                     {/if}
                   </button>
                 {/each}
@@ -242,7 +238,7 @@
 </aside>
 
 <style>
-  .bp-inspector {
+  .lf-inspector {
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
@@ -256,11 +252,11 @@
     font-size: 0.8rem;
   }
 
-  .bp-inspector-swap {
+  .lf-inspector-swap {
     display: grid;
   }
 
-  .bp-inspector-body {
+  .lf-inspector-body {
     grid-area: 1 / 1;
     display: flex;
     flex-direction: column;
@@ -268,7 +264,7 @@
     min-width: 0;
   }
 
-  .bp-inspector-head {
+  .lf-inspector-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -276,19 +272,19 @@
     gap: 0.4rem;
   }
 
-  .bp-inspector-title-row {
+  .lf-inspector-title-row {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
   }
 
-  .bp-inspector-title {
+  .lf-inspector-title {
     font-size: 0.85rem;
     font-weight: 600;
   }
 
-  .bp-inspector-tag {
+  .lf-inspector-tag {
     padding: 0.08rem 0.35rem;
     border: 1px solid var(--_border);
     border-radius: 3px;
@@ -298,8 +294,8 @@
     text-transform: lowercase;
   }
 
-  .bp-inspector-color,
-  .bp-inspector-badge {
+  .lf-inspector-color,
+  .lf-inspector-badge {
     padding: 0.08rem 0.38rem;
     border: 1px solid var(--_border);
     border-radius: 3px;
@@ -308,13 +304,13 @@
     font-weight: 500;
   }
 
-  .bp-inspector-badge {
+  .lf-inspector-badge {
     border-color: color-mix(in oklab, var(--_accent) 45%, var(--_border));
     background: color-mix(in oklab, var(--_accent) 10%, var(--_paper));
     color: var(--_accent);
   }
 
-  .bp-inspector-color {
+  .lf-inspector-color {
     --_chip-color: var(--_accent);
     display: inline-flex;
     align-items: center;
@@ -329,7 +325,7 @@
     text-transform: lowercase;
   }
 
-  .bp-color-swatch {
+  .lf-color-swatch {
     width: 6px;
     height: 6px;
     border-radius: 999px;
@@ -337,20 +333,20 @@
     flex-shrink: 0;
   }
 
-  .bp-inspector-actions {
+  .lf-inspector-actions {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
   }
 
-  .bp-trace-bar {
+  .lf-trace-bar {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
   }
 
-  .bp-trace-caption {
+  .lf-trace-caption {
     color: var(--_muted);
     font-family: var(--_mono);
     font-size: 0.65rem;
@@ -359,7 +355,7 @@
     text-transform: uppercase;
   }
 
-  .bp-trace-seg {
+  .lf-trace-seg {
     display: inline-flex;
     align-items: center;
     padding: 1px;
@@ -369,7 +365,7 @@
     gap: 1px;
   }
 
-  .bp-trace-chip {
+  .lf-trace-chip {
     display: inline-flex;
     align-items: center;
     height: 1.35rem;
@@ -387,17 +383,17 @@
       color 180ms var(--_ease);
   }
 
-  .bp-trace-chip:is(:hover, :focus-visible) {
+  .lf-trace-chip:is(:hover, :focus-visible) {
     color: var(--_ink);
     outline: none;
   }
 
-  .bp-trace-chip.is-active {
+  .lf-trace-chip.is-active {
     background: color-mix(in oklab, var(--_accent) 14%, var(--_paper));
     color: var(--_accent);
   }
 
-  .bp-inspector-link {
+  .lf-inspector-link {
     padding: 0.12rem 0.45rem;
     border: 1px solid
       color-mix(in oklab, var(--_accent) 50%, var(--_border));
@@ -410,12 +406,12 @@
     transition: background-color var(--_dur) var(--_ease);
   }
 
-  .bp-inspector-link:is(:hover, :focus-visible) {
+  .lf-inspector-link:is(:hover, :focus-visible) {
     background: color-mix(in oklab, var(--_accent) 10%, var(--_paper));
     outline: none;
   }
 
-  .bp-inspector-close {
+  .lf-inspector-close {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -436,33 +432,33 @@
       transform 140ms var(--_ease);
   }
 
-  .bp-inspector-close:is(:hover, :focus-visible) {
+  .lf-inspector-close:is(:hover, :focus-visible) {
     border-color: var(--_accent);
     background: color-mix(in oklab, var(--_accent) 8%, var(--_paper));
     color: var(--_ink);
     outline: none;
   }
 
-  .bp-inspector-close:active {
+  .lf-inspector-close:active {
     transform: scale(0.94);
   }
 
-  .bp-inspector-copy {
+  .lf-inspector-copy {
     margin: 0;
     color: var(--_ink);
     line-height: 1.45;
   }
 
-  .bp-inspector-dot {
+  .lf-inspector-dot {
     margin: 0 0.35rem;
     color: var(--_muted);
   }
 
-  .bp-inspector-note {
+  .lf-inspector-note {
     color: var(--_muted);
   }
 
-  .bp-inspector-meta {
+  .lf-inspector-meta {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem 0.85rem;
@@ -470,14 +466,14 @@
     border-top: 1px dashed var(--_border);
   }
 
-  .bp-inspector-group {
+  .lf-inspector-group {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.28rem;
   }
 
-  .bp-inspector-key {
+  .lf-inspector-key {
     color: var(--_muted);
     font-family: var(--_mono);
     font-size: 0.65rem;
@@ -486,8 +482,8 @@
     text-transform: uppercase;
   }
 
-  .bp-port-chip,
-  .bp-field-chip {
+  .lf-port-chip,
+  .lf-field-chip {
     display: inline-flex;
     align-items: center;
     padding: 0.08rem 0.35rem;
@@ -499,11 +495,11 @@
     font-size: 0.68rem;
   }
 
-  .bp-field-chip {
+  .lf-field-chip {
     color: var(--_ink);
   }
 
-  .bp-field-chip.has-field-color {
+  .lf-field-chip.has-field-color {
     border-color: color-mix(
       in oklab,
       var(--_chip-color) 50%,
@@ -511,15 +507,15 @@
     );
   }
 
-  .bp-field-name {
+  .lf-field-name {
     font-weight: 500;
   }
 
-  .bp-field-meta {
+  .lf-field-meta {
     color: var(--_muted);
   }
 
-  .bp-conn-chip {
+  .lf-conn-chip {
     display: inline-flex;
     align-items: center;
     gap: 0.2rem;
@@ -538,26 +534,26 @@
       transform 140ms var(--_ease);
   }
 
-  .bp-conn-chip:is(:hover, :focus-visible) {
+  .lf-conn-chip:is(:hover, :focus-visible) {
     border-color: var(--_accent);
     background: color-mix(in oklab, var(--_accent) 7%, var(--_paper));
     color: var(--_accent);
     outline: none;
   }
 
-  .bp-conn-chip:active {
+  .lf-conn-chip:active {
     transform: scale(0.97);
   }
 
-  .bp-conn-wire {
+  .lf-conn-wire {
     color: var(--_muted);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .bp-inspector-link,
-    .bp-inspector-close,
-    .bp-trace-chip,
-    .bp-conn-chip {
+    .lf-inspector-link,
+    .lf-inspector-close,
+    .lf-trace-chip,
+    .lf-conn-chip {
       transition: none;
     }
   }

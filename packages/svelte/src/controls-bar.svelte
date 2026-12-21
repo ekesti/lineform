@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { PlannedLayer, PlannedStep } from '@ekesti/blueprint-core'
+  import type { PlannedLayer, PlannedStep } from 'lineform'
 
   import { captionSwap, slideFade } from './motion'
   import { scrollFade } from './scroll-fade'
-  import type { ResolvedBlueprintLabels } from './types'
+  import type { ResolvedLineformLabels } from './types'
 
   interface _Props {
     readonly steps: readonly PlannedStep[]
@@ -11,7 +11,7 @@
     readonly activeStepIndex: number
     readonly activeStep: PlannedStep | undefined
     readonly hiddenLayers: ReadonlySet<string>
-    readonly labels: ResolvedBlueprintLabels
+    readonly labels: ResolvedLineformLabels
     readonly onPrevStep: () => void
     readonly onNextStep: () => void
     readonly onGoToStep: (index: number) => void
@@ -40,26 +40,26 @@
   )
 </script>
 
-<div class="bp-controls" transition:slideFade={{ duration: 230, y: -4 }}>
+<div class="lf-controls" transition:slideFade={{ duration: 230, y: -4 }}>
   {#if steps.length > 0}
-    <div class="bp-stepper" role="group" aria-label="Walkthrough steps">
-      <div class="bp-stepper-nav">
+    <div class="lf-stepper" role="group" aria-label="Walkthrough steps">
+      <div class="lf-stepper-nav">
         <button
           type="button"
-          class="bp-btn"
+          class="lf-btn"
           aria-label={labels.prevStep}
           onclick={onPrevStep}
         >
           <span aria-hidden="true">←</span>
         </button>
 
-        <div class="bp-step-dots" role="tablist" aria-label="Steps">
+        <div class="lf-step-dots" role="tablist" aria-label="Steps">
           {#each steps as step, index (step.id)}
             <button
               type="button"
               role="tab"
               class={[
-                'bp-step-dot',
+                'lf-step-dot',
                 { 'is-active': index === activeStepIndex },
               ]}
               aria-selected={index === activeStepIndex}
@@ -67,26 +67,26 @@
               title="{index + 1}. {step.title}"
               onclick={() => onGoToStep(index)}
             >
-              <span class="bp-step-pip" aria-hidden="true"></span>
+              <span class="lf-step-pip" aria-hidden="true"></span>
             </button>
           {/each}
         </div>
 
         <button
           type="button"
-          class="bp-btn"
+          class="lf-btn"
           aria-label={labels.nextStep}
           onclick={onNextStep}
         >
           <span aria-hidden="true">→</span>
         </button>
 
-        <span class="bp-step-count">{stepCounter}</span>
+        <span class="lf-step-count">{stepCounter}</span>
 
         {#if activeStepIndex >= 0}
           <button
             type="button"
-            class="bp-chip bp-reset-chip"
+            class="lf-chip lf-reset-chip"
             transition:captionSwap={{ duration: 180, y: 0 }}
             onclick={onResetStep}
           >
@@ -95,19 +95,19 @@
         {/if}
       </div>
 
-      <div class="bp-step-caption" aria-live="polite">
+      <div class="lf-step-caption" aria-live="polite">
         {#key activeStep?.id ?? '__idle__'}
           {#if activeStep}
             <div
-              class="bp-step-caption-item"
+              class="lf-step-caption-item"
               {@attach scrollFade()}
               in:captionSwap={{ duration: 220, y: 4 }}
               out:captionSwap={{ duration: 130, y: -3 }}
             >
-              <strong class="bp-step-title">{activeStep.title}</strong>
+              <strong class="lf-step-title">{activeStep.title}</strong>
               {#if activeStep.caption}
-                <span class="bp-step-sep" aria-hidden="true">—</span>
-                <span class="bp-step-text">{activeStep.caption}</span>
+                <span class="lf-step-sep" aria-hidden="true">—</span>
+                <span class="lf-step-text">{activeStep.caption}</span>
               {/if}
             </div>
           {/if}
@@ -118,17 +118,17 @@
 
   {#if layers.length > 0}
     <div
-      class="bp-pill-rows"
+      class="lf-pill-rows"
       transition:slideFade={{ duration: 220, y: -4 }}
     >
-      <div class="bp-pill-group" role="group" aria-label={labels.layers}>
-        <span class="bp-group-caption">{labels.layers}</span>
+      <div class="lf-pill-group" role="group" aria-label={labels.layers}>
+        <span class="lf-group-caption">{labels.layers}</span>
         {#each layers as layer (layer.id)}
           <button
             type="button"
             class={[
-              'bp-chip',
-              'bp-layer-chip',
+              'lf-chip',
+              'lf-layer-chip',
               {
                 'is-active': !hiddenLayers.has(layer.id),
                 'is-off': hiddenLayers.has(layer.id),
@@ -137,7 +137,7 @@
             aria-pressed={!hiddenLayers.has(layer.id)}
             onclick={() => onToggleLayer(layer.id)}
           >
-            <span class="bp-layer-dot" aria-hidden="true"></span>
+            <span class="lf-layer-dot" aria-hidden="true"></span>
             <span>{layer.label ?? layer.id}</span>
           </button>
         {/each}
@@ -147,7 +147,7 @@
 </div>
 
 <style>
-  .bp-controls {
+  .lf-controls {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -158,7 +158,7 @@
     font-family: var(--_font);
   }
 
-  .bp-stepper {
+  .lf-stepper {
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
@@ -166,7 +166,7 @@
     min-width: 0;
   }
 
-  .bp-stepper-nav {
+  .lf-stepper-nav {
     display: inline-flex;
     flex: 0 0 auto;
     flex-wrap: nowrap;
@@ -174,7 +174,7 @@
     gap: 0.35rem;
   }
 
-  .bp-btn {
+  .lf-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -196,24 +196,24 @@
       transform 140ms var(--_ease);
   }
 
-  .bp-btn:is(:hover, :focus-visible) {
+  .lf-btn:is(:hover, :focus-visible) {
     border-color: var(--_accent);
     background: color-mix(in oklab, var(--_accent) 7%, var(--_paper));
     color: var(--_accent);
     outline: none;
   }
 
-  .bp-btn:active {
+  .lf-btn:active {
     transform: translateY(1px) scale(0.96);
   }
 
-  .bp-step-dots {
+  .lf-step-dots {
     display: inline-flex;
     align-items: center;
     gap: 0;
   }
 
-  .bp-step-dot {
+  .lf-step-dot {
     display: inline-flex;
     flex: 0 0 1.45rem;
     width: 1.45rem;
@@ -226,7 +226,7 @@
     cursor: pointer;
   }
 
-  .bp-step-pip {
+  .lf-step-pip {
     width: 7px;
     height: 7px;
     border: 1px solid var(--_muted);
@@ -239,27 +239,27 @@
       transform 220ms var(--_ease);
   }
 
-  .bp-step-dot.is-active .bp-step-pip {
+  .lf-step-dot.is-active .lf-step-pip {
     width: 18px;
     border-color: var(--_accent);
     background: var(--_accent);
   }
 
-  .bp-step-dot:is(:hover, :focus-visible) .bp-step-pip {
+  .lf-step-dot:is(:hover, :focus-visible) .lf-step-pip {
     border-color: var(--_accent);
     transform: scale(1.12);
   }
 
-  .bp-step-dot.is-active:is(:hover, :focus-visible) .bp-step-pip {
+  .lf-step-dot.is-active:is(:hover, :focus-visible) .lf-step-pip {
     transform: none;
   }
 
-  .bp-step-dot:focus-visible {
+  .lf-step-dot:focus-visible {
     outline: 1px solid var(--_accent);
     border-radius: 3px;
   }
 
-  .bp-step-count {
+  .lf-step-count {
     min-width: 3.85rem;
     padding: 0 0.25rem;
     text-align: center;
@@ -270,7 +270,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .bp-step-caption {
+  .lf-step-caption {
     --_fade: 24px;
     display: grid;
     align-items: center;
@@ -283,7 +283,7 @@
     line-height: 1.4;
   }
 
-  .bp-step-caption-item {
+  .lf-step-caption-item {
     grid-area: 1 / 1;
     display: flex;
     align-items: center;
@@ -297,12 +297,12 @@
     -ms-overflow-style: none;
   }
 
-  .bp-step-caption-item::-webkit-scrollbar {
+  .lf-step-caption-item::-webkit-scrollbar {
     display: none;
   }
 
-  .bp-step-caption
-    :global(.bp-step-caption-item[data-scroll-fade='right']) {
+  .lf-step-caption
+    :global(.lf-step-caption-item[data-scroll-fade='right']) {
     mask-image: linear-gradient(
       to right,
       #000 0,
@@ -317,7 +317,7 @@
     );
   }
 
-  .bp-step-caption :global(.bp-step-caption-item[data-scroll-fade='left']) {
+  .lf-step-caption :global(.lf-step-caption-item[data-scroll-fade='left']) {
     mask-image: linear-gradient(
       to right,
       transparent 0,
@@ -332,7 +332,7 @@
     );
   }
 
-  .bp-step-caption :global(.bp-step-caption-item[data-scroll-fade='both']) {
+  .lf-step-caption :global(.lf-step-caption-item[data-scroll-fade='both']) {
     mask-image: linear-gradient(
       to right,
       transparent 0,
@@ -349,36 +349,36 @@
     );
   }
 
-  .bp-step-title,
-  .bp-step-sep,
-  .bp-step-text {
+  .lf-step-title,
+  .lf-step-sep,
+  .lf-step-text {
     flex-shrink: 0;
   }
 
-  .bp-step-title {
+  .lf-step-title {
     color: var(--_ink);
     font-weight: 600;
   }
 
-  .bp-step-sep {
+  .lf-step-sep {
     margin: 0 0.3rem;
     opacity: 0.6;
   }
 
   @container (width < 420px) {
-    .bp-stepper {
+    .lf-stepper {
       flex-direction: column;
       align-items: stretch;
       gap: 0.4rem;
     }
 
-    .bp-step-caption {
+    .lf-step-caption {
       flex: none;
       width: 100%;
     }
   }
 
-  .bp-pill-rows {
+  .lf-pill-rows {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -386,14 +386,14 @@
     gap: 0.45rem 0.75rem;
   }
 
-  .bp-pill-group {
+  .lf-pill-group {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.3rem;
   }
 
-  .bp-group-caption {
+  .lf-group-caption {
     margin-right: 0.1rem;
     color: var(--_muted);
     font-family: var(--_mono);
@@ -403,7 +403,7 @@
     text-transform: uppercase;
   }
 
-  .bp-chip {
+  .lf-chip {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
@@ -425,7 +425,7 @@
       transform 140ms var(--_ease);
   }
 
-  .bp-layer-chip {
+  .lf-layer-chip {
     transition:
       border-color 200ms var(--_ease),
       background-color 200ms var(--_ease),
@@ -434,7 +434,7 @@
       transform 140ms var(--_ease);
   }
 
-  .bp-layer-dot {
+  .lf-layer-dot {
     width: 6px;
     height: 6px;
     border-radius: 999px;
@@ -446,39 +446,39 @@
       background-color 200ms var(--_ease);
   }
 
-  .bp-chip:is(:hover, :focus-visible) {
+  .lf-chip:is(:hover, :focus-visible) {
     border-color: var(--_accent);
     color: var(--_ink);
     outline: none;
   }
 
-  .bp-chip:active {
+  .lf-chip:active {
     transform: scale(0.97);
   }
 
-  .bp-chip.is-active {
+  .lf-chip.is-active {
     border-color: color-mix(in oklab, var(--_accent) 55%, var(--_border));
     background: color-mix(in oklab, var(--_accent) 11%, var(--_paper));
     color: var(--_ink);
   }
 
-  .bp-chip.is-off {
+  .lf-chip.is-off {
     opacity: 0.58;
     text-decoration: line-through;
   }
 
-  .bp-chip.is-off .bp-layer-dot {
+  .lf-chip.is-off .lf-layer-dot {
     background: var(--_muted);
     opacity: 0.35;
     transform: scale(0.45);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .bp-btn,
-    .bp-step-pip,
-    .bp-chip,
-    .bp-layer-chip,
-    .bp-layer-dot {
+    .lf-btn,
+    .lf-step-pip,
+    .lf-chip,
+    .lf-layer-chip,
+    .lf-layer-dot {
       transition: none;
     }
   }

@@ -1,23 +1,22 @@
-# Blueprint
+# Lineform
 
-Technical schematic compiler, recursive composable layout engine, and
-interactive Svelte 5 viewer.
+A schematic engine and DSL for composable 2D and isometric technical diagrams.
 
-Blueprint turns a concise drafting DSL (or typed TypeScript spec) into
+Lineform turns a concise drafting DSL (or typed TypeScript spec) into
 crisp, SSR-complete, accessible SVGs with zero runtime layout shifts,
 obstacle-aware orthogonal routing, and publication-grade interactive
 exploration.
 
 ## Packages
 
-| Package                    | Description                                                                                                                                                                                                                                                |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@ekesti/blueprint-core`   | Zero-dependency compiler pipeline: lexer/parser/formatter, semantic analyzer with Rust/Oxc-style diagnostics & auto-fixes, recursive composable layout engine, obstacle-aware A\* wire router, 4-variant SVG renderer, and pure interaction state machine. |
-| `@ekesti/blueprint-svelte` | SSR-complete Svelte 5 `<Blueprint>` and `<Shot>` components with 60fps DOM class syncing, click-to-pin path tracing, walkthrough steppers, layer filters, part inspector, and fullscreen pan/zoom modal.                                                   |
+| Package            | Description                                                                                                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lineform`         | Zero-dependency compiler pipeline: lexer/parser/formatter, semantic analyzer with Rust/Oxc-style diagnostics & auto-fixes, recursive composable layout engine, obstacle-aware A\* wire router, 4-variant SVG renderer, and pure interaction state machine. |
+| `@lineform/svelte` | SSR-complete Svelte 5 `<Lineform>` and `<Shot>` components with 60fps DOM class syncing, click-to-pin path tracing, walkthrough steppers, layer filters, part inspector, and fullscreen pan/zoom modal.                                                    |
 
 ## DSL Quickstart
 
-```blueprint
+```lineform
 title "Request Lifecycle"
 variant draft
 
@@ -83,22 +82,22 @@ Override theme tokens anywhere in CSS:
 
 ```css
 :root {
-  --bp-ink: #1e1e1e;
-  --bp-paper: #ffffff;
-  --bp-accent: #2563eb;
-  --bp-border: color-mix(in oklab, var(--bp-ink) 22%, transparent);
-  --bp-muted: color-mix(in oklab, var(--bp-ink) 58%, var(--bp-paper));
+  --lf-ink: #1e1e1e;
+  --lf-paper: #ffffff;
+  --lf-accent: #2563eb;
+  --lf-border: color-mix(in oklab, var(--lf-ink) 22%, transparent);
+  --lf-muted: color-mix(in oklab, var(--lf-ink) 58%, var(--lf-paper));
 }
 ```
 
 ## Usage
 
-### TypeScript / Headless SVG (`@ekesti/blueprint-core`)
+### TypeScript / Headless SVG (`lineform`)
 
 ```ts
-import { compileBlueprint, renderSvg } from '@ekesti/blueprint-core'
+import { compileLineform, renderSvg } from 'lineform'
 
-const result = compileBlueprint(`
+const result = compileLineform(`
   row gap=2 {
     a: box "Ingest"
     b: store "Warehouse" fill=hatch
@@ -114,11 +113,11 @@ if (result.ok) {
 }
 ```
 
-### Svelte 5 (`@ekesti/blueprint-svelte`)
+### Svelte 5 (`@lineform/svelte`)
 
 ```svelte
 <script lang="ts">
-  import { Blueprint, Shot } from '@ekesti/blueprint-svelte'
+  import { Lineform, Shot } from '@lineform/svelte'
 
   const diagram = `
     row gap=2 {
@@ -129,7 +128,7 @@ if (result.ok) {
   `
 </script>
 
-<Blueprint source={diagram} variant="draft" />
+<Lineform source={diagram} variant="draft" />
 
 <Shot
   src="/captures/overview.png"

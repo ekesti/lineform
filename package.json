@@ -1,5 +1,5 @@
 {
-  "name": "blueprint-workspace",
+  "name": "lineform-workspace",
   "private": true,
   "license": "MIT",
   "workspaces": [
@@ -7,6 +7,7 @@
   ],
   "type": "module",
   "scripts": {
+    "build": "bun run --filter lineform build && bun run --filter @lineform/svelte build",
     "check": "bun run --filter '*' check",
     "test": "bun run --filter '*' test",
     "fmt": "oxfmt",
@@ -19,6 +20,7 @@
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
+    "tsdown": "^0.23.11",
     "typescript": "npm:typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2"
   },
   "overrides": {

@@ -7,12 +7,12 @@ import {
   getInspectorInfo,
   getInteractionSnapshot,
   goToStep,
-} from '@ekesti/blueprint-core'
+} from 'lineform'
 import { render } from 'svelte/server'
 
-import { resolveBlueprintInput, resolveLabels } from '#src'
+import { resolveLineformInput, resolveLabels } from '#src'
 import ControlsBar from '#src/controls-bar.svelte'
-import type { BlueprintTarget } from '#src/dom'
+import type { LineformTarget } from '#src/dom'
 import FullscreenModal from '#src/fullscreen-modal.svelte'
 import { createHoverScheduler } from '#src/hover'
 import type { TimerHandle } from '#src/hover'
@@ -113,7 +113,7 @@ function with_window_size(
 describe('createHoverScheduler', () => {
   test('enter debounce ignores quick mouse sweeps across a diagram', () => {
     const clock = create_fake_clock()
-    const seen: (BlueprintTarget | undefined)[] = []
+    const seen: (LineformTarget | undefined)[] = []
     const scheduler = createHoverScheduler({
       enterMs: 45,
       switchMs: 30,
@@ -134,7 +134,7 @@ describe('createHoverScheduler', () => {
 
   test('enter debounce commits after enterMs without resetting on child elements', () => {
     const clock = create_fake_clock()
-    const seen: (BlueprintTarget | undefined)[] = []
+    const seen: (LineformTarget | undefined)[] = []
     const scheduler = createHoverScheduler({
       enterMs: 45,
       switchMs: 30,
@@ -156,7 +156,7 @@ describe('createHoverScheduler', () => {
 
   test('exit grace prevents flicker across small gaps and smooths target switches', () => {
     const clock = create_fake_clock()
-    const seen: (BlueprintTarget | undefined)[] = []
+    const seen: (LineformTarget | undefined)[] = []
     const scheduler = createHoverScheduler({
       enterMs: 45,
       switchMs: 30,
@@ -203,7 +203,7 @@ describe('createHoverScheduler', () => {
 
   test('cancel and flush abort pending hover timers immediately for snappy click/pin', () => {
     const clock = create_fake_clock()
-    const seen: (BlueprintTarget | undefined)[] = []
+    const seen: (LineformTarget | undefined)[] = []
     const scheduler = createHoverScheduler({
       enterMs: 45,
       switchMs: 30,
@@ -366,7 +366,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
 
 describe('FullscreenModal frameless canvas & ControlsBar editorial markup', () => {
   test('FullscreenModal renders frameless grid canvas with synchronous portrait rotate and separate pan wrapper', () => {
-    const compiled = resolveBlueprintInput({
+    const compiled = resolveLineformInput({
       source: `
 title "Sync Pipeline"
 row gap=2 {
@@ -399,16 +399,16 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
       },
     })
 
-    expect(out.body).toContain('bp-fs-backdrop')
-    expect(out.body).toContain('bp-fs-viewport')
-    expect(out.body).toContain('bp-fs-canvas')
-    expect(out.body).toContain('bp-fs-pan')
+    expect(out.body).toContain('lf-fs-backdrop')
+    expect(out.body).toContain('lf-fs-viewport')
+    expect(out.body).toContain('lf-fs-canvas')
+    expect(out.body).toContain('lf-fs-pan')
     expect(out.body).toContain('transform: rotate(90deg)')
     expect(out.body).toContain('translate3d(0px, 0px, 0) scale(1)')
-    expect(out.body).toContain('bp-fs-badge')
+    expect(out.body).toContain('lf-fs-badge')
     expect(out.body).toContain('Sync Pipeline')
     expect(out.body).toContain('1/1 · Write')
-    expect(out.body).not.toContain('bp-fs-stage')
+    expect(out.body).not.toContain('lf-fs-stage')
 
     const source = readFileSync(
       join(import.meta.dir, '../src/fullscreen-modal.svelte'),
@@ -423,7 +423,7 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
     expect(source).toContain('transition:expandAndRotate|global')
     expect(source).toContain('in:hudSlide|global={{ duration: 220 }}')
     expect(source).toContain('out:hudSlide|global={{ duration: 160 }}')
-    expect(source).toContain('--_radius: var(--bp-radius, 8px);')
+    expect(source).toContain('--_radius: var(--lf-radius, 8px);')
     expect(source).toContain('border-radius: var(--_radius);')
     expect(source).toContain('border-radius: var(--_radius-inner);')
     expect(source).not.toContain('border-radius: 999px')
@@ -431,15 +431,15 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
     expect(source).not.toContain(
       'if (!event.ctrlKey && !event.metaKey) return',
     )
-    expect(source).not.toContain('.bp-fs-stage')
+    expect(source).not.toContain('.lf-fs-stage')
     expect(source).not.toContain('box-shadow:')
-    const canvasRule = source.match(/\.bp-fs-canvas\s*\{[^}]*\}/)?.[0] ?? ''
+    const canvasRule = source.match(/\.lf-fs-canvas\s*\{[^}]*\}/)?.[0] ?? ''
     expect(canvasRule).not.toContain('border:')
     expect(canvasRule).not.toContain('border-radius:')
   })
 
   test('ControlsBar renders stepper & layers while InspectorBar owns integrated trace controls', () => {
-    const compiled = resolveBlueprintInput({
+    const compiled = resolveLineformInput({
       source: `
 layer data "Data"
 layer obs "Obs" visible=false
@@ -470,9 +470,9 @@ step "Ingress" focus=[a] caption="Receive traffic"
       },
     })
 
-    expect(out.body).not.toContain('bp-trace-bar')
-    expect(out.body).toContain('bp-step-caption-item')
-    expect(out.body).toContain('bp-layer-dot')
+    expect(out.body).not.toContain('lf-trace-bar')
+    expect(out.body).toContain('lf-step-caption-item')
+    expect(out.body).toContain('lf-layer-dot')
     expect(out.body).toContain('Receive traffic')
 
     const info = getInspectorInfo(compiled.scene, 'a')!
@@ -487,8 +487,8 @@ step "Ingress" focus=[a] caption="Receive traffic"
         onClearPin: () => {},
       },
     })
-    expect(inspOut.body).toContain('bp-trace-bar')
-    expect(inspOut.body).toContain('bp-trace-seg')
+    expect(inspOut.body).toContain('lf-trace-bar')
+    expect(inspOut.body).toContain('lf-trace-seg')
     expect(inspOut.body).toContain('Downstream')
   })
 

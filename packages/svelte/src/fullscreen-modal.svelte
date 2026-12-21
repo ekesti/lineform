@@ -6,20 +6,20 @@
     zoomAt,
     zoomIn,
     zoomOut,
-  } from '@ekesti/blueprint-core'
+  } from 'lineform'
   import type {
-    BlueprintScene,
-    BlueprintTheme,
+    LineformScene,
+    LineformTheme,
     ColorValue,
     InteractionSnapshot,
     StyleVariantConfig,
     Variant,
     ViewportState,
-  } from '@ekesti/blueprint-core'
+  } from 'lineform'
 
   import {
     INITIAL_VIEWPORT,
-    findBlueprintTarget,
+    findLineformTarget,
     findClickablePartId,
     formatZoomPercent,
     isInsideLink,
@@ -39,20 +39,20 @@
     wheelZoomFactor,
   } from './motion'
   import type { ViewportMetrics } from './motion'
-  import type { ResolvedBlueprintLabels } from './types'
+  import type { ResolvedLineformLabels } from './types'
 
   interface _Props {
-    readonly scene: BlueprintScene
+    readonly scene: LineformScene
     readonly svgHtml: string
     readonly title: string
     readonly variant?: Variant | StyleVariantConfig
     readonly theme?: string
     readonly accent?: ColorValue
-    readonly customThemes?: Readonly<Record<string, BlueprintTheme>>
+    readonly customThemes?: Readonly<Record<string, LineformTheme>>
     readonly snapshot: InteractionSnapshot
     readonly interactive: boolean
     readonly inspectable?: boolean
-    readonly labels: ResolvedBlueprintLabels
+    readonly labels: ResolvedLineformLabels
     readonly rotateDeg?: number
     readonly initialWidth?: number
     readonly initialHeight?: number
@@ -224,7 +224,7 @@
 
   function handle_stage_pointer_over(event: PointerEvent): void {
     if (!interactive || dragging) return
-    const found = findBlueprintTarget(event.target)
+    const found = findLineformTarget(event.target)
     if (!found) {
       onClearHover()
       return
@@ -283,7 +283,7 @@
   })
 
   $effect(() => {
-    const svg = stageHost?.querySelector<SVGSVGElement>('svg.bp-svg')
+    const svg = stageHost?.querySelector<SVGSVGElement>('svg.lf-svg')
     syncSvgClasses(svg, snapshot)
   })
 </script>
@@ -292,7 +292,7 @@
 
 <div
   bind:this={dialogEl}
-  class={['bp-fs-root', { 'is-inspectable': interactive && inspectable }]}
+  class={['lf-fs-root', { 'is-inspectable': interactive && inspectable }]}
   {@attach portalToBody}
   role="dialog"
   aria-modal="true"
@@ -300,31 +300,31 @@
   tabindex="-1"
 >
   <div
-    class="bp-fs-backdrop"
+    class="lf-fs-backdrop"
     aria-hidden="true"
     transition:backdropFade|global={{ duration: 220 }}
   ></div>
 
   {#if title || stepBadge}
     <div
-      class="bp-fs-badge"
+      class="lf-fs-badge"
       in:hudSlide|global={{ duration: 220 }}
       out:hudSlide|global={{ duration: 160 }}
     >
       {#if title}
-        <span class="bp-fs-title">{title}</span>
+        <span class="lf-fs-title">{title}</span>
       {/if}
       {#if title && stepBadge}
-        <span class="bp-fs-badge-sep" aria-hidden="true">·</span>
+        <span class="lf-fs-badge-sep" aria-hidden="true">·</span>
       {/if}
       {#if stepBadge}
-        <span class="bp-fs-step">{stepBadge}</span>
+        <span class="lf-fs-step">{stepBadge}</span>
       {/if}
     </div>
   {/if}
 
   <div
-    class="bp-fs-toolbar"
+    class="lf-fs-toolbar"
     role="toolbar"
     aria-label="Diagram controls"
     in:hudSlide|global={{ duration: 220 }}
@@ -332,28 +332,28 @@
   >
     <button
       type="button"
-      class="bp-fs-btn"
+      class="lf-fs-btn"
       aria-label={labels.zoomOut}
       onclick={handle_zoom_out}
     >
       −
     </button>
-    <span class="bp-fs-zoom">{zoomText}</span>
+    <span class="lf-fs-zoom">{zoomText}</span>
     <button
       type="button"
-      class="bp-fs-btn"
+      class="lf-fs-btn"
       aria-label={labels.zoomIn}
       onclick={handle_zoom_in}
     >
       +
     </button>
-    <button type="button" class="bp-fs-btn is-text" onclick={handle_fit}>
+    <button type="button" class="lf-fs-btn is-text" onclick={handle_fit}>
       {labels.fit}
     </button>
-    <span class="bp-fs-divider" aria-hidden="true"></span>
+    <span class="lf-fs-divider" aria-hidden="true"></span>
     <button
       type="button"
-      class="bp-fs-btn is-text"
+      class="lf-fs-btn is-text"
       onclick={copy_standalone_svg}
     >
       {copied ? labels.copied : labels.copySvg}
@@ -361,7 +361,7 @@
     <button
       bind:this={closeBtn}
       type="button"
-      class="bp-fs-btn is-close"
+      class="lf-fs-btn is-close"
       aria-label={labels.close}
       onclick={onClose}
     >
@@ -383,7 +383,7 @@
   </div>
 
   <div
-    class={['bp-fs-viewport', { 'is-dragging': dragging }]}
+    class={['lf-fs-viewport', { 'is-dragging': dragging }]}
     role="presentation"
     onpointerdown={handle_pointer_down}
     onpointermove={handle_pointer_move}
@@ -394,7 +394,7 @@
   >
     <div
       bind:this={canvasEl}
-      class={['bp-fs-canvas', { 'is-iso': scene.iso }]}
+      class={['lf-fs-canvas', { 'is-iso': scene.iso }]}
       style:width="{fsBox.w}px"
       style:height="{fsBox.h}px"
       style:transform="rotate({activeRotateDeg}deg)"
@@ -405,7 +405,7 @@
     >
       <div
         bind:this={stageHost}
-        class={['bp-fs-pan', 'is-live', { 'is-dragging': dragging }]}
+        class={['lf-fs-pan', 'is-live', { 'is-dragging': dragging }]}
         role="presentation"
         style:transform="translate3d({viewport.tx}px, {viewport.ty}px, 0)
         scale({viewport.scale})"
@@ -420,25 +420,25 @@
 </div>
 
 <style>
-  .bp-fs-root {
-    --_ink: var(--bp-ink, light-dark(#1e1e1e, #e4e4e4));
-    --_paper: var(--bp-paper, light-dark(#ffffff, #181818));
-    --_accent: var(--bp-accent, light-dark(#975172, #c88da5));
+  .lf-fs-root {
+    --_ink: var(--lf-ink, light-dark(#1e1e1e, #e4e4e4));
+    --_paper: var(--lf-paper, light-dark(#ffffff, #181818));
+    --_accent: var(--lf-accent, light-dark(#975172, #c88da5));
     --_border: var(
-      --bp-border,
+      --lf-border,
       color-mix(in oklab, var(--_ink) 20%, transparent)
     );
     --_muted: var(
-      --bp-muted,
+      --lf-muted,
       color-mix(in oklab, var(--_ink) 60%, var(--_paper))
     );
     --_grid-minor: color-mix(in oklab, var(--_ink) 5.5%, transparent);
     --_grid-major: color-mix(in oklab, var(--_ink) 11.5%, transparent);
-    --_font: var(--bp-font, ui-sans-serif, system-ui, sans-serif);
-    --_mono: var(--bp-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    --_dur: var(--bp-dur, 200ms);
-    --_ease: var(--bp-ease, cubic-bezier(0.22, 1, 0.36, 1));
-    --_radius: var(--bp-radius, 8px);
+    --_font: var(--lf-font, ui-sans-serif, system-ui, sans-serif);
+    --_mono: var(--lf-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    --_dur: var(--lf-dur, 200ms);
+    --_ease: var(--lf-ease, cubic-bezier(0.22, 1, 0.36, 1));
+    --_radius: var(--lf-radius, 8px);
     --_radius-inner: max(0px, calc(var(--_radius) - 3px));
     position: fixed;
     inset: 0;
@@ -447,7 +447,7 @@
     font-family: var(--_font);
   }
 
-  .bp-fs-backdrop {
+  .lf-fs-backdrop {
     position: fixed;
     inset: 0;
     z-index: 0;
@@ -467,8 +467,8 @@
     -webkit-backdrop-filter: blur(14px);
   }
 
-  .bp-fs-badge,
-  .bp-fs-toolbar {
+  .lf-fs-badge,
+  .lf-fs-toolbar {
     position: fixed;
     top: max(0.875rem, env(safe-area-inset-top));
     z-index: 2;
@@ -482,7 +482,7 @@
     color: var(--_ink);
   }
 
-  .bp-fs-badge {
+  .lf-fs-badge {
     left: max(0.875rem, env(safe-area-inset-left));
     max-width: min(50vw, 26rem);
     gap: 0.4rem;
@@ -494,17 +494,17 @@
     text-overflow: ellipsis;
   }
 
-  .bp-fs-title {
+  .lf-fs-title {
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .bp-fs-badge-sep {
+  .lf-fs-badge-sep {
     color: var(--_muted);
   }
 
-  .bp-fs-step {
+  .lf-fs-step {
     color: var(--_accent);
     font-family: var(--_mono);
     font-size: 0.72rem;
@@ -513,13 +513,13 @@
     text-overflow: ellipsis;
   }
 
-  .bp-fs-toolbar {
+  .lf-fs-toolbar {
     right: max(0.875rem, env(safe-area-inset-right));
     gap: 0.2rem;
     padding: 0.25rem;
   }
 
-  .bp-fs-btn {
+  .lf-fs-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -540,23 +540,23 @@
       transform 140ms var(--_ease);
   }
 
-  .bp-fs-btn.is-text {
+  .lf-fs-btn.is-text {
     font-size: 0.72rem;
     padding: 0 0.6rem;
   }
 
-  .bp-fs-btn:is(:hover, :focus-visible) {
+  .lf-fs-btn:is(:hover, :focus-visible) {
     border-color: color-mix(in oklab, var(--_accent) 55%, var(--_border));
     background: color-mix(in oklab, var(--_accent) 10%, transparent);
     color: var(--_accent);
     outline: none;
   }
 
-  .bp-fs-btn:active {
+  .lf-fs-btn:active {
     transform: scale(0.95);
   }
 
-  .bp-fs-zoom {
+  .lf-fs-zoom {
     min-width: 3.1rem;
     text-align: center;
     color: var(--_muted);
@@ -565,14 +565,14 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .bp-fs-divider {
+  .lf-fs-divider {
     width: 1px;
     height: 1.05rem;
     margin: 0 0.15rem;
     background: var(--_border);
   }
 
-  .bp-fs-viewport {
+  .lf-fs-viewport {
     position: fixed;
     inset: 0;
     z-index: 1;
@@ -585,11 +585,11 @@
     user-select: none;
   }
 
-  .bp-fs-viewport.is-dragging {
+  .lf-fs-viewport.is-dragging {
     cursor: grabbing;
   }
 
-  .bp-fs-canvas {
+  .lf-fs-canvas {
     position: relative;
     flex-shrink: 0;
     transform-origin: center center;
@@ -597,7 +597,7 @@
     will-change: transform, opacity;
   }
 
-  .bp-fs-pan {
+  .lf-fs-pan {
     width: 100%;
     height: 100%;
     transform-origin: 0 0;
@@ -605,11 +605,11 @@
     will-change: transform;
   }
 
-  .bp-fs-pan.is-dragging {
+  .lf-fs-pan.is-dragging {
     transition: none;
   }
 
-  .bp-fs-canvas :global(.bp-svg) {
+  .lf-fs-canvas :global(.lf-svg) {
     width: 100%;
     height: 100%;
     max-width: none;
@@ -617,32 +617,32 @@
     overflow: visible;
   }
 
-  .bp-fs-canvas :global(.bp-paper) {
+  .lf-fs-canvas :global(.lf-paper) {
     opacity: 0;
   }
 
-  .bp-fs-root:not(.is-inspectable) :global(.bp-part) {
+  .lf-fs-root:not(.is-inspectable) :global(.lf-part) {
     cursor: inherit;
   }
 
-  .bp-fs-root:not(.is-inspectable) :global(.bp-part .bp-href) {
+  .lf-fs-root:not(.is-inspectable) :global(.lf-part .lf-href) {
     cursor: pointer;
   }
 
   @media (width < 640px) {
-    .bp-fs-badge {
+    .lf-fs-badge {
       display: none;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .bp-fs-btn,
-    .bp-fs-pan {
+    .lf-fs-btn,
+    .lf-fs-pan {
       transition: none;
     }
-    .bp-fs-canvas :global(.bp-pulse),
-    .bp-fs-canvas :global(.bp-ping),
-    .bp-fs-canvas :global(.bp-satellite) {
+    .lf-fs-canvas :global(.lf-pulse),
+    .lf-fs-canvas :global(.lf-ping),
+    .lf-fs-canvas :global(.lf-satellite) {
       animation: none;
     }
   }
