@@ -606,8 +606,15 @@
   }
 
   .lf-canvas.is-morphed {
-    opacity: 0;
     pointer-events: none;
+  }
+
+  .lf-canvas.is-morphed :global(.lf-svg > g:not(.lf-paper)) {
+    visibility: hidden;
+  }
+
+  .lf-canvas.is-morphed .lf-expand {
+    opacity: 0;
   }
 
   .lf-stage-host {

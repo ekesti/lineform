@@ -515,6 +515,15 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
       'if (!event.ctrlKey && !event.metaKey) return',
     )
     expect(source).toContain('preventScroll: true')
+
+    const lineformSource = readFileSync(
+      join(import.meta.dir, '../src/lineform.svelte'),
+      'utf8',
+    )
+    expect(lineformSource).toContain(
+      '.lf-canvas.is-morphed :global(.lf-svg > g:not(.lf-paper))',
+    )
+    expect(lineformSource).toContain('visibility: hidden;')
   })
 
   test('ControlsBar renders stepper & layers while InspectorBar owns integrated trace controls', () => {
