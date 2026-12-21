@@ -3,7 +3,7 @@
  * wire-sharing penalties.
  */
 
-import type { Point, Rect, Side } from '#src/ir/index.ts'
+import type { Point, Rect, Side } from '#src/ir'
 
 import {
   pointInRect,
@@ -11,7 +11,7 @@ import {
   segmentRidesRectBorder,
   sideNormal,
   simplifyPolyline,
-} from './geom.ts'
+} from './geom'
 
 const CLEAR = 10
 const BORDER_CLEAR = 14
@@ -34,7 +34,7 @@ export interface AStarRouteInput {
   readonly usedSegments?: ReadonlySet<string>
 }
 
-interface Grid {
+interface _Grid {
   readonly xs: readonly number[]
   readonly ys: readonly number[]
   readonly nx: number
@@ -44,34 +44,34 @@ interface Grid {
   readonly usedSegments: ReadonlySet<string>
 }
 
-interface HeapItem {
+interface _HeapItem {
   readonly state: number
   readonly f: number
 }
 
 class MinHeap {
-  private readonly items: HeapItem[] = []
+  private readonly items: _HeapItem[] = []
 
   get size(): number {
     return this.items.length
   }
 
-  push(item: HeapItem): void {
+  push(item: _HeapItem): void {
     this.items.push(item)
-    this.siftUp(this.items.length - 1)
+    this.sift_up(this.items.length - 1)
   }
 
-  pop(): HeapItem | undefined {
+  pop(): _HeapItem | undefined {
     const [top] = this.items
     const last = this.items.pop()
     if (this.items.length > 0 && last) {
       this.items[0] = last
-      this.siftDown(0)
+      this.sift_down(0)
     }
     return top
   }
 
-  private siftUp(index: number): void {
+  private sift_up(index: number): void {
     let i = index
     while (i > 0) {
       const parent = (i - 1) >> 1
@@ -84,11 +84,11 @@ class MinHeap {
     }
   }
 
-  private siftDown(index: number): void {
+  private sift_down(index: number): void {
     let i = index
     const len = this.items.length
     while (i < len) {
-      const best = this.smallestChild(i, len)
+      const best = this.smallest_child(i, len)
       if (best === i) break
       const curr = this.items[i]
       const child = this.items[best]
@@ -99,16 +99,16 @@ class MinHeap {
     }
   }
 
-  private smallestChild(i: number, len: number): number {
+  private smallest_child(i: number, len: number): number {
     const left = i * 2 + 1
     const right = left + 1
     let best = i
-    if (left < len && this.isLess(left, best)) best = left
-    if (right < len && this.isLess(right, best)) best = right
+    if (left < len && this.is_less(left, best)) best = left
+    if (right < len && this.is_less(right, best)) best = right
     return best
   }
 
-  private isLess(a: number, b: number): boolean {
+  private is_less(a: number, b: number): boolean {
     const ia = this.items[a]
     const ib = this.items[b]
     return ia !== undefined && ib !== undefined && ia.f < ib.f
@@ -127,7 +127,7 @@ export function segmentKey(a: Point, b: Point): string {
   return ordered ? `${ax},${ay}:${bx},${by}` : `${bx},${by}:${ax},${ay}`
 }
 
-function stubPoint(
+function stub_point(
   point: Point,
   side: Side,
   obstacles: readonly Rect[],
@@ -135,19 +135,19 @@ function stubPoint(
   const [nx, ny] = sideNormal(side)
   for (const dist of [CLEAR, 5, 2]) {
     const cand: Point = [point[0] + nx * dist, point[1] + ny * dist]
-    if (!pointHitsAny(cand, obstacles)) return cand
+    if (!point_hits_any(cand, obstacles)) return cand
   }
   return point
 }
 
-function pointHitsAny(point: Point, obstacles: readonly Rect[]): boolean {
+function point_hits_any(point: Point, obstacles: readonly Rect[]): boolean {
   for (const rect of obstacles) {
     if (pointInRect(point, rect, -0.5)) return true
   }
   return false
 }
 
-function dedupeSorted(values: number[]): number[] {
+function dedupe_sorted(values: number[]): number[] {
   values.sort((a, b) => a - b)
   const out: number[] = []
   for (const val of values) {
@@ -159,7 +159,7 @@ function dedupeSorted(values: number[]): number[] {
   return out
 }
 
-function collectCoords(
+function collect_coords(
   s: Point,
   e: Point,
   obstacles: readonly Rect[],
@@ -185,10 +185,10 @@ function collectCoords(
       grp.y + grp.h + BORDER_CORRIDOR,
     )
   }
-  return { xs: dedupeSorted(xs), ys: dedupeSorted(ys) }
+  return { xs: dedupe_sorted(xs), ys: dedupe_sorted(ys) }
 }
 
-function nearestIndex(sorted: readonly number[], value: number): number {
+function nearest_index(sorted: readonly number[], value: number): number {
   let best = 0
   let bestDist = Infinity
   for (let i = 0; i < sorted.length; i += 1) {
@@ -201,7 +201,7 @@ function nearestIndex(sorted: readonly number[], value: number): number {
   return best
 }
 
-function corridorObstacles(
+function corridor_obstacles(
   start: Point,
   end: Point,
   obstacles: readonly Rect[],
@@ -217,7 +217,7 @@ function corridorObstacles(
   )
 }
 
-function segmentClear(
+function segment_clear(
   a: Point,
   b: Point,
   obstacles: readonly Rect[],
@@ -228,7 +228,7 @@ function segmentClear(
   return true
 }
 
-function encodeState(
+function encode_state(
   ix: number,
   iy: number,
   dir: number,
@@ -237,7 +237,7 @@ function encodeState(
   return (iy * nx + ix) * 2 + dir
 }
 
-function decodeState(
+function decode_state(
   state: number,
   nx: number,
 ): { ix: number; iy: number; dir: number } {
@@ -246,7 +246,7 @@ function decodeState(
   return { ix: cell % nx, iy: Math.floor(cell / nx), dir }
 }
 
-function sideToDir(side: Side): number {
+function side_to_dir(side: Side): number {
   return side === 'e' || side === 'w' ? 0 : 1
 }
 
@@ -255,7 +255,7 @@ function heuristic(
   iy: number,
   goalX: number,
   goalY: number,
-  grid: Grid,
+  grid: _Grid,
 ): number {
   const gx = grid.xs[goalX] ?? 0
   const gy = grid.ys[goalY] ?? 0
@@ -264,8 +264,8 @@ function heuristic(
   return Math.abs(gx - cx) + Math.abs(gy - cy)
 }
 
-interface SearchState {
-  readonly grid: Grid
+interface _SearchState {
+  readonly grid: _Grid
   readonly goalX: number
   readonly goalY: number
   readonly goalDir: number
@@ -281,7 +281,7 @@ const DIRS: readonly (readonly [number, number, number])[] = [
   [0, -1, 1],
 ]
 
-function borderRidePenalty(
+function border_ride_penalty(
   fromPt: Point,
   toPt: Point,
   groupBorders: readonly Rect[],
@@ -294,12 +294,12 @@ function borderRidePenalty(
   return 0
 }
 
-function stepCost(
+function step_cost(
   fromPt: Point,
   toPt: Point,
   prevDir: number,
   nextDir: number,
-  grid: Grid,
+  grid: _Grid,
 ): number {
   const dist = Math.abs(toPt[0] - fromPt[0]) + Math.abs(toPt[1] - fromPt[1])
   const bend = prevDir === nextDir ? 0 : BEND_COST
@@ -307,20 +307,23 @@ function stepCost(
     ? SHARE_COST
     : 0
   return (
-    dist + bend + share + borderRidePenalty(fromPt, toPt, grid.groupBorders)
+    dist +
+    bend +
+    share +
+    border_ride_penalty(fromPt, toPt, grid.groupBorders)
   )
 }
 
-function inBounds(nx: number, ny: number, grid: Grid): boolean {
+function in_bounds(nx: number, ny: number, grid: _Grid): boolean {
   return nx >= 0 && nx < grid.nx && ny >= 0 && ny < grid.ny
 }
 
-function gridPoint(grid: Grid, ix: number, iy: number): Point {
+function grid_point(grid: _Grid, ix: number, iy: number): Point {
   return [grid.xs[ix] ?? 0, grid.ys[iy] ?? 0]
 }
 
-function updateRelaxed(
-  search: SearchState,
+function update_relaxed(
+  search: _SearchState,
   state: number,
   nextState: number,
   nx: number,
@@ -335,34 +338,34 @@ function updateRelaxed(
   search.heap.push({ state: nextState, f: tentative + h })
 }
 
-function tryRelaxNeighbor(
-  search: SearchState,
+function try_relax_neighbor(
+  search: _SearchState,
   state: number,
   currG: number,
   delta: readonly [number, number, number],
 ): void {
   const { grid } = search
-  const { ix, iy, dir } = decodeState(state, grid.nx)
+  const { ix, iy, dir } = decode_state(state, grid.nx)
   const nx = ix + delta[0]
   const ny = iy + delta[1]
-  if (!inBounds(nx, ny, grid)) return
-  const fromPt = gridPoint(grid, ix, iy)
-  const toPt = gridPoint(grid, nx, ny)
-  if (!segmentClear(fromPt, toPt, grid.obstacles)) return
-  const nextState = encodeState(nx, ny, delta[2], grid.nx)
-  const cost = stepCost(fromPt, toPt, dir, delta[2], grid)
-  updateRelaxed(search, state, nextState, nx, ny, currG + cost)
+  if (!in_bounds(nx, ny, grid)) return
+  const fromPt = grid_point(grid, ix, iy)
+  const toPt = grid_point(grid, nx, ny)
+  if (!segment_clear(fromPt, toPt, grid.obstacles)) return
+  const nextState = encode_state(nx, ny, delta[2], grid.nx)
+  const cost = step_cost(fromPt, toPt, dir, delta[2], grid)
+  update_relaxed(search, state, nextState, nx, ny, currG + cost)
 }
 
-function reconstructPath(
+function reconstruct_path(
   endState: number,
   parent: Int32Array,
-  grid: Grid,
+  grid: _Grid,
 ): Point[] {
   const rev: Point[] = []
   let curr = endState
   while (curr >= 0) {
-    const { ix, iy } = decodeState(curr, grid.nx)
+    const { ix, iy } = decode_state(curr, grid.nx)
     rev.push([grid.xs[ix] ?? 0, grid.ys[iy] ?? 0])
     curr = parent[curr] ?? -1
   }
@@ -370,7 +373,7 @@ function reconstructPath(
   return rev
 }
 
-function runGridSearch(
+function run_grid_search(
   startStub: Point,
   endStub: Point,
   startSide: Side,
@@ -379,13 +382,13 @@ function runGridSearch(
   groupBorders: readonly Rect[],
   usedSegments: ReadonlySet<string>,
 ): Point[] | undefined {
-  const { xs, ys } = collectCoords(
+  const { xs, ys } = collect_coords(
     startStub,
     endStub,
     obstacles,
     groupBorders,
   )
-  const grid: Grid = {
+  const grid: _Grid = {
     xs,
     ys,
     nx: xs.length,
@@ -397,13 +400,13 @@ function runGridSearch(
   const totalStates = grid.nx * grid.ny * 2
   const gScore = new Float64Array(totalStates).fill(Infinity)
   const parent = new Int32Array(totalStates).fill(-1)
-  const startX = nearestIndex(xs, startStub[0])
-  const startY = nearestIndex(ys, startStub[1])
-  const goalX = nearestIndex(xs, endStub[0])
-  const goalY = nearestIndex(ys, endStub[1])
-  const startDir = sideToDir(startSide)
-  const goalDir = sideToDir(endSide)
-  const startState = encodeState(startX, startY, startDir, grid.nx)
+  const startX = nearest_index(xs, startStub[0])
+  const startY = nearest_index(ys, startStub[1])
+  const goalX = nearest_index(xs, endStub[0])
+  const goalY = nearest_index(ys, endStub[1])
+  const startDir = side_to_dir(startSide)
+  const goalDir = side_to_dir(endSide)
+  const startState = encode_state(startX, startY, startDir, grid.nx)
   const heap = new MinHeap()
   gScore[startState] = 0
   heap.push({
@@ -411,7 +414,7 @@ function runGridSearch(
     f: heuristic(startX, startY, goalX, goalY, grid),
   })
 
-  const search: SearchState = {
+  const search: _SearchState = {
     grid,
     goalX,
     goalY,
@@ -420,69 +423,73 @@ function runGridSearch(
     parent,
     heap,
   }
-  return expandLoop(search)
+  return expand_loop(search)
 }
 
-function isGoalCell(state: number, search: SearchState): boolean {
-  const { ix, iy } = decodeState(state, search.grid.nx)
+function is_goal_cell(state: number, search: _SearchState): boolean {
+  const { ix, iy } = decode_state(state, search.grid.nx)
   return ix === search.goalX && iy === search.goalY
 }
 
-function relaxAll(search: SearchState, state: number, currG: number): void {
+function relax_all(
+  search: _SearchState,
+  state: number,
+  currG: number,
+): void {
   for (const delta of DIRS) {
-    tryRelaxNeighbor(search, state, currG, delta)
+    try_relax_neighbor(search, state, currG, delta)
   }
 }
 
-function stepExpand(
-  search: SearchState,
+function step_expand(
+  search: _SearchState,
   state: number,
 ): Point[] | undefined {
-  if (isGoalCell(state, search)) {
-    return reconstructPath(state, search.parent, search.grid)
+  if (is_goal_cell(state, search)) {
+    return reconstruct_path(state, search.parent, search.grid)
   }
-  relaxAll(search, state, search.gScore[state] ?? Infinity)
+  relax_all(search, state, search.gScore[state] ?? Infinity)
   return undefined
 }
 
-function expandLoop(search: SearchState): Point[] | undefined {
+function expand_loop(search: _SearchState): Point[] | undefined {
   let expanded = 0
   while (search.heap.size > 0 && expanded < MAX_EXPANSIONS) {
     const item = search.heap.pop()
     if (!item) break
-    const found = stepExpand(search, item.state)
+    const found = step_expand(search, item.state)
     if (found) return found
     expanded += 1
   }
   return undefined
 }
 
-function pathClearsAll(
+function path_clears_all(
   points: readonly Point[],
   obstacles: readonly Rect[],
 ): boolean {
   for (let i = 0; i < points.length - 1; i += 1) {
     const a = points[i]
     const b = points[i + 1]
-    if (a && b && !segmentClear(a, b, obstacles)) return false
+    if (a && b && !segment_clear(a, b, obstacles)) return false
   }
   return true
 }
 
-function tryCorridorSearch(
+function try_corridor_search(
   startStub: Point,
   endStub: Point,
   input: AStarRouteInput,
   used: ReadonlySet<string>,
 ): Point[] | undefined {
   const borders = input.groupBorders ?? []
-  const localObs = corridorObstacles(
+  const localObs = corridor_obstacles(
     startStub,
     endStub,
     input.obstacles,
     100,
   )
-  const localPath = runGridSearch(
+  const localPath = run_grid_search(
     startStub,
     endStub,
     input.startSide,
@@ -491,10 +498,10 @@ function tryCorridorSearch(
     borders,
     used,
   )
-  if (localPath && pathClearsAll(localPath, input.obstacles)) {
+  if (localPath && path_clears_all(localPath, input.obstacles)) {
     return localPath
   }
-  return runGridSearch(
+  return run_grid_search(
     startStub,
     endStub,
     input.startSide,
@@ -511,9 +518,13 @@ function tryCorridorSearch(
  */
 export function routeAStar(input: AStarRouteInput): Point[] | undefined {
   const used = input.usedSegments ?? new Set<string>()
-  const startStub = stubPoint(input.start, input.startSide, input.obstacles)
-  const endStub = stubPoint(input.end, input.endSide, input.obstacles)
-  const chosen = tryCorridorSearch(startStub, endStub, input, used)
+  const startStub = stub_point(
+    input.start,
+    input.startSide,
+    input.obstacles,
+  )
+  const endStub = stub_point(input.end, input.endSide, input.obstacles)
+  const chosen = try_corridor_search(startStub, endStub, input, used)
   return chosen
     ? simplifyPolyline([input.start, ...chosen, input.end])
     : undefined

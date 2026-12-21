@@ -3,11 +3,11 @@
  * optical centering, link cues, and node micro-badge pills.
  */
 
-import type { Align, PlannedPart, Rect } from '../ir/index.ts'
-import { badgeWidthPx } from '../route/geom.ts'
-import { escapeXml, fmt, formatAttrs } from './escape.ts'
+import type { Align, PlannedPart, Rect } from '../ir'
+import { badgeWidthPx } from '../route/geom'
+import { escapeXml, fmt, formatAttrs } from './escape'
 
-interface TextBox {
+interface _TextBox {
   readonly x: number
   readonly y: number
   readonly w: number
@@ -15,21 +15,21 @@ interface TextBox {
   readonly centerY: number
 }
 
-interface TypographyMetrics {
+interface _TypographyMetrics {
   readonly labelLh: number
   readonly noteLh: number
   readonly gap: number
 }
 
-function splitLines(text: string | undefined): readonly string[] {
+function split_lines(text: string | undefined): readonly string[] {
   return text ? text.split('\n') : []
 }
 
-function storeCapRy(h: number): number {
+function store_cap_ry(h: number): number {
   return Math.min(10, Math.max(4, h * 0.14))
 }
 
-function computeBusTextBox(rect: Rect): TextBox {
+function compute_bus_text_box(rect: Rect): _TextBox {
   const reserve = rect.w >= 32 && rect.h >= 12 ? 24 : 0
   const w = Math.max(12, rect.w - reserve)
   return {
@@ -41,14 +41,14 @@ function computeBusTextBox(rect: Rect): TextBox {
   }
 }
 
-function computeChipTextBox(rect: Rect): TextBox {
+function compute_chip_text_box(rect: Rect): _TextBox {
   const x = rect.x + 8
   const w = Math.max(12, rect.w - 16)
   return { x, y: rect.y, w, h: rect.h, centerY: rect.y + rect.h / 2 }
 }
 
-function computeStoreTextBox(rect: Rect): TextBox {
-  const ry = storeCapRy(rect.h)
+function compute_store_text_box(rect: Rect): _TextBox {
+  const ry = store_cap_ry(rect.h)
   const centerY = rect.y + ry + (rect.h - ry) / 2
   return {
     x: rect.x + 6,
@@ -59,7 +59,7 @@ function computeStoreTextBox(rect: Rect): TextBox {
   }
 }
 
-function computeCardsTextBox(rect: Rect): TextBox {
+function compute_cards_text_box(rect: Rect): _TextBox {
   const inset = 6
   const w = Math.max(12, rect.w - inset)
   const h = Math.max(12, rect.h - inset)
@@ -72,7 +72,7 @@ function computeCardsTextBox(rect: Rect): TextBox {
   }
 }
 
-function computePlateTextBox(rect: Rect, noted: boolean): TextBox {
+function compute_plate_text_box(rect: Rect, noted: boolean): _TextBox {
   const blockH = noted ? 30 : 18
   const y = rect.y + rect.h - blockH - 4
   return {
@@ -85,15 +85,15 @@ function computePlateTextBox(rect: Rect, noted: boolean): TextBox {
 }
 
 const SHAPE_TEXT_BOX: Readonly<
-  Partial<Record<PlannedPart['shape'], (rect: Rect) => TextBox>>
+  Partial<Record<PlannedPart['shape'], (rect: Rect) => _TextBox>>
 > = {
-  store: computeStoreTextBox,
-  bus: computeBusTextBox,
-  chip: computeChipTextBox,
-  cards: computeCardsTextBox,
+  store: compute_store_text_box,
+  bus: compute_bus_text_box,
+  chip: compute_chip_text_box,
+  cards: compute_cards_text_box,
 }
 
-function defaultTextBox(rect: Rect): TextBox {
+function default_text_box(rect: Rect): _TextBox {
   return {
     x: rect.x + 6,
     y: rect.y + 4,
@@ -103,33 +103,33 @@ function defaultTextBox(rect: Rect): TextBox {
   }
 }
 
-function resolveShapeBoxBuilder(
+function resolve_shape_box_builder(
   part: PlannedPart,
-): ((rect: Rect) => TextBox) | undefined {
+): ((rect: Rect) => _TextBox) | undefined {
   if (part.shape === 'store' && part.plane) return undefined
   return SHAPE_TEXT_BOX[part.shape]
 }
 
-function computeTextBox(part: PlannedPart): TextBox {
-  if (isIsoPlate(part)) {
-    return computePlateTextBox(part.rect, Boolean(part.note))
+function compute_text_box(part: PlannedPart): _TextBox {
+  if (is_iso_plate(part)) {
+    return compute_plate_text_box(part.rect, Boolean(part.note))
   }
-  const builder = resolveShapeBoxBuilder(part)
-  return builder ? builder(part.rect) : defaultTextBox(part.rect)
+  const builder = resolve_shape_box_builder(part)
+  return builder ? builder(part.rect) : default_text_box(part.rect)
 }
 
-function isIsoPlate(part: PlannedPart): boolean {
+function is_iso_plate(part: PlannedPart): boolean {
   return part.shape === 'plate' && Boolean(part.plane)
 }
 
-function resolveAlign(part: PlannedPart): 'start' | 'center' | 'end' {
+function resolve_align(part: PlannedPart): 'start' | 'center' | 'end' {
   if (part.align === 'start' || part.align === 'end') return part.align
-  if (part.align === undefined && isIsoPlate(part)) return 'start'
+  if (part.align === undefined && is_iso_plate(part)) return 'start'
   return 'center'
 }
 
-function resolveAnchorX(
-  box: TextBox,
+function resolve_anchor_x(
+  box: _TextBox,
   align: 'start' | 'center' | 'end',
 ): { readonly x: number; readonly anchor: 'start' | 'middle' | 'end' } {
   if (align === 'start') return { x: box.x + 4, anchor: 'start' }
@@ -137,14 +137,17 @@ function resolveAnchorX(
   return { x: box.x + box.w / 2, anchor: 'middle' }
 }
 
-function resolveMetrics(boxH: number, hasBoth: boolean): TypographyMetrics {
+function resolve_metrics(
+  boxH: number,
+  hasBoth: boolean,
+): _TypographyMetrics {
   if (hasBoth && boxH <= 34) {
     return { labelLh: 13, noteLh: 11, gap: 1 }
   }
   return { labelLh: 16, noteLh: 13, gap: 2 }
 }
 
-function renderLinesContent(
+function render_lines_content(
   lines: readonly string[],
   x: number,
   lh: number,
@@ -176,11 +179,11 @@ export interface GlyphTextOptions {
   readonly halo?: boolean
 }
 
-function toLines(text: string | readonly string[]): readonly string[] {
+function to_lines(text: string | readonly string[]): readonly string[] {
   return typeof text === 'string' ? [text] : text
 }
 
-function glyphTextClass(
+function glyph_text_class(
   className: string,
   anchor: 'start' | 'middle' | 'end' | undefined,
   halo: boolean,
@@ -191,7 +194,7 @@ function glyphTextClass(
   return parts.join(' ')
 }
 
-function explicitAnchor(
+function explicit_anchor(
   anchor: 'start' | 'middle' | 'end' | undefined,
 ): 'start' | 'end' | undefined {
   return anchor === 'start' || anchor === 'end' ? anchor : undefined
@@ -203,17 +206,17 @@ function explicitAnchor(
  * stroke fill`) by default (`halo: true`).
  */
 export function renderGlyphText(options: GlyphTextOptions): string {
-  const lines = toLines(options.text)
+  const lines = to_lines(options.text)
   if (lines.length === 0) return ''
   const halo = options.halo ?? true
   const attrs = formatAttrs({
-    'class': glyphTextClass(options.className, options.anchor, halo),
+    'class': glyph_text_class(options.className, options.anchor, halo),
     'x': fmt(options.x),
     'y': fmt(options.y),
-    'text-anchor': explicitAnchor(options.anchor),
+    'text-anchor': explicit_anchor(options.anchor),
     'transform': options.transform,
   })
-  const inner = renderLinesContent(
+  const inner = render_lines_content(
     lines,
     options.x,
     options.lineHeight ?? 14,
@@ -221,24 +224,24 @@ export function renderGlyphText(options: GlyphTextOptions): string {
   return `<text${attrs}>${inner}</text>`
 }
 
-interface TextLayout {
+interface _TextLayout {
   readonly labelLines: readonly string[]
   readonly noteLines: readonly string[]
-  readonly metrics: TypographyMetrics
+  readonly metrics: _TypographyMetrics
   readonly labelFirstY: number
   readonly noteFirstY: number
 }
 
-function computeTextLayout(
+function compute_text_layout(
   label: string | undefined,
   note: string | undefined,
   boxH: number,
   centerY: number,
-): TextLayout {
-  const labelLines = splitLines(label)
-  const noteLines = splitLines(note)
+): _TextLayout {
+  const labelLines = split_lines(label)
+  const noteLines = split_lines(note)
   const hasBoth = labelLines.length > 0 && noteLines.length > 0
-  const metrics = resolveMetrics(boxH, hasBoth)
+  const metrics = resolve_metrics(boxH, hasBoth)
   const labelH = labelLines.length * metrics.labelLh
   const noteH = noteLines.length * metrics.noteLh
   const gap = hasBoth ? metrics.gap : 0
@@ -261,12 +264,12 @@ function computeTextLayout(
 export function renderWordsInBox(
   label: string | undefined,
   note: string | undefined,
-  box: TextBox,
+  box: _TextBox,
   align: 'start' | 'center' | 'end',
 ): string {
   if (!label && !note) return ''
-  const layout = computeTextLayout(label, note, box.h, box.centerY)
-  const { x, anchor } = resolveAnchorX(box, align)
+  const layout = compute_text_layout(label, note, box.h, box.centerY)
+  const { x, anchor } = resolve_anchor_x(box, align)
   const labelEl = renderGlyphText({
     text: layout.labelLines,
     x,
@@ -286,12 +289,12 @@ export function renderWordsInBox(
   return `${labelEl}${noteEl}`
 }
 
-function renderSmallStateLabel(part: PlannedPart): string {
+function render_small_state_label(part: PlannedPart): string {
   if (!part.label) return ''
   const cx = part.rect.x + part.rect.w / 2
   const y = part.rect.y + part.rect.h + 11
   return renderGlyphText({
-    text: splitLines(part.label),
+    text: split_lines(part.label),
     x: cx,
     y,
     lineHeight: 13,
@@ -300,7 +303,7 @@ function renderSmallStateLabel(part: PlannedPart): string {
   })
 }
 
-function isSmallStateCircle(part: PlannedPart): boolean {
+function is_small_state_circle(part: PlannedPart): boolean {
   return (
     part.shape === 'circle' &&
     part.state !== undefined &&
@@ -314,12 +317,12 @@ function isSmallStateCircle(part: PlannedPart): boolean {
  */
 export function renderPartWords(part: PlannedPart): string {
   if (part.shape === 'record' || part.shape === 'packet') return ''
-  if (isSmallStateCircle(part)) return renderSmallStateLabel(part)
+  if (is_small_state_circle(part)) return render_small_state_label(part)
   return renderWordsInBox(
     part.label,
     part.note,
-    computeTextBox(part),
-    resolveAlign(part),
+    compute_text_box(part),
+    resolve_align(part),
   )
 }
 

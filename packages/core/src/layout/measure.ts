@@ -9,14 +9,10 @@ import type {
   ResolvedPortSpec,
   ResolvedShapeNode,
   ShapeKind,
-} from '#src/ir/index.ts'
-import { MARGIN, UNIT } from '#src/route/index.ts'
+} from '#src/ir'
+import { MARGIN, UNIT } from '#src/route'
 
-import type {
-  MeasureContext,
-  MeasuredChild,
-  MeasuredNode,
-} from './types.ts'
+import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 
 const CHAR_WIDTH = 0.43
 const NOTE_CHAR_WIDTH = 0.34
@@ -64,11 +60,11 @@ export function estimateTextWidth(
   return maxLen * charWidth
 }
 
-function lineCount(text: string | undefined): number {
+function line_count(text: string | undefined): number {
   return text ? text.split('\n').length : 1
 }
 
-function countSidePorts(ports: readonly ResolvedPortSpec[]): {
+function count_side_ports(ports: readonly ResolvedPortSpec[]): {
   horiz: number
   vert: number
 } {
@@ -81,22 +77,22 @@ function countSidePorts(ports: readonly ResolvedPortSpec[]): {
   return { horiz, vert }
 }
 
-function portMinSize(ports: readonly ResolvedPortSpec[]): Point {
+function port_min_size(ports: readonly ResolvedPortSpec[]): Point {
   if (ports.length === 0) return [0, 0]
-  const { horiz, vert } = countSidePorts(ports)
+  const { horiz, vert } = count_side_ports(ports)
   const w = horiz > 0 ? (horiz + 1) * PORT_SPACING : 0
   const h = vert > 0 ? (vert + 1) * PORT_SPACING : 0
   return [w, h]
 }
 
-interface ShapeBaseMetric {
+interface _ShapeBaseMetric {
   readonly minW: number
   readonly minH: number
   readonly padX: number
   readonly noteExtraH: number
 }
 
-const SHAPE_METRICS: Record<ShapeKind, ShapeBaseMetric> = {
+const SHAPE_METRICS: Record<ShapeKind, _ShapeBaseMetric> = {
   box: { minW: 4, minH: 2, padX: 1.4, noteExtraH: 0.5 },
   plate: { minW: 6, minH: 6, padX: 1.5, noteExtraH: 0.5 },
   store: { minW: 4, minH: 2.5, padX: 1.4, noteExtraH: 0.5 },
@@ -112,45 +108,45 @@ const SHAPE_METRICS: Record<ShapeKind, ShapeBaseMetric> = {
   packet: { minW: 12, minH: 2.5, padX: 1.2, noteExtraH: 0.5 },
 }
 
-function hrefPad(node: ResolvedShapeNode): number {
+function href_pad(node: ResolvedShapeNode): number {
   return node.href ? HREF_EXTRA_W : 0
 }
 
-function textWidthForNode(node: ResolvedShapeNode): number {
+function text_width_for_node(node: ResolvedShapeNode): number {
   const labelW = estimateTextWidth(node.label, CHAR_WIDTH)
   const noteW = estimateTextWidth(node.note, NOTE_CHAR_WIDTH)
   return Math.max(labelW, noteW)
 }
 
-function isCompactStateCircle(node: ResolvedShapeNode): boolean {
+function is_compact_state_circle(node: ResolvedShapeNode): boolean {
   const isMarker = node.state === 'initial' || node.state === 'terminal'
   return isMarker && !node.label && !node.note
 }
 
-function measureCircleSize(node: ResolvedShapeNode): Point {
-  if (isCompactStateCircle(node)) return [1, 1]
-  const textW = textWidthForNode(node) + hrefPad(node)
+function measure_circle_size(node: ResolvedShapeNode): Point {
+  if (is_compact_state_circle(node)) return [1, 1]
+  const textW = text_width_for_node(node) + href_pad(node)
   const extraH = node.note ? 0.5 : 0
   const diam = snapHalf(Math.max(2.5, textW + 1.0, 2.5 + extraH))
   return [diam, diam]
 }
 
-function barWidth(node: ResolvedShapeNode): number {
+function bar_width(node: ResolvedShapeNode): number {
   if (node.from !== undefined && node.to !== undefined) {
     return Math.max(0.5, Math.abs(node.to - node.from))
   }
-  return Math.max(4, textWidthForNode(node) + 0.8 + hrefPad(node))
+  return Math.max(4, text_width_for_node(node) + 0.8 + href_pad(node))
 }
 
-function measureBarSize(node: ResolvedShapeNode): Point {
+function measure_bar_size(node: ResolvedShapeNode): Point {
   const h = node.note ? 1.5 + SHAPE_METRICS.bar.noteExtraH : 1.5
-  return [snapHalf(barWidth(node)), h]
+  return [snapHalf(bar_width(node)), h]
 }
 
-function measureDiamondSize(node: ResolvedShapeNode): Point {
-  const textW = textWidthForNode(node) + hrefPad(node)
-  const [portW, portH] = portMinSize(node.ports)
-  const lines = lineCount(node.label)
+function measure_diamond_size(node: ResolvedShapeNode): Point {
+  const textW = text_width_for_node(node) + href_pad(node)
+  const [portW, portH] = port_min_size(node.ports)
+  const lines = line_count(node.label)
   const noteH = node.note ? SHAPE_METRICS.diamond.noteExtraH : 0
   const textH = lines * 0.85 + noteH + 0.55
   const w = snapHalf(Math.max(5, textW * 1.45 + 1.2, portW))
@@ -158,35 +154,35 @@ function measureDiamondSize(node: ResolvedShapeNode): Point {
   return [w, h]
 }
 
-function fieldRowText(field: FieldEntry): string {
+function field_row_text(field: FieldEntry): string {
   return field.type ? `${field.name}  ${field.type}` : field.name
 }
 
-function maxRecordFieldWidth(fields: readonly FieldEntry[]): number {
+function max_record_field_width(fields: readonly FieldEntry[]): number {
   let maxW = 0
   for (const field of fields) {
     maxW = Math.max(
       maxW,
-      estimateTextWidth(fieldRowText(field), FIELD_CHAR_WIDTH),
+      estimateTextWidth(field_row_text(field), FIELD_CHAR_WIDTH),
     )
   }
   return maxW
 }
 
-function measureRecordSize(node: ResolvedShapeNode): Point {
+function measure_record_size(node: ResolvedShapeNode): Point {
   const fields = node.parsedFields ?? []
   const headerH = node.label ? RECORD_HEADER_H : 0
   const rowsH = fields.length * RECORD_ROW_H
   const textW = Math.max(
     estimateTextWidth(node.label, CHAR_WIDTH),
-    maxRecordFieldWidth(fields),
+    max_record_field_width(fields),
   )
-  const w = snapHalf(Math.max(5, textW + 1.6 + hrefPad(node)))
+  const w = snapHalf(Math.max(5, textW + 1.6 + href_pad(node)))
   const h = snapHalf(Math.max(2.5, headerH + rowsH))
   return [w, h]
 }
 
-function packetTotalBits(fields: readonly FieldEntry[]): number {
+function packet_total_bits(fields: readonly FieldEntry[]): number {
   let total = 0
   for (const field of fields) {
     total += Math.max(1, field.bits ?? 8)
@@ -194,7 +190,7 @@ function packetTotalBits(fields: readonly FieldEntry[]): number {
   return Math.max(1, total)
 }
 
-function packetNeededWidth(
+function packet_needed_width(
   fields: readonly FieldEntry[],
   totalBits: number,
 ): number {
@@ -210,23 +206,23 @@ function packetNeededWidth(
   return needed
 }
 
-function measurePacketSize(node: ResolvedShapeNode): Point {
+function measure_packet_size(node: ResolvedShapeNode): Point {
   const fields = node.parsedFields ?? []
   const baseH = node.note ? 3 : 2.5
   if (fields.length === 0) return [12, baseH]
-  const totalBits = packetTotalBits(fields)
+  const totalBits = packet_total_bits(fields)
   const labelMin =
-    estimateTextWidth(node.label, CHAR_WIDTH) + 2 + hrefPad(node)
-  const rawW = Math.max(labelMin, packetNeededWidth(fields, totalBits))
+    estimateTextWidth(node.label, CHAR_WIDTH) + 2 + href_pad(node)
+  const rawW = Math.max(labelMin, packet_needed_width(fields, totalBits))
   const w = snapHalf(Math.max(12, Math.min(28, rawW)))
   return [w, baseH]
 }
 
-function measureStandardShape(node: ResolvedShapeNode): Point {
+function measure_standard_shape(node: ResolvedShapeNode): Point {
   const metric = SHAPE_METRICS[node.shape]
-  const textW = textWidthForNode(node) + hrefPad(node)
-  const [portW, portH] = portMinSize(node.ports)
-  const lines = lineCount(node.label)
+  const textW = text_width_for_node(node) + href_pad(node)
+  const [portW, portH] = port_min_size(node.ports)
+  const lines = line_count(node.label)
   const extraLinesH = Math.max(0, lines - 1) * 0.75
   const noteH = node.note ? metric.noteExtraH : 0
   const cardsPad = node.shape === 'cards' ? CARDS_STACK_PAD : 0
@@ -242,11 +238,11 @@ function measureStandardShape(node: ResolvedShapeNode): Point {
 const CUSTOM_SHAPE_SIZERS: Partial<
   Record<ShapeKind, (node: ResolvedShapeNode) => Point>
 > = {
-  circle: measureCircleSize,
-  bar: measureBarSize,
-  diamond: measureDiamondSize,
-  record: measureRecordSize,
-  packet: measurePacketSize,
+  circle: measure_circle_size,
+  bar: measure_bar_size,
+  diamond: measure_diamond_size,
+  record: measure_record_size,
+  packet: measure_packet_size,
 }
 
 /**
@@ -256,10 +252,10 @@ const CUSTOM_SHAPE_SIZERS: Partial<
 export function measureShapeSize(node: ResolvedShapeNode): Point {
   if (node.size) return [node.size[0], node.size[1]]
   const custom = CUSTOM_SHAPE_SIZERS[node.shape]
-  return custom ? custom(node) : measureStandardShape(node)
+  return custom ? custom(node) : measure_standard_shape(node)
 }
 
-function measurePlateChildren(
+function measure_plate_children(
   node: ResolvedShapeNode,
   ctx: MeasureContext,
 ): { children: MeasuredChild[]; contentW: number; contentH: number } {
@@ -277,7 +273,7 @@ function measurePlateChildren(
   return { children: out, contentW: maxW, contentH }
 }
 
-function offsetPlateChildren(
+function offset_plate_children(
   children: readonly MeasuredChild[],
   padX: number,
   padTop: number,
@@ -289,7 +285,7 @@ function offsetPlateChildren(
   }))
 }
 
-function measureCompositePlate(
+function measure_composite_plate(
   node: ResolvedShapeNode,
   ctx: MeasureContext,
 ): MeasuredNode {
@@ -297,7 +293,7 @@ function measureCompositePlate(
   const titleRoom = (node.label ? 1.25 : 0) + (node.note ? 0.5 : 0)
   const padTop = pad
   const padBottom = pad + titleRoom
-  const { children, contentW, contentH } = measurePlateChildren(node, ctx)
+  const { children, contentW, contentH } = measure_plate_children(node, ctx)
   const minW = Math.max(6, estimateTextWidth(node.label) + 2)
   const autoW = snapHalf(Math.max(minW, contentW + pad * 2))
   const autoH = snapHalf(Math.max(6, contentH + padTop + padBottom))
@@ -307,7 +303,7 @@ function measureCompositePlate(
     node,
     w,
     h,
-    children: offsetPlateChildren(children, pad, padTop),
+    children: offset_plate_children(children, pad, padTop),
   }
 }
 
@@ -320,7 +316,7 @@ export function measureShape(
   ctx: MeasureContext,
 ): MeasuredNode {
   if (node.shape === 'plate' && node.children.length > 0) {
-    return measureCompositePlate(node, ctx)
+    return measure_composite_plate(node, ctx)
   }
   const [w, h] = measureShapeSize(node)
   return { node, w, h, children: [] }

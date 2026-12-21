@@ -25,7 +25,7 @@ import type {
   BlueprintLabels,
   BlueprintProps,
   ResolvedBlueprintLabels,
-} from './types.ts'
+} from './types'
 
 /**
  * Interactive Blueprint SVG target identified from a DOM event.
@@ -49,7 +49,7 @@ export interface ElementLike {
   querySelectorAll(selector: string): Iterable<ElementLike>
 }
 
-interface ClosestCapable {
+interface _ClosestCapable {
   closest(
     selector: string,
   ): { getAttribute(name: string): string | null } | null
@@ -76,7 +76,7 @@ const DEFAULT_LABELS: ResolvedBlueprintLabels = {
   openLink: 'Open',
 }
 
-function stripUndefined<T extends object>(obj: T): Partial<T> {
+function strip_undefined<T extends object>(obj: T): Partial<T> {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(obj)) {
     if (value !== undefined) out[key] = value
@@ -91,13 +91,13 @@ export function resolveLabels(
   labels?: BlueprintLabels,
 ): ResolvedBlueprintLabels {
   if (!labels) return DEFAULT_LABELS
-  return { ...DEFAULT_LABELS, ...stripUndefined(labels) }
+  return { ...DEFAULT_LABELS, ...strip_undefined(labels) }
 }
 
-function buildInlineSpec(props: BlueprintProps): BlueprintSpec {
+function build_inline_spec(props: BlueprintProps): BlueprintSpec {
   const variant: Variant | undefined =
     typeof props.variant === 'string' ? props.variant : undefined
-  const fields = stripUndefined({
+  const fields = strip_undefined({
     title: props.title,
     label: props.label,
     variant,
@@ -117,12 +117,12 @@ function buildInlineSpec(props: BlueprintProps): BlueprintSpec {
   return { ...fields, nodes: props.nodes ?? [] }
 }
 
-function mergeCompileOptions(
+function merge_compile_options(
   props: BlueprintProps,
   options?: CompileOptions,
 ): CompileOptions {
   return {
-    ...stripUndefined({
+    ...strip_undefined({
       variant: props.variant,
       theme: props.theme,
       accent: props.accent,
@@ -132,7 +132,7 @@ function mergeCompileOptions(
   }
 }
 
-function resolveAccentVar(
+function resolve_accent_var(
   accent: ColorValue | undefined,
 ): string | undefined {
   if (accent === undefined || accent === 'accent') return undefined
@@ -140,7 +140,7 @@ function resolveAccentVar(
   return isSafeCssColor(accent) ? `--_accent:${accent.trim()}` : undefined
 }
 
-function themePaletteDecls(
+function theme_palette_decls(
   themeName: string | undefined,
   customThemes?: Readonly<Record<string, BlueprintTheme>>,
 ): string[] {
@@ -162,8 +162,8 @@ export function resolveFigureThemeStyle(
   accent: ColorValue | undefined,
   customThemes?: Readonly<Record<string, BlueprintTheme>>,
 ): string | undefined {
-  const decls = themePaletteDecls(themeName, customThemes)
-  const accentDecl = resolveAccentVar(accent)
+  const decls = theme_palette_decls(themeName, customThemes)
+  const accentDecl = resolve_accent_var(accent)
   if (accentDecl) decls.push(accentDecl)
   return decls.length > 0 ? decls.join(';') : undefined
 }
@@ -176,11 +176,11 @@ export function resolveBlueprintInput(
   props: BlueprintProps,
   options?: CompileOptions,
 ): CompileResult {
-  const compileOpts = mergeCompileOptions(props, options)
+  const compileOpts = merge_compile_options(props, options)
   if (props.source !== undefined) {
     return compileBlueprint(props.source, compileOpts)
   }
-  const spec = props.spec ?? buildInlineSpec(props)
+  const spec = props.spec ?? build_inline_spec(props)
   return compileBlueprint(spec, compileOpts)
 }
 
@@ -197,7 +197,7 @@ export function createInitialInteraction(
   return goToStep(base, initialStep)
 }
 
-function hasClosest(value: unknown): value is ClosestCapable {
+function has_closest(value: unknown): value is _ClosestCapable {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -206,8 +206,8 @@ function hasClosest(value: unknown): value is ClosestCapable {
   )
 }
 
-function readClosestAttr(
-  node: ClosestCapable,
+function read_closest_attr(
+  node: _ClosestCapable,
   selector: string,
   attr: string,
 ): string | undefined {
@@ -223,10 +223,10 @@ function readClosestAttr(
 export function findBlueprintTarget(
   target: EventTarget | null,
 ): BlueprintTarget | undefined {
-  if (!hasClosest(target)) return undefined
-  const partId = readClosestAttr(target, '[data-bp-id]', 'data-bp-id')
+  if (!has_closest(target)) return undefined
+  const partId = read_closest_attr(target, '[data-bp-id]', 'data-bp-id')
   if (partId !== undefined) return { kind: 'part', id: partId }
-  const wireId = readClosestAttr(target, '[data-bp-wire]', 'data-bp-wire')
+  const wireId = read_closest_attr(target, '[data-bp-wire]', 'data-bp-wire')
   if (wireId !== undefined) return { kind: 'wire', id: wireId }
   return undefined
 }
@@ -235,7 +235,7 @@ export function findBlueprintTarget(
  * Returns `true` when `target` is inside an interactive link (`a[href]`).
  */
 export function isInsideLink(target: EventTarget | null): boolean {
-  if (!hasClosest(target)) return false
+  if (!has_closest(target)) return false
   return target.closest('a[href]') !== null
 }
 
@@ -251,7 +251,7 @@ export function findClickablePartId(
   return found?.kind === 'part' ? found.id : undefined
 }
 
-function syncLayerFlag(
+function sync_layer_flag(
   el: ElementLike,
   hiddenLayers: ReadonlySet<string>,
 ): void {
@@ -260,12 +260,15 @@ function syncLayerFlag(
   el.classList.toggle('is-hidden-layer', hidden)
 }
 
-function isTargetPart(id: string, snapshot: InteractionSnapshot): boolean {
+function is_target_part(
+  id: string,
+  snapshot: InteractionSnapshot,
+): boolean {
   if (snapshot.pinnedPart !== undefined) return snapshot.pinnedPart === id
   return snapshot.hoveredPart === id
 }
 
-function syncParts(
+function sync_parts(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
@@ -274,13 +277,13 @@ function syncParts(
     const lit = snapshot.activeParts.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-pinned', snapshot.pinnedPart === id)
-    el.classList.toggle('is-target', isTargetPart(id, snapshot))
+    el.classList.toggle('is-target', is_target_part(id, snapshot))
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
-    syncLayerFlag(el, snapshot.hiddenLayers)
+    sync_layer_flag(el, snapshot.hiddenLayers)
   }
 }
 
-function syncWires(
+function sync_wires(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
@@ -289,11 +292,11 @@ function syncWires(
     const lit = snapshot.activeWires.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
-    syncLayerFlag(el, snapshot.hiddenLayers)
+    sync_layer_flag(el, snapshot.hiddenLayers)
   }
 }
 
-function groupHasActivePart(
+function group_has_active_part(
   groupId: string,
   activeParts: ReadonlySet<string>,
 ): boolean {
@@ -305,20 +308,20 @@ function groupHasActivePart(
   return false
 }
 
-function syncGroups(
+function sync_groups(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
   for (const el of svgEl.querySelectorAll('[data-bp-group]')) {
     const id = el.getAttribute('data-bp-group') ?? ''
-    const lit = groupHasActivePart(id, snapshot.activeParts)
+    const lit = group_has_active_part(id, snapshot.activeParts)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
-    syncLayerFlag(el, snapshot.hiddenLayers)
+    sync_layer_flag(el, snapshot.hiddenLayers)
   }
 }
 
-function syncLifelines(
+function sync_lifelines(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
@@ -327,11 +330,11 @@ function syncLifelines(
     const lit = snapshot.activeParts.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
-    syncLayerFlag(el, snapshot.hiddenLayers)
+    sync_layer_flag(el, snapshot.hiddenLayers)
   }
 }
 
-function syncFrames(
+function sync_frames(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
@@ -340,16 +343,16 @@ function syncFrames(
     const lit = snapshot.activeParts.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
-    syncLayerFlag(el, snapshot.hiddenLayers)
+    sync_layer_flag(el, snapshot.hiddenLayers)
   }
 }
 
-function syncOtherLayers(
+function sync_other_layers(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
   for (const el of svgEl.querySelectorAll('[data-bp-layer]')) {
-    syncLayerFlag(el, snapshot.hiddenLayers)
+    sync_layer_flag(el, snapshot.hiddenLayers)
   }
 }
 
@@ -364,24 +367,24 @@ export function syncSvgClasses(
 ): void {
   if (!svgEl) return
   svgEl.classList.toggle('has-focus', snapshot.dimmed)
-  syncParts(svgEl, snapshot)
-  syncWires(svgEl, snapshot)
-  syncGroups(svgEl, snapshot)
-  syncLifelines(svgEl, snapshot)
-  syncFrames(svgEl, snapshot)
-  syncOtherLayers(svgEl, snapshot)
+  sync_parts(svgEl, snapshot)
+  sync_wires(svgEl, snapshot)
+  sync_groups(svgEl, snapshot)
+  sync_lifelines(svgEl, snapshot)
+  sync_frames(svgEl, snapshot)
+  sync_other_layers(svgEl, snapshot)
 }
 
-function hasInspectorText(info: InspectorInfo): boolean {
+function has_inspector_text(info: InspectorInfo): boolean {
   return Boolean(info.detail ?? info.note ?? info.href)
 }
 
-function hasInspectorMeta(info: InspectorInfo): boolean {
+function has_inspector_meta(info: InspectorInfo): boolean {
   if (info.fields && info.fields.length > 0) return true
   return Boolean(info.color ?? info.badge ?? info.state)
 }
 
-function hasInspectorRelations(info: InspectorInfo): boolean {
+function has_inspector_relations(info: InspectorInfo): boolean {
   return (
     info.ports.length > 0 ||
     info.incoming.length > 0 ||
@@ -398,9 +401,9 @@ export function hasInspectorContent(
 ): info is InspectorInfo {
   if (!info) return false
   return (
-    hasInspectorText(info) ||
-    hasInspectorMeta(info) ||
-    hasInspectorRelations(info)
+    has_inspector_text(info) ||
+    has_inspector_meta(info) ||
+    has_inspector_relations(info)
   )
 }
 

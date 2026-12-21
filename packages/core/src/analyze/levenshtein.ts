@@ -3,7 +3,7 @@
  * compiler "did you mean ...?" diagnostics and fix suggestions.
  */
 
-function cellValue(
+function cell_value(
   prev: readonly number[],
   curr: readonly number[],
   j: number,
@@ -15,7 +15,7 @@ function cellValue(
   return Math.min(del, Math.min(ins, sub))
 }
 
-function fillRow(
+function fill_row(
   prev: readonly number[],
   curr: number[],
   aChar: number,
@@ -26,14 +26,14 @@ function fillRow(
   let rowMin = rowIdx
   for (let j = 1; j <= b.length; j += 1) {
     const cost = aChar === b.charCodeAt(j - 1) ? 0 : 1
-    const val = cellValue(prev, curr, j, cost)
+    const val = cell_value(prev, curr, j, cost)
     curr[j] = val
     rowMin = Math.min(rowMin, val)
   }
   return rowMin
 }
 
-function computeDistanceRows(
+function compute_distance_rows(
   a: string,
   b: string,
   maxDist: number,
@@ -42,7 +42,7 @@ function computeDistanceRows(
   let curr = Array.from({ length: b.length + 1 }, () => 0)
 
   for (let i = 1; i <= a.length; i += 1) {
-    const rowMin = fillRow(prev, curr, a.charCodeAt(i - 1), b, i)
+    const rowMin = fill_row(prev, curr, a.charCodeAt(i - 1), b, i)
     if (rowMin > maxDist) return maxDist + 1
     const swap = prev
     prev = curr
@@ -62,10 +62,10 @@ export function boundedLevenshtein(
 ): number {
   if (a === b) return 0
   if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1
-  return computeDistanceRows(a, b, maxDist)
+  return compute_distance_rows(a, b, maxDist)
 }
 
-function defaultMaxDistance(length: number): number {
+function default_max_distance(length: number): number {
   if (length <= 2) return 1
   if (length <= 5) return 2
   return Math.min(4, Math.floor(length / 2))
@@ -78,7 +78,7 @@ function defaultMaxDistance(length: number): number {
 export function findClosest(
   input: string,
   candidates: Iterable<string>,
-  maxDist = defaultMaxDistance(input.length),
+  maxDist = default_max_distance(input.length),
 ): string | undefined {
   const needle = input.toLowerCase()
   let best: string | undefined

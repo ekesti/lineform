@@ -10,14 +10,10 @@ import type {
   ResolvedContainerNode,
   ResolvedNode,
   ResolvedWire,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
-import type {
-  MeasureContext,
-  MeasuredChild,
-  MeasuredNode,
-} from './types.ts'
-import { buildLabeledPairGaps, pairGapBetween } from './wire-gap.ts'
+import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
+import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
 
 const DEFAULT_GAP = 2
 const MAX_SWEEPS = 4
@@ -25,57 +21,60 @@ const ALIGN_SWEEPS = 4
 const SKIP_CHANNEL_PAD = 1.25
 const SKIP_RANK_MIN_GAP = 2.25
 
-interface Edge {
+interface _Edge {
   readonly from: number
   readonly to: number
 }
 
-function indexDescendants(
+function index_descendants(
   node: ResolvedNode,
   childIndex: number,
   map: Map<string, number>,
 ): void {
   map.set(node.scopedId, childIndex)
   for (const child of node.children) {
-    indexDescendants(child, childIndex, map)
+    index_descendants(child, childIndex, map)
   }
 }
 
-function buildDescendantMap(
+function build_descendant_map(
   children: readonly ResolvedNode[],
 ): Map<string, number> {
   const map = new Map<string, number>()
   for (let i = 0; i < children.length; i += 1) {
     const child = children[i]
-    if (child) indexDescendants(child, i, map)
+    if (child) index_descendants(child, i, map)
   }
   return map
 }
 
-function wireToEdge(
+function wire_to_edge(
   wire: ResolvedWire,
   owner: ReadonlyMap<string, number>,
-): Edge | undefined {
+): _Edge | undefined {
   const u = owner.get(wire.from.nodeId)
   const v = owner.get(wire.to.nodeId)
   if (u === undefined || v === undefined || u === v) return undefined
   return { from: u, to: v }
 }
 
-function extractInducedEdges(
+function extract_induced_edges(
   children: readonly ResolvedNode[],
   wires: readonly ResolvedWire[],
-): Edge[] {
-  const owner = buildDescendantMap(children)
-  const raw: Edge[] = []
+): _Edge[] {
+  const owner = build_descendant_map(children)
+  const raw: _Edge[] = []
   for (const wire of wires) {
-    const edge = wireToEdge(wire, owner)
+    const edge = wire_to_edge(wire, owner)
     if (edge) raw.push(edge)
   }
-  return dedupeEdges(raw)
+  return dedupe_edges(raw)
 }
 
-function buildAdjacency(count: number, edges: readonly Edge[]): number[][] {
+function build_adjacency(
+  count: number,
+  edges: readonly _Edge[],
+): number[][] {
   const adj: number[][] = Array.from({ length: count }, () => [])
   for (const edge of edges) {
     adj[edge.from]?.push(edge.to)
@@ -83,12 +82,12 @@ function buildAdjacency(count: number, edges: readonly Edge[]): number[][] {
   return adj
 }
 
-function classifyEdge(
+function classify_edge(
   u: number,
   v: number,
   adj: readonly (readonly number[])[],
   color: Uint8Array,
-  acyclic: Edge[],
+  acyclic: _Edge[],
 ): void {
   const state = color[v] ?? 0
   if (state === 1) {
@@ -96,35 +95,35 @@ function classifyEdge(
     return
   }
   acyclic.push({ from: u, to: v })
-  if (state === 0) dfsClassify(v, adj, color, acyclic)
+  if (state === 0) dfs_classify(v, adj, color, acyclic)
 }
 
-function dfsClassify(
+function dfs_classify(
   u: number,
   adj: readonly (readonly number[])[],
   color: Uint8Array,
-  acyclic: Edge[],
+  acyclic: _Edge[],
 ): void {
   color[u] = 1
   for (const v of adj[u] ?? []) {
-    classifyEdge(u, v, adj, color, acyclic)
+    classify_edge(u, v, adj, color, acyclic)
   }
   color[u] = 2
 }
 
-function breakCycles(count: number, edges: readonly Edge[]): Edge[] {
-  const adj = buildAdjacency(count, edges)
+function break_cycles(count: number, edges: readonly _Edge[]): _Edge[] {
+  const adj = build_adjacency(count, edges)
   const color = new Uint8Array(count)
-  const raw: Edge[] = []
+  const raw: _Edge[] = []
   for (let u = 0; u < count; u += 1) {
-    if (color[u] === 0) dfsClassify(u, adj, color, raw)
+    if (color[u] === 0) dfs_classify(u, adj, color, raw)
   }
-  return dedupeEdges(raw)
+  return dedupe_edges(raw)
 }
 
-function dedupeEdges(edges: readonly Edge[]): Edge[] {
+function dedupe_edges(edges: readonly _Edge[]): _Edge[] {
   const seen = new Set<string>()
-  const out: Edge[] = []
+  const out: _Edge[] = []
   for (const edge of edges) {
     const key = `${edge.from}->${edge.to}`
     if (!seen.has(key)) {
@@ -135,8 +134,8 @@ function dedupeEdges(edges: readonly Edge[]): Edge[] {
   return out
 }
 
-function assignRanks(count: number, edges: readonly Edge[]): number[] {
-  const adj = buildAdjacency(count, edges)
+function assign_ranks(count: number, edges: readonly _Edge[]): number[] {
+  const adj = build_adjacency(count, edges)
   const indeg = new Int32Array(count)
   for (const edge of edges) {
     indeg[edge.to] = (indeg[edge.to] ?? 0) + 1
@@ -145,10 +144,10 @@ function assignRanks(count: number, edges: readonly Edge[]): number[] {
   for (let i = 0; i < count; i += 1) {
     if (indeg[i] === 0) queue.push(i)
   }
-  return relaxRanks(count, adj, indeg, queue)
+  return relax_ranks(count, adj, indeg, queue)
 }
 
-function relaxSingleEdge(
+function relax_single_edge(
   v: number,
   nextRank: number,
   ranks: number[],
@@ -161,7 +160,7 @@ function relaxSingleEdge(
   if (rem === 0) queue.push(v)
 }
 
-function relaxNeighbors(
+function relax_neighbors(
   u: number,
   adj: readonly (readonly number[])[],
   ranks: number[],
@@ -170,11 +169,11 @@ function relaxNeighbors(
 ): void {
   const nextRank = (ranks[u] ?? 0) + 1
   for (const v of adj[u] ?? []) {
-    relaxSingleEdge(v, nextRank, ranks, indeg, queue)
+    relax_single_edge(v, nextRank, ranks, indeg, queue)
   }
 }
 
-function relaxRanks(
+function relax_ranks(
   count: number,
   adj: readonly (readonly number[])[],
   indeg: Int32Array,
@@ -185,12 +184,12 @@ function relaxRanks(
   while (head < queue.length) {
     const u = queue[head]
     head += 1
-    if (u !== undefined) relaxNeighbors(u, adj, ranks, indeg, queue)
+    if (u !== undefined) relax_neighbors(u, adj, ranks, indeg, queue)
   }
   return ranks
 }
 
-function groupIntoLayers(ranks: readonly number[]): number[][] {
+function group_into_layers(ranks: readonly number[]): number[][] {
   let maxRank = 0
   for (const r of ranks) maxRank = Math.max(maxRank, r)
   const layers: number[][] = Array.from({ length: maxRank + 1 }, () => [])
@@ -200,9 +199,9 @@ function groupIntoLayers(ranks: readonly number[]): number[][] {
   return layers
 }
 
-function buildNeighborSets(
+function build_neighbor_sets(
   count: number,
-  edges: readonly Edge[],
+  edges: readonly _Edge[],
 ): { preds: number[][]; succs: number[][] } {
   const preds: number[][] = Array.from({ length: count }, () => [])
   const succs: number[][] = Array.from({ length: count }, () => [])
@@ -213,7 +212,7 @@ function buildNeighborSets(
   return { preds, succs }
 }
 
-function positionIndex(layer: readonly number[]): Map<number, number> {
+function position_index(layer: readonly number[]): Map<number, number> {
   const map = new Map<number, number>()
   for (let i = 0; i < layer.length; i += 1) {
     const id = layer[i]
@@ -222,7 +221,7 @@ function positionIndex(layer: readonly number[]): Map<number, number> {
   return map
 }
 
-function nodeBarycenter(
+function node_barycenter(
   nodeIdx: number,
   fallbackPos: number,
   neighbors: readonly number[],
@@ -240,15 +239,15 @@ function nodeBarycenter(
   return hits > 0 ? sum / hits : fallbackPos
 }
 
-function reorderLayer(
+function reorder_layer(
   layer: number[],
   refLayer: readonly number[],
   neighborsByNode: readonly (readonly number[])[],
 ): void {
-  const refPos = positionIndex(refLayer)
+  const refPos = position_index(refLayer)
   const scored = layer.map((nodeIdx, pos) => ({
     nodeIdx,
-    score: nodeBarycenter(
+    score: node_barycenter(
       nodeIdx,
       pos,
       neighborsByNode[nodeIdx] ?? [],
@@ -266,65 +265,65 @@ function reorderLayer(
   }
 }
 
-function sweepForward(
+function sweep_forward(
   layers: number[][],
   preds: readonly (readonly number[])[],
 ): void {
   for (let r = 1; r < layers.length; r += 1) {
     const curr = layers[r]
     const prev = layers[r - 1]
-    if (curr && prev) reorderLayer(curr, prev, preds)
+    if (curr && prev) reorder_layer(curr, prev, preds)
   }
 }
 
-function sweepBackward(
+function sweep_backward(
   layers: number[][],
   succs: readonly (readonly number[])[],
 ): void {
   for (let r = layers.length - 2; r >= 0; r -= 1) {
     const curr = layers[r]
     const next = layers[r + 1]
-    if (curr && next) reorderLayer(curr, next, succs)
+    if (curr && next) reorder_layer(curr, next, succs)
   }
 }
 
-function reduceCrossings(
+function reduce_crossings(
   layers: number[][],
   count: number,
-  edges: readonly Edge[],
+  edges: readonly _Edge[],
 ): void {
   if (layers.length <= 1) return
-  const { preds, succs } = buildNeighborSets(count, edges)
+  const { preds, succs } = build_neighbor_sets(count, edges)
   for (let sweep = 0; sweep < MAX_SWEEPS; sweep += 1) {
-    if (sweep % 2 === 0) sweepForward(layers, preds)
-    else sweepBackward(layers, succs)
+    if (sweep % 2 === 0) sweep_forward(layers, preds)
+    else sweep_backward(layers, succs)
   }
 }
 
-interface LayerMetric {
+interface _LayerMetric {
   readonly main: number
   readonly cross: number
 }
 
-function nodeMainCross(
+function node_main_cross(
   m: MeasuredNode,
   horiz: boolean,
 ): { main: number; cross: number } {
   return horiz ? { main: m.w, cross: m.h } : { main: m.h, cross: m.w }
 }
 
-function measureLayer(
+function measure_layer(
   layer: readonly number[],
   measured: readonly MeasuredNode[],
   horiz: boolean,
   siblingGap: number,
-): LayerMetric {
+): _LayerMetric {
   let maxMain = 0
   let sumCross = 0
   for (const idx of layer) {
     const m = measured[idx]
     if (!m) continue
-    const dims = nodeMainCross(m, horiz)
+    const dims = node_main_cross(m, horiz)
     maxMain = Math.max(maxMain, dims.main)
     sumCross += dims.cross
   }
@@ -332,7 +331,7 @@ function measureLayer(
   return { main: maxMain, cross }
 }
 
-function maxLayerId(ordered: readonly (readonly number[])[]): number {
+function max_layer_id(ordered: readonly (readonly number[])[]): number {
   let maxId = 0
   for (const layer of ordered) {
     for (const id of layer) maxId = Math.max(maxId, id)
@@ -340,35 +339,35 @@ function maxLayerId(ordered: readonly (readonly number[])[]): number {
   return maxId
 }
 
-function buildRankMap(ordered: readonly (readonly number[])[]): number[] {
-  const rankOf = Array.from({ length: maxLayerId(ordered) + 1 }, () => 0)
+function build_rank_map(ordered: readonly (readonly number[])[]): number[] {
+  const rankOf = Array.from({ length: max_layer_id(ordered) + 1 }, () => 0)
   for (let r = 0; r < ordered.length; r += 1) {
     for (const id of ordered[r] ?? []) rankOf[id] = r
   }
   return rankOf
 }
 
-function markSkipRange(skips: number[], lo: number, hi: number): void {
+function mark_skip_range(skips: number[], lo: number, hi: number): void {
   for (let r = lo + 1; r < hi; r += 1) {
     skips[r] = (skips[r] ?? 0) + 1
   }
 }
 
-function countSkipChannels(
+function count_skip_channels(
   ordered: readonly (readonly number[])[],
-  edges: readonly Edge[],
+  edges: readonly _Edge[],
 ): number[] {
-  const rankOf = buildRankMap(ordered)
+  const rankOf = build_rank_map(ordered)
   const skips = Array.from({ length: ordered.length }, () => 0)
   for (const edge of edges) {
     const rA = rankOf[edge.from] ?? 0
     const rB = rankOf[edge.to] ?? 0
-    markSkipRange(skips, Math.min(rA, rB), Math.max(rA, rB))
+    mark_skip_range(skips, Math.min(rA, rB), Math.max(rA, rB))
   }
   return skips
 }
 
-function widenGapsForSkips(
+function widen_gaps_for_skips(
   layerGaps: number[],
   skipCounts: readonly number[],
 ): number[] {
@@ -378,7 +377,7 @@ function widenGapsForSkips(
   })
 }
 
-function linkVisualPair(
+function link_visual_pair(
   earlier: number,
   later: number,
   prevNb: number[][],
@@ -388,33 +387,33 @@ function linkVisualPair(
   prevNb[later]?.push(earlier)
 }
 
-function addVisualEdge(
-  edge: Edge,
+function add_visual_edge(
+  edge: _Edge,
   rankOf: readonly number[],
   prevNb: number[][],
   nextNb: number[][],
 ): void {
   const rU = rankOf[edge.from] ?? 0
   const rV = rankOf[edge.to] ?? 0
-  if (rU < rV) linkVisualPair(edge.from, edge.to, prevNb, nextNb)
-  else if (rV < rU) linkVisualPair(edge.to, edge.from, prevNb, nextNb)
+  if (rU < rV) link_visual_pair(edge.from, edge.to, prevNb, nextNb)
+  else if (rV < rU) link_visual_pair(edge.to, edge.from, prevNb, nextNb)
 }
 
-function buildVisualNeighbors(
+function build_visual_neighbors(
   count: number,
   ordered: readonly (readonly number[])[],
-  edges: readonly Edge[],
+  edges: readonly _Edge[],
 ): { prevNb: number[][]; nextNb: number[][] } {
-  const rankOf = buildRankMap(ordered)
+  const rankOf = build_rank_map(ordered)
   const prevNb: number[][] = Array.from({ length: count }, () => [])
   const nextNb: number[][] = Array.from({ length: count }, () => [])
   for (const edge of edges) {
-    addVisualEdge(edge, rankOf, prevNb, nextNb)
+    add_visual_edge(edge, rankOf, prevNb, nextNb)
   }
   return { prevNb, nextNb }
 }
 
-function crossSizeOf(
+function cross_size_of(
   idx: number,
   measured: readonly MeasuredNode[],
   horiz: boolean,
@@ -424,9 +423,9 @@ function crossSizeOf(
   return horiz ? m.h : m.w
 }
 
-function initCrossPositions(
+function init_cross_positions(
   ordered: readonly (readonly number[])[],
-  metrics: readonly LayerMetric[],
+  metrics: readonly _LayerMetric[],
   maxCross: number,
   siblingGap: number,
   measured: readonly MeasuredNode[],
@@ -440,20 +439,20 @@ function initCrossPositions(
     let cursor = (maxCross - metric.cross) / 2
     for (const idx of layer) {
       pos[idx] = cursor
-      cursor += crossSizeOf(idx, measured, horiz) + siblingGap
+      cursor += cross_size_of(idx, measured, horiz) + siblingGap
     }
   }
   return pos
 }
 
-function medianValue(values: number[]): number {
+function median_value(values: number[]): number {
   values.sort((a, b) => a - b)
   const mid = Math.floor(values.length / 2)
   if (values.length % 2 === 1) return values[mid] ?? 0
   return ((values[mid - 1] ?? 0) + (values[mid] ?? 0)) / 2
 }
 
-function desiredCrossStart(
+function desired_cross_start(
   idx: number,
   neighbors: readonly number[],
   pos: readonly number[],
@@ -463,12 +462,12 @@ function desiredCrossStart(
   if (neighbors.length === 0) return undefined
   const centers: number[] = []
   for (const nb of neighbors) {
-    centers.push((pos[nb] ?? 0) + crossSizeOf(nb, measured, horiz) / 2)
+    centers.push((pos[nb] ?? 0) + cross_size_of(nb, measured, horiz) / 2)
   }
-  return medianValue(centers) - crossSizeOf(idx, measured, horiz) / 2
+  return median_value(centers) - cross_size_of(idx, measured, horiz) / 2
 }
 
-function compactForward(
+function compact_forward(
   targets: readonly number[],
   sizes: readonly number[],
   gap: number,
@@ -481,7 +480,7 @@ function compactForward(
   return out
 }
 
-function compactBackward(
+function compact_backward(
   targets: readonly number[],
   sizes: readonly number[],
   gap: number,
@@ -494,7 +493,7 @@ function compactBackward(
   return out
 }
 
-function applyAveragedPositions(
+function apply_averaged_positions(
   layer: readonly number[],
   fwd: readonly number[],
   bwd: readonly number[],
@@ -508,7 +507,7 @@ function applyAveragedPositions(
   }
 }
 
-function alignSingleLayer(
+function align_single_layer(
   layer: readonly number[],
   nbByNode: readonly (readonly number[])[],
   pos: number[],
@@ -519,17 +518,17 @@ function alignSingleLayer(
   if (layer.length === 0) return
   const targets = layer.map(
     (idx) =>
-      desiredCrossStart(idx, nbByNode[idx] ?? [], pos, measured, horiz) ??
+      desired_cross_start(idx, nbByNode[idx] ?? [], pos, measured, horiz) ??
       pos[idx] ??
       0,
   )
-  const sizes = layer.map((idx) => crossSizeOf(idx, measured, horiz))
-  const fwd = compactForward(targets, sizes, gap)
-  const bwd = compactBackward(targets, sizes, gap)
-  applyAveragedPositions(layer, fwd, bwd, pos)
+  const sizes = layer.map((idx) => cross_size_of(idx, measured, horiz))
+  const fwd = compact_forward(targets, sizes, gap)
+  const bwd = compact_backward(targets, sizes, gap)
+  apply_averaged_positions(layer, fwd, bwd, pos)
 }
 
-function sweepAlignForward(
+function sweep_align_forward(
   ordered: readonly (readonly number[])[],
   prevNb: readonly (readonly number[])[],
   pos: number[],
@@ -538,11 +537,11 @@ function sweepAlignForward(
   gap: number,
 ): void {
   for (let r = 1; r < ordered.length; r += 1) {
-    alignSingleLayer(ordered[r] ?? [], prevNb, pos, measured, horiz, gap)
+    align_single_layer(ordered[r] ?? [], prevNb, pos, measured, horiz, gap)
   }
 }
 
-function sweepAlignBackward(
+function sweep_align_backward(
   ordered: readonly (readonly number[])[],
   nextNb: readonly (readonly number[])[],
   pos: number[],
@@ -551,11 +550,11 @@ function sweepAlignBackward(
   gap: number,
 ): void {
   for (let r = ordered.length - 2; r >= 0; r -= 1) {
-    alignSingleLayer(ordered[r] ?? [], nextNb, pos, measured, horiz, gap)
+    align_single_layer(ordered[r] ?? [], nextNb, pos, measured, horiz, gap)
   }
 }
 
-function runAlignmentPass(
+function run_alignment_pass(
   ordered: readonly (readonly number[])[],
   prevNb: readonly (readonly number[])[],
   nextNb: readonly (readonly number[])[],
@@ -566,39 +565,39 @@ function runAlignmentPass(
   forward: boolean,
 ): void {
   if (forward) {
-    sweepAlignForward(ordered, prevNb, pos, measured, horiz, siblingGap)
+    sweep_align_forward(ordered, prevNb, pos, measured, horiz, siblingGap)
     return
   }
-  sweepAlignBackward(ordered, nextNb, pos, measured, horiz, siblingGap)
+  sweep_align_backward(ordered, nextNb, pos, measured, horiz, siblingGap)
 }
 
-function minPosition(pos: readonly number[]): number {
+function min_position(pos: readonly number[]): number {
   let minVal = Infinity
   for (const v of pos) minVal = Math.min(minVal, v)
   return Number.isFinite(minVal) ? minVal : 0
 }
 
-function normalizeCrossPositions(
+function normalize_cross_positions(
   pos: number[],
   measured: readonly MeasuredNode[],
   horiz: boolean,
   hasSkip: boolean,
 ): number {
-  const shift = minPosition(pos)
+  const shift = min_position(pos)
   const pad = hasSkip ? SKIP_CHANNEL_PAD : 0
   let maxEnd = 0
   for (let i = 0; i < pos.length; i += 1) {
     const next = (pos[i] ?? 0) - shift + pad
     pos[i] = next
-    maxEnd = Math.max(maxEnd, next + crossSizeOf(i, measured, horiz))
+    maxEnd = Math.max(maxEnd, next + cross_size_of(i, measured, horiz))
   }
   return maxEnd + pad
 }
 
-function computeAlignedCross(
+function compute_aligned_cross(
   ordered: readonly (readonly number[])[],
-  metrics: readonly LayerMetric[],
-  edges: readonly Edge[],
+  metrics: readonly _LayerMetric[],
+  edges: readonly _Edge[],
   measured: readonly MeasuredNode[],
   horiz: boolean,
   siblingGap: number,
@@ -606,7 +605,7 @@ function computeAlignedCross(
 ): { crossPos: number[]; totalCross: number } {
   let maxCross = 0
   for (const m of metrics) maxCross = Math.max(maxCross, m.cross)
-  const pos = initCrossPositions(
+  const pos = init_cross_positions(
     ordered,
     metrics,
     maxCross,
@@ -614,13 +613,13 @@ function computeAlignedCross(
     measured,
     horiz,
   )
-  const { prevNb, nextNb } = buildVisualNeighbors(
+  const { prevNb, nextNb } = build_visual_neighbors(
     measured.length,
     ordered,
     edges,
   )
   for (let pass = 0; pass < ALIGN_SWEEPS; pass += 1) {
-    runAlignmentPass(
+    run_alignment_pass(
       ordered,
       prevNb,
       nextNb,
@@ -632,18 +631,23 @@ function computeAlignedCross(
     )
   }
   const hasSkip = skipCounts.some((c) => c > 0)
-  const totalCross = normalizeCrossPositions(pos, measured, horiz, hasSkip)
+  const totalCross = normalize_cross_positions(
+    pos,
+    measured,
+    horiz,
+    hasSkip,
+  )
   return { crossPos: pos, totalCross }
 }
 
-function buildLayerChild(
+function build_layer_child(
   m: MeasuredNode,
   mainOffset: number,
   layerMain: number,
   crossPos: number,
   horiz: boolean,
 ): MeasuredChild {
-  const { main } = nodeMainCross(m, horiz)
+  const { main } = node_main_cross(m, horiz)
   const mainPos = mainOffset + (layerMain - main) / 2
   return {
     node: m.node,
@@ -653,9 +657,9 @@ function buildLayerChild(
   }
 }
 
-function placeSingleLayer(
+function place_single_layer(
   layer: readonly number[],
-  metric: LayerMetric,
+  metric: _LayerMetric,
   mainOffset: number,
   crossPos: readonly number[],
   horiz: boolean,
@@ -666,7 +670,7 @@ function placeSingleLayer(
     const m = measured[idx]
     if (!m) continue
     out.push(
-      buildLayerChild(
+      build_layer_child(
         m,
         mainOffset,
         metric.main,
@@ -678,11 +682,14 @@ function placeSingleLayer(
   return out
 }
 
-function orderLayersForDir(layers: number[][], dir: AutoDir): number[][] {
+function order_layers_for_dir(
+  layers: number[][],
+  dir: AutoDir,
+): number[][] {
   return dir === 'rl' || dir === 'bt' ? [...layers].reverse() : layers
 }
 
-function gapBetweenLayers(
+function gap_between_layers(
   layerA: readonly number[],
   layerB: readonly number[],
   baseGap: number,
@@ -697,7 +704,7 @@ function gapBetweenLayers(
   return maxGap
 }
 
-function computeLayerGaps(
+function compute_layer_gaps(
   ordered: readonly (readonly number[])[],
   baseGap: number,
   pairGaps: ReadonlyMap<string, number>,
@@ -707,15 +714,15 @@ function computeLayerGaps(
     const curr = ordered[i]
     const next = ordered[i + 1]
     if (curr && next) {
-      gaps.push(gapBetweenLayers(curr, next, baseGap, pairGaps))
+      gaps.push(gap_between_layers(curr, next, baseGap, pairGaps))
     }
   }
   return gaps
 }
 
-function placeOrderedLayers(
+function place_ordered_layers(
   ordered: readonly (readonly number[])[],
-  metrics: readonly LayerMetric[],
+  metrics: readonly _LayerMetric[],
   crossPos: readonly number[],
   horiz: boolean,
   layerGaps: readonly number[],
@@ -728,7 +735,7 @@ function placeOrderedLayers(
     const metric = metrics[i]
     if (!layer || !metric) continue
     children.push(
-      ...placeSingleLayer(
+      ...place_single_layer(
         layer,
         metric,
         mainCursor,
@@ -742,26 +749,26 @@ function placeOrderedLayers(
   return { totalMain: mainCursor, children }
 }
 
-function computeLayerLayout(
+function compute_layer_layout(
   layers: number[][],
-  edges: readonly Edge[],
+  edges: readonly _Edge[],
   measured: readonly MeasuredNode[],
   dir: AutoDir,
   gap: number,
   pairGaps: ReadonlyMap<string, number>,
 ): { w: number; h: number; children: MeasuredChild[] } {
   const horiz = dir === 'lr' || dir === 'rl'
-  const ordered = orderLayersForDir(layers, dir)
-  const skipCounts = countSkipChannels(ordered, edges)
-  const layerGaps = widenGapsForSkips(
-    computeLayerGaps(ordered, gap, pairGaps),
+  const ordered = order_layers_for_dir(layers, dir)
+  const skipCounts = count_skip_channels(ordered, edges)
+  const layerGaps = widen_gaps_for_skips(
+    compute_layer_gaps(ordered, gap, pairGaps),
     skipCounts,
   )
   const siblingGap = Math.max(1, gap)
   const metrics = ordered.map((layer) =>
-    measureLayer(layer, measured, horiz, siblingGap),
+    measure_layer(layer, measured, horiz, siblingGap),
   )
-  const { crossPos, totalCross } = computeAlignedCross(
+  const { crossPos, totalCross } = compute_aligned_cross(
     ordered,
     metrics,
     edges,
@@ -770,7 +777,7 @@ function computeLayerLayout(
     siblingGap,
     skipCounts,
   )
-  const { totalMain, children } = placeOrderedLayers(
+  const { totalMain, children } = place_ordered_layers(
     ordered,
     metrics,
     crossPos,
@@ -785,7 +792,7 @@ function computeLayerLayout(
   }
 }
 
-function autoFinalSize(
+function auto_final_size(
   explicit: readonly [number, number] | undefined,
   w: number,
   h: number,
@@ -808,14 +815,14 @@ export function measureAuto(
   if (measured.length === 0) {
     return { node, w: 0, h: 0, children: [] }
   }
-  const induced = extractInducedEdges(node.children, ctx.wires)
-  const acyclic = breakCycles(measured.length, induced)
-  const layers = groupIntoLayers(assignRanks(measured.length, acyclic))
-  reduceCrossings(layers, measured.length, acyclic)
+  const induced = extract_induced_edges(node.children, ctx.wires)
+  const acyclic = break_cycles(measured.length, induced)
+  const layers = group_into_layers(assign_ranks(measured.length, acyclic))
+  reduce_crossings(layers, measured.length, acyclic)
   const dir = node.dir ?? 'lr'
   const horiz = dir === 'lr' || dir === 'rl'
   const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, horiz)
-  const placed = computeLayerLayout(
+  const placed = compute_layer_layout(
     layers,
     acyclic,
     measured,
@@ -823,6 +830,6 @@ export function measureAuto(
     node.gap ?? DEFAULT_GAP,
     pairGaps,
   )
-  const { w, h } = autoFinalSize(node.size, placed.w, placed.h)
+  const { w, h } = auto_final_size(node.size, placed.w, placed.h)
   return { node, w, h, children: placed.children }
 }

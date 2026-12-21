@@ -23,7 +23,7 @@ import type {
   Variant,
   WireCurve,
   WireStyle,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
 export type TokenKind =
   | 'ident'

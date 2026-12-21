@@ -9,12 +9,8 @@ import {
   DEFAULT_THEME_NAME,
   isAnsiColor,
   isSafeCssColor,
-} from '../ir/color.ts'
-import type {
-  AnsiColor,
-  BuiltinThemeName,
-  ColorValue,
-} from '../ir/color.ts'
+} from '../ir/color'
+import type { AnsiColor, BuiltinThemeName, ColorValue } from '../ir/color'
 
 export type ThemeAccent = AnsiColor | (string & {})
 
@@ -304,37 +300,37 @@ export function createTheme(
   }
 }
 
-function accentExpr(raw: ThemeAccent | undefined): string {
+function accent_expr(raw: ThemeAccent | undefined): string {
   if (raw === undefined) return 'var(--bp-ansi-magenta)'
   if (isAnsiColor(raw)) return `var(--bp-ansi-${raw})`
   return isSafeCssColor(raw) ? raw.trim() : 'var(--bp-ansi-magenta)'
 }
 
-function schemeAccentExpr(
+function scheme_accent_expr(
   theme: BlueprintTheme,
   scheme: 'light' | 'dark',
 ): string {
-  return accentExpr(theme[scheme].accent ?? theme.accent)
+  return accent_expr(theme[scheme].accent ?? theme.accent)
 }
 
-function dualAccentExpr(theme: BlueprintTheme): string {
-  const lightExpr = schemeAccentExpr(theme, 'light')
-  const darkExpr = schemeAccentExpr(theme, 'dark')
+function dual_accent_expr(theme: BlueprintTheme): string {
+  const lightExpr = scheme_accent_expr(theme, 'light')
+  const darkExpr = scheme_accent_expr(theme, 'dark')
   return lightExpr === darkExpr
     ? lightExpr
     : `light-dark(${lightExpr}, ${darkExpr})`
 }
 
-function lightDarkDecls(theme: BlueprintTheme): string[] {
+function light_dark_decls(theme: BlueprintTheme): string[] {
   const lines = ANSI_COLORS.map(
     (name) =>
       `  --bp-ansi-${name}: light-dark(${theme.light[name]}, ${theme.dark[name]});`,
   )
-  lines.push(`  --_accent: var(--bp-accent, ${dualAccentExpr(theme)});`)
+  lines.push(`  --_accent: var(--bp-accent, ${dual_accent_expr(theme)});`)
   return lines
 }
 
-function schemeDecls(
+function scheme_decls(
   theme: BlueprintTheme,
   scheme: 'light' | 'dark',
 ): string[] {
@@ -343,7 +339,7 @@ function schemeDecls(
     (name) => `  --bp-ansi-${name}: ${palette[name]};`,
   )
   lines.push(
-    `  --_accent: var(--bp-accent, ${schemeAccentExpr(theme, scheme)});`,
+    `  --_accent: var(--bp-accent, ${scheme_accent_expr(theme, scheme)});`,
   )
   return lines
 }
@@ -360,7 +356,7 @@ export function resolveAccentStyleDecl(
   return isSafeCssColor(accent) ? `--_accent:${accent.trim()}` : undefined
 }
 
-function themeSelectors(name: string, isDefault: boolean) {
+function theme_selectors(name: string, isDefault: boolean) {
   const attr = `.bp-svg[data-bp-theme="${name}"]`
   if (!isDefault) {
     return {
@@ -387,11 +383,11 @@ export function renderThemeCss(
   theme: BlueprintTheme,
   isDefault = false,
 ): string {
-  const sel = themeSelectors(theme.name, isDefault)
-  const baseBody = lightDarkDecls(theme).join('\n')
-  const lightBody = schemeDecls(theme, 'light').join('\n')
-  const darkBody = schemeDecls(theme, 'dark').join('\n')
-  const darkMediaBody = schemeDecls(theme, 'dark')
+  const sel = theme_selectors(theme.name, isDefault)
+  const baseBody = light_dark_decls(theme).join('\n')
+  const lightBody = scheme_decls(theme, 'light').join('\n')
+  const darkBody = scheme_decls(theme, 'dark').join('\n')
+  const darkMediaBody = scheme_decls(theme, 'dark')
     .map((line) => `  ${line}`)
     .join('\n')
 

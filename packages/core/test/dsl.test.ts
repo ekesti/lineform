@@ -1,29 +1,25 @@
 import { describe, expect, test } from 'bun:test'
 
-import {
-  formatBlueprint,
-  lexBlueprint,
-  parseBlueprint,
-} from '#src/dsl/index.ts'
-import { applyFix, hasErrors } from '#src/ir/index.ts'
+import { formatBlueprint, lexBlueprint, parseBlueprint } from '#src/dsl'
+import { applyFix, hasErrors } from '#src/ir'
 import type {
   BlueprintSpec,
   ContainerNodeSpec,
   ShapeNodeSpec,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
-function stripObjectSpans(obj: object): unknown {
+function strip_object_spans(obj: object): unknown {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(obj)) {
-    if (k !== 'span') out[k] = stripSpans(v)
+    if (k !== 'span') out[k] = strip_spans(v)
   }
   return out
 }
 
-function stripSpans<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(stripSpans) as unknown as T
+function strip_spans<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(strip_spans) as unknown as T
   if (value && typeof value === 'object') {
-    return stripObjectSpans(value) as T
+    return strip_object_spans(value) as T
   }
   return value
 }
@@ -408,7 +404,7 @@ describe('formatBlueprint round-trip', () => {
     const formatted = formatBlueprint(original)
     const reparsed = parseBlueprint(formatted)
     expect(reparsed.diagnostics).toHaveLength(0)
-    expect(stripSpans(reparsed.spec)).toEqual(original)
+    expect(strip_spans(reparsed.spec)).toEqual(original)
   })
 })
 
@@ -671,6 +667,6 @@ mark cross gate [color=yellow]
 
     const second = parseBlueprint(formatted)
     expect(second.diagnostics).toHaveLength(0)
-    expect(stripSpans(second.spec)).toEqual(stripSpans(first.spec))
+    expect(strip_spans(second.spec)).toEqual(strip_spans(first.spec))
   })
 })

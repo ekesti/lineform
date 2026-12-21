@@ -11,7 +11,7 @@ import type {
   ResolvedWire,
   SequenceFrameKind,
   Span,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
 /**
  * A left-aligned header label emitted by a `lanes` timeline container.

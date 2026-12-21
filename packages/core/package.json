@@ -13,7 +13,15 @@
   "type": "module",
   "sideEffects": false,
   "imports": {
-    "#src/*": "./src/*"
+    "#src": "./src/index.ts",
+    "#src/analyze": "./src/analyze/index.ts",
+    "#src/dsl": "./src/dsl/index.ts",
+    "#src/interact": "./src/interact/index.ts",
+    "#src/ir": "./src/ir/index.ts",
+    "#src/layout": "./src/layout/index.ts",
+    "#src/route": "./src/route/index.ts",
+    "#src/svg": "./src/svg/index.ts",
+    "#src/*": "./src/*.ts"
   },
   "exports": {
     ".": "./src/index.ts",

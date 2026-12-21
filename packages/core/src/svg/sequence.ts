@@ -4,19 +4,19 @@
  * keyword tabs and horizontal dashed `else` branch dividers.
  */
 
-import type { InteractionSnapshot } from '../interact/state.ts'
-import { colorStyleDeclaration, withColorClasses } from '../ir/index.ts'
+import type { InteractionSnapshot } from '../interact/state'
+import { colorStyleDeclaration, withColorClasses } from '../ir'
 import type {
   BlueprintScene,
   PlannedLifeline,
   PlannedPart,
   PlannedSequenceFrame,
-} from '../ir/index.ts'
-import { estimateTextWidthPx } from '../route/geom.ts'
-import { classNames, escapeXml, fmt, formatAttrs } from './escape.ts'
-import { hashSeed, mulberry32, sketchRect } from './sketch.ts'
-import { renderGlyphText } from './text.ts'
-import type { StyleVariantConfig } from './variants.ts'
+} from '../ir'
+import { estimateTextWidthPx } from '../route/geom'
+import { classNames, escapeXml, fmt, formatAttrs } from './escape'
+import { hashSeed, mulberry32, sketchRect } from './sketch'
+import { renderGlyphText } from './text'
+import type { StyleVariantConfig } from './variants'
 
 export interface SequenceRenderEnv {
   readonly scene: BlueprintScene
@@ -24,14 +24,14 @@ export interface SequenceRenderEnv {
   readonly active?: InteractionSnapshot
 }
 
-function isHidden(
+function is_hidden(
   layer: string | undefined,
   active: InteractionSnapshot | undefined,
 ): boolean {
   return Boolean(layer && active?.hiddenLayers.has(layer))
 }
 
-function lifelineClasses(
+function lifeline_classes(
   lifeline: PlannedLifeline,
   active: InteractionSnapshot | undefined,
 ): string {
@@ -40,16 +40,16 @@ function lifelineClasses(
   return classNames(base, [
     ['is-lit', lit],
     ['is-dim', Boolean(active?.dimmed) && !lit],
-    ['is-hidden-layer', isHidden(lifeline.layer, active)],
+    ['is-hidden-layer', is_hidden(lifeline.layer, active)],
   ])
 }
 
-function renderLifeline(
+function render_lifeline(
   lifeline: PlannedLifeline,
   active: InteractionSnapshot | undefined,
 ): string {
   const attrs = formatAttrs({
-    'class': lifelineClasses(lifeline, active),
+    'class': lifeline_classes(lifeline, active),
     'data-bp-lifeline': lifeline.partId,
     'data-bp-layer': lifeline.layer,
     'style': colorStyleDeclaration(lifeline.color, false),
@@ -67,18 +67,18 @@ export function renderLifelines(env: SequenceRenderEnv): string {
   const { lifelines } = env.scene
   if (!lifelines || lifelines.length === 0) return ''
   const inner = lifelines
-    .map((line) => renderLifeline(line, env.active))
+    .map((line) => render_lifeline(line, env.active))
     .join('')
   return `<g class="bp-lifelines">${inner}</g>`
 }
 
-function formatCondition(label: string): string {
+function format_condition(label: string): string {
   const trimmed = label.trim()
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) return trimmed
   return `[${trimmed}]`
 }
 
-function frameContainsActivePart(
+function frame_contains_active_part(
   frame: PlannedSequenceFrame,
   parts: readonly PlannedPart[],
   active: InteractionSnapshot | undefined,
@@ -93,11 +93,11 @@ function frameContainsActivePart(
   })
 }
 
-function frameClasses(
+function frame_classes(
   frame: PlannedSequenceFrame,
   env: SequenceRenderEnv,
 ): string {
-  const lit = frameContainsActivePart(frame, env.scene.parts, env.active)
+  const lit = frame_contains_active_part(frame, env.scene.parts, env.active)
   const base = withColorClasses(
     ['bp-seq-frame', `is-${frame.kind}`],
     frame.color,
@@ -106,11 +106,11 @@ function frameClasses(
   return classNames(base, [
     ['is-lit', lit],
     ['is-dim', Boolean(env.active?.dimmed) && !lit],
-    ['is-hidden-layer', isHidden(frame.layer, env.active)],
+    ['is-hidden-layer', is_hidden(frame.layer, env.active)],
   ])
 }
 
-function renderFrameOutline(
+function render_frame_outline(
   frame: PlannedSequenceFrame,
   env: SequenceRenderEnv,
 ): string {
@@ -124,7 +124,7 @@ function renderFrameOutline(
   return `<rect class="bp-seq-frame-box" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
 }
 
-function renderFrameHeader(frame: PlannedSequenceFrame): string {
+function render_frame_header(frame: PlannedSequenceFrame): string {
   const { x, y } = frame.rect
   const tabW = Math.max(32, estimateTextWidthPx(frame.kind, 9.5, true) + 16)
   const tabH = 18
@@ -142,7 +142,7 @@ function renderFrameHeader(frame: PlannedSequenceFrame): string {
   const tab = `<path class="bp-seq-frame-tab" d="${d}" /><text class="bp-seq-frame-kind" x="${kx}" y="${fmt(ky)}">${escapeXml(frame.kind)}</text>`
   if (!frame.label) return tab
   const cond = renderGlyphText({
-    text: formatCondition(frame.label),
+    text: format_condition(frame.label),
     x: x + tabW + 8,
     y: ky,
     className: 'bp-seq-frame-cond',
@@ -150,7 +150,7 @@ function renderFrameHeader(frame: PlannedSequenceFrame): string {
   return `${tab}${cond}`
 }
 
-function renderFrameDivider(
+function render_frame_divider(
   frame: PlannedSequenceFrame,
   dy: number,
   label: string | undefined,
@@ -160,7 +160,7 @@ function renderFrameDivider(
   const line = `<line class="bp-seq-frame-div" x1="${fmt(x)}" y1="${sy}" x2="${fmt(x + w)}" y2="${sy}" />`
   if (!label) return line
   const cond = renderGlyphText({
-    text: formatCondition(label),
+    text: format_condition(label),
     x: x + 10,
     y: dy + 11,
     className: 'bp-seq-frame-cond',
@@ -168,26 +168,26 @@ function renderFrameDivider(
   return `${line}${cond}`
 }
 
-function renderFrameDividers(frame: PlannedSequenceFrame): string {
+function render_frame_dividers(frame: PlannedSequenceFrame): string {
   const { dividerYs, dividerLabels } = frame
   if (!dividerYs || dividerYs.length === 0) return ''
   return dividerYs
-    .map((dy, idx) => renderFrameDivider(frame, dy, dividerLabels?.[idx]))
+    .map((dy, idx) => render_frame_divider(frame, dy, dividerLabels?.[idx]))
     .join('')
 }
 
-function renderSequenceFrame(
+function render_sequence_frame(
   frame: PlannedSequenceFrame,
   env: SequenceRenderEnv,
 ): string {
   const attrs = formatAttrs({
-    'class': frameClasses(frame, env),
+    'class': frame_classes(frame, env),
     'data-bp-frame': frame.key,
     'data-bp-kind': frame.kind,
     'data-bp-layer': frame.layer,
     'style': colorStyleDeclaration(frame.color, false),
   })
-  return `<g${attrs}>${renderFrameOutline(frame, env)}${renderFrameHeader(frame)}${renderFrameDividers(frame)}</g>`
+  return `<g${attrs}>${render_frame_outline(frame, env)}${render_frame_header(frame)}${render_frame_dividers(frame)}</g>`
 }
 
 /**
@@ -198,7 +198,7 @@ export function renderSequenceFrames(env: SequenceRenderEnv): string {
   const { frames } = env.scene
   if (!frames || frames.length === 0) return ''
   const inner = frames
-    .map((frame) => renderSequenceFrame(frame, env))
+    .map((frame) => render_sequence_frame(frame, env))
     .join('')
   return `<g class="bp-seq-frames">${inner}</g>`
 }

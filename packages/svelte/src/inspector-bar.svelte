@@ -6,10 +6,10 @@
     TraceMode,
   } from '@ekesti/blueprint-core'
 
-  import { captionSwap, slideFade } from './motion.ts'
-  import type { ResolvedBlueprintLabels } from './types.ts'
+  import { captionSwap, slideFade } from './motion'
+  import type { ResolvedBlueprintLabels } from './types'
 
-  interface Props {
+  interface _Props {
     readonly info: InspectorInfo
     readonly pinned: boolean
     readonly traceMode?: TraceMode
@@ -27,9 +27,9 @@
     onTraceMode,
     onJumpPart,
     onClearPin,
-  }: Props = $props()
+  }: _Props = $props()
 
-  function isSafeHref(href: string | undefined): href is string {
+  function is_safe_href(href: string | undefined): href is string {
     if (!href) return false
     return (
       href.startsWith('http://') ||
@@ -39,7 +39,7 @@
     )
   }
 
-  function resolveChipColor(color: ColorValue): string {
+  function resolve_chip_color(color: ColorValue): string {
     if (color === 'accent') return 'var(--_accent)'
     if (isAnsiColor(color)) return `var(--bp-ansi-${color})`
     return isSafeCssColor(color) ? color.trim() : 'var(--_accent)'
@@ -54,7 +54,7 @@
     { id: 'all', label: labels.traceAll },
   ])
 
-  const safeHref = $derived(isSafeHref(info.href) ? info.href : undefined)
+  const safeHref = $derived(is_safe_href(info.href) ? info.href : undefined)
   const fields = $derived(info.fields ?? [])
   const hasMeta = $derived(
     fields.length > 0 ||
@@ -86,7 +86,7 @@
             {#if info.color}
               <span
                 class="bp-inspector-color"
-                style={`--_chip-color:${resolveChipColor(info.color)}`}
+                style={`--_chip-color:${resolve_chip_color(info.color)}`}
               >
                 <span class="bp-color-swatch" aria-hidden="true"></span>
                 <span>{info.color}</span>
@@ -176,7 +176,7 @@
                       { 'has-field-color': field.color !== undefined },
                     ]}
                     style={field.color !== undefined
-                      ? `--_chip-color:${resolveChipColor(field.color)}`
+                      ? `--_chip-color:${resolve_chip_color(field.color)}`
                       : undefined}
                   >
                     <span class="bp-field-name">{field.name}</span>

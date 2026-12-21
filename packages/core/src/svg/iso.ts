@@ -7,9 +7,9 @@
  * (`liftY`) 2.5D extrusion walls and optional mid-wall ring bands.
  */
 
-import type { PlannedPart, Point, Rect } from '../ir/index.ts'
-import { ISO_STORE_LIFT, UNIT } from '../route/geom.ts'
-import { escapeXml, fmt } from './escape.ts'
+import type { PlannedPart, Point, Rect } from '../ir'
+import { ISO_STORE_LIFT, UNIT } from '../route/geom'
+import { escapeXml, fmt } from './escape'
 
 /**
  * Default corner radius (in plane pixels) for isometric plates and boxes.
@@ -43,11 +43,11 @@ export interface IsoExtrusionSpec {
 
 /* ---------- 2D Affine Transform Parser ----------------------------------- */
 
-type Matrix2D = readonly [number, number, number, number, number, number]
+type _Matrix2D = readonly [number, number, number, number, number, number]
 
-const IDENTITY_MATRIX: Matrix2D = [1, 0, 0, 1, 0, 0]
+const IDENTITY_MATRIX: _Matrix2D = [1, 0, 0, 1, 0, 0]
 
-function mulMatrix(m1: Matrix2D, m2: Matrix2D): Matrix2D {
+function mul_matrix(m1: _Matrix2D, m2: _Matrix2D): _Matrix2D {
   return [
     m1[0] * m2[0] + m1[2] * m2[1],
     m1[1] * m2[0] + m1[3] * m2[1],
@@ -58,14 +58,14 @@ function mulMatrix(m1: Matrix2D, m2: Matrix2D): Matrix2D {
   ]
 }
 
-function rotateMatrix(deg: number): Matrix2D {
+function rotate_matrix(deg: number): _Matrix2D {
   const rad = (deg * Math.PI) / 180
   const cos = Math.cos(rad)
   const sin = Math.sin(rad)
   return [cos, sin, -sin, cos, 0, 0]
 }
 
-function affineMatrix(nums: readonly number[]): Matrix2D {
+function affine_matrix(nums: readonly number[]): _Matrix2D {
   return nums.length >= 6
     ? [
         nums[0] as number,
@@ -79,21 +79,21 @@ function affineMatrix(nums: readonly number[]): Matrix2D {
 }
 
 const MATRIX_PARSERS: Readonly<
-  Record<string, (nums: readonly number[]) => Matrix2D>
+  Record<string, (nums: readonly number[]) => _Matrix2D>
 > = {
   translate: (n) => [1, 0, 0, 1, n[0] ?? 0, n[1] ?? 0],
   scale: (n) => [n[0] ?? 1, 0, 0, n[1] ?? n[0] ?? 1, 0, 0],
-  rotate: (n) => rotateMatrix(n[0] ?? 0),
-  matrix: affineMatrix,
+  rotate: (n) => rotate_matrix(n[0] ?? 0),
+  matrix: affine_matrix,
 }
 
-function tokenToMatrix(name: string, nums: readonly number[]): Matrix2D {
+function token_to_matrix(name: string, nums: readonly number[]): _Matrix2D {
   const fn = MATRIX_PARSERS[name]
   return fn ? fn(nums) : IDENTITY_MATRIX
 }
 
-function parsePlaneMatrix(plane: string): Matrix2D {
-  let mat: Matrix2D = IDENTITY_MATRIX
+function parse_plane_matrix(plane: string): _Matrix2D {
+  let mat: _Matrix2D = IDENTITY_MATRIX
   const re = /([a-zA-Z]+)\(([^)]+)\)/g
   let match = re.exec(plane)
   while (match !== null) {
@@ -102,13 +102,13 @@ function parsePlaneMatrix(plane: string): Matrix2D {
       .trim()
       .split(/[\s,]+/)
       .map(Number)
-    mat = mulMatrix(mat, tokenToMatrix(name, nums))
+    mat = mul_matrix(mat, token_to_matrix(name, nums))
     match = re.exec(plane)
   }
   return mat
 }
 
-function projectPoint(mat: Matrix2D, u: number, v: number): Point {
+function project_point(mat: _Matrix2D, u: number, v: number): Point {
   return [
     mat[0] * u + mat[2] * v + mat[4],
     mat[1] * u + mat[3] * v + mat[5],
@@ -122,19 +122,19 @@ function projectPoint(mat: Matrix2D, u: number, v: number): Point {
 export function parsePlaneTransform(
   plane: string,
 ): (u: number, v: number) => Point {
-  const mat = parsePlaneMatrix(plane)
-  return (u: number, v: number): Point => projectPoint(mat, u, v)
+  const mat = parse_plane_matrix(plane)
+  return (u: number, v: number): Point => project_point(mat, u, v)
 }
 
 /* ---------- Tangent-Continuous 2.5D Isometric Extrusion ------------------ */
 
-function unitXGradient(mat: Matrix2D): Point {
+function unit_x_gradient(mat: _Matrix2D): Point {
   const [a, , c] = mat
   const len = Math.hypot(a, c)
   return len > 1e-6 ? [a / len, c / len] : [1, 0]
 }
 
-function extremeCorner(
+function extreme_corner(
   rect: Rect,
   r: number,
   signA: number,
@@ -145,21 +145,21 @@ function extremeCorner(
   return [uc, vc]
 }
 
-function isoTangents(
+function iso_tangents(
   rect: Rect,
-  mat: Matrix2D,
+  mat: _Matrix2D,
   r: number,
 ): { readonly left: Point; readonly right: Point } {
-  const [gx, gy] = unitXGradient(mat)
-  const [minUc, minVc] = extremeCorner(rect, r, -mat[0], -mat[2])
-  const [maxUc, maxVc] = extremeCorner(rect, r, mat[0], mat[2])
+  const [gx, gy] = unit_x_gradient(mat)
+  const [minUc, minVc] = extreme_corner(rect, r, -mat[0], -mat[2])
+  const [maxUc, maxVc] = extreme_corner(rect, r, mat[0], mat[2])
   return {
-    left: projectPoint(mat, minUc - r * gx, minVc - r * gy),
-    right: projectPoint(mat, maxUc + r * gx, maxVc + r * gy),
+    left: project_point(mat, minUc - r * gx, minVc - r * gy),
+    right: project_point(mat, maxUc + r * gx, maxVc + r * gy),
   }
 }
 
-function isoWallQuadPath(
+function iso_wall_quad_path(
   left: Point,
   right: Point,
   topDy: number,
@@ -174,7 +174,7 @@ function isoWallQuadPath(
   ].join(' ')
 }
 
-function isoEdgeLinesPath(
+function iso_edge_lines_path(
   left: Point,
   right: Point,
   topDy: number,
@@ -183,7 +183,7 @@ function isoEdgeLinesPath(
   return `M ${fmt(left[0])} ${fmt(left[1] + topDy)} V ${fmt(left[1] + bottomDy)} M ${fmt(right[0])} ${fmt(right[1] + topDy)} V ${fmt(right[1] + bottomDy)}`
 }
 
-function renderPlaneRect(
+function render_plane_rect(
   rect: Rect,
   plane: string,
   r: number,
@@ -198,7 +198,7 @@ function renderPlaneRect(
     : `<g transform="translate(0 ${fmt(dy)})">${inner}</g>`
 }
 
-function extrusionSpan(
+function extrusion_span(
   spec: IsoExtrusionSpec,
 ): { readonly topDy: number; readonly bottomDy: number } | undefined {
   if (spec.liftY && spec.liftY > 0) {
@@ -210,7 +210,7 @@ function extrusionSpan(
   return undefined
 }
 
-function renderExtrusionWall(
+function render_extrusion_wall(
   spec: IsoExtrusionSpec,
   r: number,
   left: Point,
@@ -219,18 +219,18 @@ function renderExtrusionWall(
   bottomDy: number,
 ): string {
   if (!spec.doubleBand) {
-    return `<path class="bp-slab-wall" d="${isoWallQuadPath(left, right, topDy, bottomDy)}" />`
+    return `<path class="bp-slab-wall" d="${iso_wall_quad_path(left, right, topDy, bottomDy)}" />`
   }
   const midDy = (topDy + bottomDy) / 2
-  const lower = `<path class="bp-slab-wall" d="${isoWallQuadPath(left, right, midDy, bottomDy)}" />`
-  const band = renderPlaneRect(
+  const lower = `<path class="bp-slab-wall" d="${iso_wall_quad_path(left, right, midDy, bottomDy)}" />`
+  const band = render_plane_rect(
     spec.rect,
     spec.plane,
     r,
     midDy,
     'bp-slab bp-iso-band',
   )
-  const upper = `<path class="bp-slab-wall" d="${isoWallQuadPath(left, right, topDy, midDy)}" />`
+  const upper = `<path class="bp-slab-wall" d="${iso_wall_quad_path(left, right, topDy, midDy)}" />`
   return `${lower}${band}${upper}`
 }
 
@@ -241,13 +241,13 @@ function renderExtrusionWall(
  * shapes such as `store` drums sitting on top of a plate).
  */
 export function renderIsoExtrusion(spec: IsoExtrusionSpec): string {
-  const span = extrusionSpan(spec)
+  const span = extrusion_span(spec)
   if (!span) return ''
   const { rect, plane } = spec
   const r = Math.min(spec.radius, rect.w / 2, rect.h / 2)
-  const { left, right } = isoTangents(rect, parsePlaneMatrix(plane), r)
-  const bottom = renderPlaneRect(rect, plane, r, span.bottomDy, 'bp-slab')
-  const wall = renderExtrusionWall(
+  const { left, right } = iso_tangents(rect, parse_plane_matrix(plane), r)
+  const bottom = render_plane_rect(rect, plane, r, span.bottomDy, 'bp-slab')
+  const wall = render_extrusion_wall(
     spec,
     r,
     left,
@@ -255,7 +255,7 @@ export function renderIsoExtrusion(spec: IsoExtrusionSpec): string {
     span.topDy,
     span.bottomDy,
   )
-  const edges = `<path class="bp-slab-edge" d="${isoEdgeLinesPath(left, right, span.topDy, span.bottomDy)}" />`
+  const edges = `<path class="bp-slab-edge" d="${iso_edge_lines_path(left, right, span.topDy, span.bottomDy)}" />`
   return `${bottom}${wall}${edges}`
 }
 

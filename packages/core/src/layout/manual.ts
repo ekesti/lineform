@@ -11,26 +11,22 @@ import type {
   RelativeAnchor,
   ResolvedContainerNode,
   ResolvedNode,
-} from '#src/ir/index.ts'
-import { optional, rectsOverlap } from '#src/route/index.ts'
+} from '#src/ir'
+import { optional, rectsOverlap } from '#src/route'
 
-import type {
-  MeasureContext,
-  MeasuredChild,
-  MeasuredNode,
-} from './types.ts'
-import { buildLabeledPairGaps, pairGapBetween } from './wire-gap.ts'
+import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
+import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
 
 const DEFAULT_GAP = 2
 
-interface PlacedBox {
+interface _PlacedBox {
   readonly index: number
   readonly measured: MeasuredNode
   readonly x: number
   readonly y: number
 }
 
-function buildSiblingLookup(
+function build_sibling_lookup(
   children: readonly ResolvedNode[],
 ): Map<string, number> {
   const map = new Map<string, number>()
@@ -45,7 +41,7 @@ function buildSiblingLookup(
   return map
 }
 
-function anchorTargets(anchor: RelativeAnchor | undefined): string[] {
+function anchor_targets(anchor: RelativeAnchor | undefined): string[] {
   if (!anchor) return []
   const single = [
     anchor.rightOf,
@@ -56,13 +52,13 @@ function anchorTargets(anchor: RelativeAnchor | undefined): string[] {
   return anchor.between ? [...single, ...anchor.between] : single
 }
 
-function resolveAnchorDeps(
+function resolve_anchor_deps(
   children: readonly ResolvedNode[],
   lookup: ReadonlyMap<string, number>,
 ): number[][] {
   return children.map((child, idx) => {
     const deps: number[] = []
-    for (const target of anchorTargets(child.anchor)) {
+    for (const target of anchor_targets(child.anchor)) {
       const refIdx = lookup.get(target)
       if (refIdx !== undefined && refIdx !== idx) deps.push(refIdx)
     }
@@ -70,7 +66,7 @@ function resolveAnchorDeps(
   })
 }
 
-function visitOrder(
+function visit_order(
   index: number,
   deps: readonly (readonly number[])[],
   state: Uint8Array,
@@ -79,26 +75,26 @@ function visitOrder(
   if (state[index] !== 0) return
   state[index] = 1
   for (const dep of deps[index] ?? []) {
-    if (state[dep] === 0) visitOrder(dep, deps, state, order)
+    if (state[dep] === 0) visit_order(dep, deps, state, order)
   }
   state[index] = 2
   order.push(index)
 }
 
-function topoSortChildren(
+function topo_sort_children(
   children: readonly ResolvedNode[],
   lookup: ReadonlyMap<string, number>,
 ): number[] {
-  const deps = resolveAnchorDeps(children, lookup)
+  const deps = resolve_anchor_deps(children, lookup)
   const state = new Uint8Array(children.length)
   const order: number[] = []
   for (let i = 0; i < children.length; i += 1) {
-    visitOrder(i, deps, state, order)
+    visit_order(i, deps, state, order)
   }
   return order
 }
 
-function alignSpan(
+function align_span(
   refPos: number,
   refSize: number,
   itemSize: number,
@@ -109,19 +105,19 @@ function alignSpan(
   return refPos + (refSize - itemSize) / 2
 }
 
-function getRefBox(
+function get_ref_box(
   target: string | undefined,
   lookup: ReadonlyMap<string, number>,
-  placed: ReadonlyMap<number, PlacedBox>,
-): PlacedBox | undefined {
+  placed: ReadonlyMap<number, _PlacedBox>,
+): _PlacedBox | undefined {
   if (!target) return undefined
   const idx = lookup.get(target)
   return idx === undefined ? undefined : placed.get(idx)
 }
 
-function betweenPosition(
-  a: PlacedBox,
-  b: PlacedBox,
+function between_position(
+  a: _PlacedBox,
+  b: _PlacedBox,
   w: number,
   h: number,
 ): { x: number; y: number } {
@@ -130,12 +126,12 @@ function betweenPosition(
   return { x: cx - w / 2, y: cy - h / 2 }
 }
 
-interface AnchorGaps {
+interface _AnchorGaps {
   readonly horiz: ReadonlyMap<string, number>
   readonly vert: ReadonlyMap<string, number>
 }
 
-function applyHorizontalAnchor(
+function apply_horizontal_anchor(
   index: number,
   anchor: RelativeAnchor,
   w: number,
@@ -143,29 +139,29 @@ function applyHorizontalAnchor(
   gap: number,
   align: Align,
   lookup: ReadonlyMap<string, number>,
-  placed: ReadonlyMap<number, PlacedBox>,
+  placed: ReadonlyMap<number, _PlacedBox>,
   horizGaps: ReadonlyMap<string, number>,
 ): { x?: number; y?: number } {
-  const rightRef = getRefBox(anchor.rightOf, lookup, placed)
+  const rightRef = get_ref_box(anchor.rightOf, lookup, placed)
   if (rightRef) {
     const eff = pairGapBetween(index, rightRef.index, gap, horizGaps)
     return {
       x: rightRef.x + rightRef.measured.w + eff,
-      y: alignSpan(rightRef.y, rightRef.measured.h, h, align),
+      y: align_span(rightRef.y, rightRef.measured.h, h, align),
     }
   }
-  const leftRef = getRefBox(anchor.leftOf, lookup, placed)
+  const leftRef = get_ref_box(anchor.leftOf, lookup, placed)
   if (leftRef) {
     const eff = pairGapBetween(index, leftRef.index, gap, horizGaps)
     return {
       x: leftRef.x - eff - w,
-      y: alignSpan(leftRef.y, leftRef.measured.h, h, align),
+      y: align_span(leftRef.y, leftRef.measured.h, h, align),
     }
   }
   return {}
 }
 
-function applyVerticalAnchor(
+function apply_vertical_anchor(
   index: number,
   anchor: RelativeAnchor,
   w: number,
@@ -173,67 +169,67 @@ function applyVerticalAnchor(
   gap: number,
   align: Align,
   lookup: ReadonlyMap<string, number>,
-  placed: ReadonlyMap<number, PlacedBox>,
+  placed: ReadonlyMap<number, _PlacedBox>,
   vertGaps: ReadonlyMap<string, number>,
 ): { x?: number; y?: number } {
-  const belowRef = getRefBox(anchor.below, lookup, placed)
+  const belowRef = get_ref_box(anchor.below, lookup, placed)
   if (belowRef) {
     const eff = pairGapBetween(index, belowRef.index, gap, vertGaps)
     return {
-      x: alignSpan(belowRef.x, belowRef.measured.w, w, align),
+      x: align_span(belowRef.x, belowRef.measured.w, w, align),
       y: belowRef.y + belowRef.measured.h + eff,
     }
   }
-  const aboveRef = getRefBox(anchor.above, lookup, placed)
+  const aboveRef = get_ref_box(anchor.above, lookup, placed)
   if (aboveRef) {
     const eff = pairGapBetween(index, aboveRef.index, gap, vertGaps)
     return {
-      x: alignSpan(aboveRef.x, aboveRef.measured.w, w, align),
+      x: align_span(aboveRef.x, aboveRef.measured.w, w, align),
       y: aboveRef.y - eff - h,
     }
   }
   return {}
 }
 
-function applyBetweenAnchor(
+function apply_between_anchor(
   anchor: RelativeAnchor,
   w: number,
   h: number,
   lookup: ReadonlyMap<string, number>,
-  placed: ReadonlyMap<number, PlacedBox>,
+  placed: ReadonlyMap<number, _PlacedBox>,
 ): { x?: number; y?: number } {
   if (!anchor.between) return {}
-  const a = getRefBox(anchor.between[0], lookup, placed)
-  const b = getRefBox(anchor.between[1], lookup, placed)
-  return a && b ? betweenPosition(a, b, w, h) : {}
+  const a = get_ref_box(anchor.between[0], lookup, placed)
+  const b = get_ref_box(anchor.between[1], lookup, placed)
+  return a && b ? between_position(a, b, w, h) : {}
 }
 
-function firstDefined(values: readonly (number | undefined)[]): number {
+function first_defined(values: readonly (number | undefined)[]): number {
   for (const val of values) {
     if (val !== undefined) return val
   }
   return 0
 }
 
-function resolveAnchorPosition(
+function resolve_anchor_position(
   index: number,
   anchor: RelativeAnchor,
   measured: MeasuredNode,
   defaultGap: number,
   lookup: ReadonlyMap<string, number>,
-  placed: ReadonlyMap<number, PlacedBox>,
-  gaps: AnchorGaps,
+  placed: ReadonlyMap<number, _PlacedBox>,
+  gaps: _AnchorGaps,
 ): { x: number; y: number } {
   const gap = anchor.gap ?? defaultGap
   const align = anchor.align ?? 'center'
-  const bet = applyBetweenAnchor(
+  const bet = apply_between_anchor(
     anchor,
     measured.w,
     measured.h,
     lookup,
     placed,
   )
-  const hor = applyHorizontalAnchor(
+  const hor = apply_horizontal_anchor(
     index,
     anchor,
     measured.w,
@@ -244,7 +240,7 @@ function resolveAnchorPosition(
     placed,
     gaps.horiz,
   )
-  const ver = applyVerticalAnchor(
+  const ver = apply_vertical_anchor(
     index,
     anchor,
     measured.w,
@@ -256,23 +252,23 @@ function resolveAnchorPosition(
     gaps.vert,
   )
   return {
-    x: firstDefined([hor.x, bet.x, ver.x]),
-    y: firstDefined([ver.y, bet.y, hor.y]),
+    x: first_defined([hor.x, bet.x, ver.x]),
+    y: first_defined([ver.y, bet.y, hor.y]),
   }
 }
 
-function computeChildPosition(
+function compute_child_position(
   index: number,
   node: ResolvedNode,
   measured: MeasuredNode,
   defaultGap: number,
   lookup: ReadonlyMap<string, number>,
-  placed: ReadonlyMap<number, PlacedBox>,
-  gaps: AnchorGaps,
+  placed: ReadonlyMap<number, _PlacedBox>,
+  gaps: _AnchorGaps,
 ): { x: number; y: number } {
   if (node.at) return { x: node.at[0], y: node.at[1] }
   if (node.anchor) {
-    return resolveAnchorPosition(
+    return resolve_anchor_position(
       index,
       node.anchor,
       measured,
@@ -285,11 +281,11 @@ function computeChildPosition(
   return { x: 0, y: 0 }
 }
 
-function isGroupContainer(node: ResolvedNode): boolean {
+function is_group_container(node: ResolvedNode): boolean {
   return node.nodeType === 'container' && node.layout === 'group'
 }
 
-function nudgedRect(box: PlacedBox): Rect {
+function nudged_rect(box: _PlacedBox): Rect {
   const dx = box.measured.node.nudge?.[0] ?? 0
   const dy = box.measured.node.nudge?.[1] ?? 0
   return {
@@ -300,15 +296,15 @@ function nudgedRect(box: PlacedBox): Rect {
   }
 }
 
-function checkPairOverlap(
-  a: PlacedBox,
-  b: PlacedBox,
+function check_pair_overlap(
+  a: _PlacedBox,
+  b: _PlacedBox,
   diagnostics: Diagnostic[],
 ): void {
   const nodeA = a.measured.node
   const nodeB = b.measured.node
-  if (isGroupContainer(nodeA) || isGroupContainer(nodeB)) return
-  if (!rectsOverlap(nudgedRect(a), nudgedRect(b), 0.01)) return
+  if (is_group_container(nodeA) || is_group_container(nodeB)) return
+  if (!rectsOverlap(nudged_rect(a), nudged_rect(b), 0.01)) return
   diagnostics.push({
     code: 'BP3004',
     severity: 'warning',
@@ -318,8 +314,8 @@ function checkPairOverlap(
   })
 }
 
-function detectManualOverlaps(
-  boxes: readonly PlacedBox[],
+function detect_manual_overlaps(
+  boxes: readonly _PlacedBox[],
   diagnostics: Diagnostic[],
 ): void {
   for (let i = 0; i < boxes.length; i += 1) {
@@ -327,12 +323,12 @@ function detectManualOverlaps(
     if (!a) continue
     for (let j = i + 1; j < boxes.length; j += 1) {
       const b = boxes[j]
-      if (b) checkPairOverlap(a, b, diagnostics)
+      if (b) check_pair_overlap(a, b, diagnostics)
     }
   }
 }
 
-function computeBounds(boxes: readonly PlacedBox[]): {
+function compute_bounds(boxes: readonly _PlacedBox[]): {
   minX: number
   minY: number
   maxX: number
@@ -351,22 +347,22 @@ function computeBounds(boxes: readonly PlacedBox[]): {
   return { minX, minY, maxX, maxY }
 }
 
-function normalizeOrigin(minVal: number, isRoot: boolean): number {
+function normalize_origin(minVal: number, isRoot: boolean): number {
   return isRoot && minVal >= 0 ? 0 : minVal
 }
 
-function placeManualOrder(
+function place_manual_order(
   measured: readonly MeasuredNode[],
   order: readonly number[],
   defaultGap: number,
   lookup: ReadonlyMap<string, number>,
-  gaps: AnchorGaps,
-): PlacedBox[] {
-  const placed = new Map<number, PlacedBox>()
+  gaps: _AnchorGaps,
+): _PlacedBox[] {
+  const placed = new Map<number, _PlacedBox>()
   for (const idx of order) {
     const m = measured[idx]
     if (!m) continue
-    const pos = computeChildPosition(
+    const pos = compute_child_position(
       idx,
       m.node,
       m,
@@ -379,17 +375,17 @@ function placeManualOrder(
   }
   return measured
     .map((_, idx) => placed.get(idx))
-    .filter((box): box is PlacedBox => box !== undefined)
+    .filter((box): box is _PlacedBox => box !== undefined)
 }
 
-function finalizeManualNode(
+function finalize_manual_node(
   node: ResolvedContainerNode,
-  boxes: readonly PlacedBox[],
+  boxes: readonly _PlacedBox[],
   isRoot: boolean,
 ): MeasuredNode {
-  const bounds = computeBounds(boxes)
-  const originX = normalizeOrigin(bounds.minX, isRoot)
-  const originY = normalizeOrigin(bounds.minY, isRoot)
+  const bounds = compute_bounds(boxes)
+  const originX = normalize_origin(bounds.minX, isRoot)
+  const originY = normalize_origin(bounds.minY, isRoot)
   const children: MeasuredChild[] = boxes.map((box) => ({
     node: box.measured.node,
     x: box.x - originX,
@@ -420,19 +416,19 @@ export function measureManual(
   if (measured.length === 0) {
     return { node, w: 0, h: 0, children: [] }
   }
-  const lookup = buildSiblingLookup(node.children)
-  const order = topoSortChildren(node.children, lookup)
-  const gaps: AnchorGaps = {
+  const lookup = build_sibling_lookup(node.children)
+  const order = topo_sort_children(node.children, lookup)
+  const gaps: _AnchorGaps = {
     horiz: buildLabeledPairGaps(node.children, ctx.wires, true),
     vert: buildLabeledPairGaps(node.children, ctx.wires, false),
   }
-  const boxes = placeManualOrder(
+  const boxes = place_manual_order(
     measured,
     order,
     node.gap ?? DEFAULT_GAP,
     lookup,
     gaps,
   )
-  detectManualOverlaps(boxes, ctx.diagnostics)
-  return finalizeManualNode(node, boxes, isRoot)
+  detect_manual_overlaps(boxes, ctx.diagnostics)
+  return finalize_manual_node(node, boxes, isRoot)
 }

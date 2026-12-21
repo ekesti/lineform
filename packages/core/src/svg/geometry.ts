@@ -4,24 +4,13 @@
  * `diamond`, `cards`, `record`, `packet`) and sketch-variant outlines.
  */
 
-import { colorClass, colorStyleDeclaration } from '../ir/index.ts'
-import type {
-  FieldEntry,
-  Fill,
-  PlannedPart,
-  Point,
-  Rect,
-} from '../ir/index.ts'
-import { escapeXml, fmt } from './escape.ts'
-import { isoCornerRadius } from './iso.ts'
-import {
-  sketchCircle,
-  sketchHatch,
-  sketchLine,
-  sketchRect,
-} from './sketch.ts'
-import { renderGlyphText, renderWordsInBox } from './text.ts'
-import type { StyleVariantConfig } from './variants.ts'
+import { colorClass, colorStyleDeclaration } from '../ir'
+import type { FieldEntry, Fill, PlannedPart, Point, Rect } from '../ir'
+import { escapeXml, fmt } from './escape'
+import { isoCornerRadius } from './iso'
+import { sketchCircle, sketchHatch, sketchLine, sketchRect } from './sketch'
+import { renderGlyphText, renderWordsInBox } from './text'
+import type { StyleVariantConfig } from './variants'
 
 /**
  * Minimal rendering context required by shape geometry builders.
@@ -33,15 +22,15 @@ export interface GeometryContext {
 
 const PATTERN_FILLS = new Set<Fill>(['hatch', 'dots', 'grid', 'accent'])
 
-function patternUrl(fill: Fill, prefix: string): string | undefined {
+function pattern_url(fill: Fill, prefix: string): string | undefined {
   return PATTERN_FILLS.has(fill) ? `url(#${prefix}-${fill})` : undefined
 }
 
-function sanitizeClipKey(key: string): string {
+function sanitize_clip_key(key: string): string {
   return key.replace(/[^a-zA-Z0-9_-]/g, '-')
 }
 
-function renderSketchFill(
+function render_sketch_fill(
   rect: Rect,
   accent: boolean,
   rand: () => number,
@@ -60,21 +49,21 @@ function renderSketchFill(
   return `<path class="${cls}" d="${d}"${clip} />`
 }
 
-function renderClippedSketchFill(
+function render_clipped_sketch_fill(
   clipId: string,
   clipShape: string,
   rect: Rect,
   accent: boolean,
   rand: () => number,
 ): string {
-  const hatch = renderSketchFill(rect, accent, rand, clipId)
+  const hatch = render_sketch_fill(rect, accent, rand, clipId)
   if (!hatch) return ''
   return `<clipPath id="${clipId}">${clipShape}</clipPath>${hatch}`
 }
 
 /* ---------- Store (2D Cylinder & Isometric 2.5D Raised Drum Top) --------- */
 
-function renderIsoStoreFill(
+function render_iso_store_fill(
   part: PlannedPart,
   ctx: GeometryContext,
   r: number,
@@ -82,9 +71,9 @@ function renderIsoStoreFill(
 ): string {
   const { x, y, w, h } = part.rect
   if (ctx.variant.handDrawn && part.fill === 'hatch') {
-    const clipId = `${ctx.prefix}-clip-${sanitizeClipKey(part.key)}`
+    const clipId = `${ctx.prefix}-clip-${sanitize_clip_key(part.key)}`
     const shape = `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" />`
-    return renderClippedSketchFill(
+    return render_clipped_sketch_fill(
       clipId,
       shape,
       part.rect,
@@ -92,24 +81,24 @@ function renderIsoStoreFill(
       rand,
     )
   }
-  const pat = patternUrl(part.fill, ctx.prefix)
+  const pat = pattern_url(part.fill, ctx.prefix)
   return pat
     ? `<rect class="bp-fill" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" fill="${pat}" />`
     : ''
 }
 
-function renderIsoStoreTopFace(
+function render_iso_store_top_face(
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
 ): string {
   const { x, y, w, h } = part.rect
   const r = isoCornerRadius(part)
-  const fillEl = renderIsoStoreFill(part, ctx, r, rand)
+  const fillEl = render_iso_store_fill(part, ctx, r, rand)
   return `<rect class="bp-face" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" />${fillEl}`
 }
 
-function storeOutlinePath(rect: Rect): {
+function store_outline_path(rect: Rect): {
   readonly body: string
   readonly cap: string
 } {
@@ -129,21 +118,21 @@ function storeOutlinePath(rect: Rect): {
   return { body, cap }
 }
 
-function renderStoreGeometry(
+function render_store_geometry(
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
 ): string {
-  if (part.plane) return renderIsoStoreTopFace(part, ctx, rand)
-  const { body, cap } = storeOutlinePath(part.rect)
-  const pat = patternUrl(part.fill, ctx.prefix)
+  if (part.plane) return render_iso_store_top_face(part, ctx, rand)
+  const { body, cap } = store_outline_path(part.rect)
+  const pat = pattern_url(part.fill, ctx.prefix)
   const fillEl = pat
     ? `<path class="bp-fill" d="${body}" fill="${pat}" />`
     : ''
-  const clipId = `${ctx.prefix}-clip-${sanitizeClipKey(part.key)}`
+  const clipId = `${ctx.prefix}-clip-${sanitize_clip_key(part.key)}`
   const hatchOverlay =
     ctx.variant.handDrawn && part.fill === 'hatch'
-      ? renderClippedSketchFill(
+      ? render_clipped_sketch_fill(
           clipId,
           `<path d="${body}" />`,
           part.rect,
@@ -160,7 +149,7 @@ function renderStoreGeometry(
 
 /* ---------- Circle & State Machine Initial/Terminal Markers -------------- */
 
-function renderCircleFill(
+function render_circle_fill(
   part: PlannedPart,
   ctx: GeometryContext,
   cx: number,
@@ -169,9 +158,9 @@ function renderCircleFill(
   rand: () => number,
 ): string {
   if (ctx.variant.handDrawn && part.fill === 'hatch') {
-    const clipId = `${ctx.prefix}-clip-${sanitizeClipKey(part.key)}`
+    const clipId = `${ctx.prefix}-clip-${sanitize_clip_key(part.key)}`
     const shape = `<circle cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}" />`
-    return renderClippedSketchFill(
+    return render_clipped_sketch_fill(
       clipId,
       shape,
       part.rect,
@@ -179,13 +168,13 @@ function renderCircleFill(
       rand,
     )
   }
-  const pat = patternUrl(part.fill, ctx.prefix)
+  const pat = pattern_url(part.fill, ctx.prefix)
   return pat
     ? `<circle class="bp-fill" cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}" fill="${pat}" />`
     : ''
 }
 
-function renderStateCircle(
+function render_state_circle(
   part: PlannedPart,
   cx: number,
   cy: number,
@@ -200,7 +189,7 @@ function renderStateCircle(
   return `<circle class="bp-face bp-state-ring" cx="${scx}" cy="${scy}" r="${fmt(r)}" /><circle class="bp-state-dot" cx="${scx}" cy="${scy}" r="${fmt(innerR)}" />`
 }
 
-function renderCircleGeometry(
+function render_circle_geometry(
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
@@ -209,8 +198,8 @@ function renderCircleGeometry(
   const cx = x + w / 2
   const cy = y + h / 2
   const r = Math.min(w, h) / 2
-  if (part.state !== undefined) return renderStateCircle(part, cx, cy, r)
-  const fillEl = renderCircleFill(part, ctx, cx, cy, r, rand)
+  if (part.state !== undefined) return render_state_circle(part, cx, cy, r)
+  const fillEl = render_circle_fill(part, ctx, cx, cy, r, rand)
   if (ctx.variant.handDrawn) {
     const d = sketchCircle(cx, cy, r, rand)
     return `<circle class="bp-face" cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}" stroke="none" />${fillEl}<path class="bp-face" d="${d}" fill="none" />`
@@ -220,11 +209,11 @@ function renderCircleGeometry(
 
 /* ---------- Diamond (Decision Rhombus) ----------------------------------- */
 
-function lerpPoint(a: Point, b: Point, t: number): Point {
+function lerp_point(a: Point, b: Point, t: number): Point {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
-function diamondPath(rect: Rect, cornerR: number): string {
+function diamond_path(rect: Rect, cornerR: number): string {
   const { x, y, w, h } = rect
   const cx = x + w / 2
   const cy = y + h / 2
@@ -244,8 +233,8 @@ function diamondPath(rect: Rect, cornerR: number): string {
     const prev = verts[(i + 3) % 4] as Point
     const curr = verts[i] as Point
     const next = verts[(i + 1) % 4] as Point
-    const pIn = lerpPoint(curr, prev, t)
-    const pOut = lerpPoint(curr, next, t)
+    const pIn = lerp_point(curr, prev, t)
+    const pOut = lerp_point(curr, next, t)
     segs.push(
       i === 0
         ? `M ${fmt(pIn[0])} ${fmt(pIn[1])}`
@@ -259,7 +248,7 @@ function diamondPath(rect: Rect, cornerR: number): string {
   return segs.join(' ')
 }
 
-function sketchDiamondOutline(rect: Rect, rand: () => number): string {
+function sketch_diamond_outline(rect: Rect, rand: () => number): string {
   const { x, y, w, h } = rect
   const cx = x + w / 2
   const cy = y + h / 2
@@ -274,18 +263,18 @@ function sketchDiamondOutline(rect: Rect, rand: () => number): string {
     .join(' ')
 }
 
-function renderDiamondGeometry(
+function render_diamond_geometry(
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
 ): string {
   const cornerR = Math.min(4, ctx.variant.cornerRadius)
-  const d = diamondPath(part.rect, cornerR)
-  const pat = patternUrl(part.fill, ctx.prefix)
-  const clipId = `${ctx.prefix}-clip-${sanitizeClipKey(part.key)}`
+  const d = diamond_path(part.rect, cornerR)
+  const pat = pattern_url(part.fill, ctx.prefix)
+  const clipId = `${ctx.prefix}-clip-${sanitize_clip_key(part.key)}`
   const fillEl =
     ctx.variant.handDrawn && part.fill === 'hatch'
-      ? renderClippedSketchFill(
+      ? render_clipped_sketch_fill(
           clipId,
           `<path d="${d}" />`,
           part.rect,
@@ -296,7 +285,7 @@ function renderDiamondGeometry(
         ? `<path class="bp-fill" d="${d}" fill="${pat}" />`
         : ''
   if (ctx.variant.handDrawn) {
-    const outline = sketchDiamondOutline(part.rect, rand)
+    const outline = sketch_diamond_outline(part.rect, rand)
     return `<path class="bp-face" d="${d}" stroke="none" />${fillEl}<path class="bp-face" d="${outline}" fill="none" />`
   }
   return `<path class="bp-face" d="${d}" />${fillEl}`
@@ -304,7 +293,7 @@ function renderDiamondGeometry(
 
 /* ---------- Cards (3-Layer Stacked Deck) --------------------------------- */
 
-function renderCardsLayer(
+function render_cards_layer(
   rect: Rect,
   rx: number,
   handDrawn: boolean,
@@ -318,7 +307,7 @@ function renderCardsLayer(
   return `<rect class="bp-cards-back" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
 }
 
-function renderCardsGeometry(
+function render_cards_geometry(
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
@@ -328,26 +317,26 @@ function renderCardsGeometry(
   const cw = Math.max(12, w - step * 2)
   const ch = Math.max(12, h - step * 2)
   const rx = ctx.variant.cornerRadius
-  const back2 = renderCardsLayer(
+  const back2 = render_cards_layer(
     { x: x + step * 2, y, w: cw, h: ch },
     rx,
     ctx.variant.handDrawn,
     rand,
   )
-  const back1 = renderCardsLayer(
+  const back1 = render_cards_layer(
     { x: x + step, y: y + step, w: cw, h: ch },
     rx,
     ctx.variant.handDrawn,
     rand,
   )
   const frontRect: Rect = { x, y: y + step * 2, w: cw, h: ch }
-  const front = renderRectBox(frontRect, part, ctx, rx, rand)
+  const front = render_rect_box(frontRect, part, ctx, rx, rand)
   return `${back2}${back1}${front}`
 }
 
 /* ---------- Record (Tabular Schema / Struct Box) ------------------------- */
 
-function topRoundedBandPath(rect: Rect, h: number, rx: number): string {
+function top_rounded_band_path(rect: Rect, h: number, rx: number): string {
   const { x, y, w } = rect
   const r = Math.min(rx, w / 2, h)
   return [
@@ -361,14 +350,14 @@ function topRoundedBandPath(rect: Rect, h: number, rx: number): string {
   ].join(' ')
 }
 
-function renderRecordHeader(
+function render_record_header(
   part: PlannedPart,
   headerH: number,
   rx: number,
 ): string {
   if (!part.label || headerH <= 0) return ''
   const { x, y, w } = part.rect
-  const band = `<path class="bp-record-header" d="${topRoundedBandPath(part.rect, headerH, rx)}" />`
+  const band = `<path class="bp-record-header" d="${top_rounded_band_path(part.rect, headerH, rx)}" />`
   const sep = `<path class="bp-record-sep" d="M ${fmt(x)} ${fmt(y + headerH)} H ${fmt(x + w)}" />`
   const title = renderGlyphText({
     text: part.label,
@@ -382,7 +371,7 @@ function renderRecordHeader(
   return `${band}${sep}${title}`
 }
 
-function renderRecordRow(
+function render_record_row(
   field: FieldEntry,
   rect: Rect,
   rowTop: number,
@@ -402,22 +391,22 @@ function renderRecordRow(
   return `${sep}${name}${type}`
 }
 
-function renderRecordGeometry(
+function render_record_geometry(
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
 ): string {
   const rx = ctx.variant.cornerRadius
-  const base = renderRectBox(part.rect, part, ctx, rx, rand)
+  const base = render_rect_box(part.rect, part, ctx, rx, rand)
   const fields = part.parsedFields ?? []
   const headerRows = part.label ? 1.25 : 0
   const totalRows = Math.max(1, headerRows + fields.length)
   const rowH = part.rect.h / totalRows
   const headerH = headerRows * rowH
-  const header = renderRecordHeader(part, headerH, rx)
+  const header = render_record_header(part, headerH, rx)
   const rows = fields
     .map((field, idx) =>
-      renderRecordRow(
+      render_record_row(
         field,
         part.rect,
         part.rect.y + headerH + idx * rowH,
@@ -431,7 +420,7 @@ function renderRecordGeometry(
 
 /* ---------- Packet (Proportional Bitfield Protocol Frame) ---------------- */
 
-function renderPacketOffsetTick(
+function render_packet_offset_tick(
   cx: number,
   y: number,
   bitOffset: number,
@@ -446,7 +435,7 @@ function renderPacketOffsetTick(
   return `<path class="bp-packet-tick" d="M ${sx} ${fmt(y - 3)} V ${fmt(y)}" />${label}`
 }
 
-function renderPacketCellWash(
+function render_packet_cell_wash(
   field: FieldEntry,
   cx: number,
   cw: number,
@@ -463,7 +452,7 @@ function renderPacketCellWash(
   return `<rect class="${className}"${styleAttr} x="${fmt(cx + 0.5)}" y="${fmt(topY + 0.5)}" width="${fmt(Math.max(1, cw - 1))}" height="${fmt(Math.max(1, cellH - 1))}" />`
 }
 
-function renderPacketCellLabels(
+function render_packet_cell_labels(
   field: FieldEntry,
   midX: number,
   midY: number,
@@ -479,7 +468,7 @@ function renderPacketCellLabels(
   return `${nameEl}${bitsEl}`
 }
 
-function renderPacketCell(
+function render_packet_cell(
   field: FieldEntry,
   cx: number,
   cw: number,
@@ -491,8 +480,8 @@ function renderPacketCell(
     index > 0
       ? `<path class="bp-packet-sep" d="M ${fmt(cx)} ${fmt(topY)} V ${fmt(topY + cellH)}" />`
       : ''
-  const wash = renderPacketCellWash(field, cx, cw, topY, cellH)
-  const labels = renderPacketCellLabels(
+  const wash = render_packet_cell_wash(field, cx, cw, topY, cellH)
+  const labels = render_packet_cell_labels(
     field,
     cx + cw / 2,
     topY + cellH / 2,
@@ -502,7 +491,7 @@ function renderPacketCell(
   return `${wash}${sep}${labels}`
 }
 
-function renderPacketCaption(
+function render_packet_caption(
   part: PlannedPart,
   hasHeader: boolean,
 ): string {
@@ -520,7 +509,7 @@ function renderPacketCaption(
   })
 }
 
-function renderPacketCells(
+function render_packet_cells(
   part: PlannedPart,
   fields: readonly FieldEntry[],
   cellTop: number,
@@ -535,21 +524,21 @@ function renderPacketCells(
     const bits = field.bits ?? 1
     const cx = x + (bitAcc / totalBits) * w
     const cw = (bits / totalBits) * w
-    out.push(renderPacketOffsetTick(cx, y, bitAcc))
-    out.push(renderPacketCell(field, cx, cw, cellTop, cellH, i))
+    out.push(render_packet_offset_tick(cx, y, bitAcc))
+    out.push(render_packet_cell(field, cx, cw, cellTop, cellH, i))
     bitAcc += bits
   }
-  out.push(renderPacketOffsetTick(x + w, y, bitAcc))
+  out.push(render_packet_offset_tick(x + w, y, bitAcc))
   return out.join('')
 }
 
-function renderPacketGeometry(
+function render_packet_geometry(
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
 ): string {
   const rx = Math.min(3, ctx.variant.cornerRadius)
-  const base = renderRectBox(part.rect, part, ctx, rx, rand)
+  const base = render_rect_box(part.rect, part, ctx, rx, rand)
   const fields = part.parsedFields ?? []
   if (fields.length === 0) {
     const words = renderWordsInBox(
@@ -562,12 +551,12 @@ function renderPacketGeometry(
   }
   const hasHeader = Boolean(part.label) && part.rect.h >= 54
   const headerOffset = hasHeader ? 18 : 0
-  return `${base}${renderPacketCaption(part, hasHeader)}${renderPacketCells(part, fields, part.rect.y + headerOffset, part.rect.h - headerOffset)}`
+  return `${base}${render_packet_caption(part, hasHeader)}${render_packet_cells(part, fields, part.rect.y + headerOffset, part.rect.h - headerOffset)}`
 }
 
 /* ---------- Rect-Based Shapes (`box`, `plate`, `bus`, `chip`, `bar`, `region`) */
 
-function rectRadius(
+function rect_radius(
   part: PlannedPart,
   variant: StyleVariantConfig,
 ): number {
@@ -576,7 +565,7 @@ function rectRadius(
   return variant.cornerRadius
 }
 
-function renderRectBox(
+function render_rect_box(
   rect: Rect,
   part: PlannedPart,
   ctx: GeometryContext,
@@ -584,10 +573,10 @@ function renderRectBox(
   rand: () => number,
 ): string {
   const { x, y, w, h } = rect
-  const pat = patternUrl(part.fill, ctx.prefix)
+  const pat = pattern_url(part.fill, ctx.prefix)
   const fillOverlay =
     ctx.variant.handDrawn && part.fill === 'hatch'
-      ? renderSketchFill(rect, part.accent, rand)
+      ? render_sketch_fill(rect, part.accent, rand)
       : pat
         ? `<rect class="bp-fill" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" fill="${pat}" />`
         : ''
@@ -605,7 +594,7 @@ function renderRectBox(
   return `<rect class="bp-face" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />${fillOverlay}`
 }
 
-function renderBusStripes(
+function render_bus_stripes(
   rect: Rect,
   handDrawn: boolean,
   rand: () => number,
@@ -627,7 +616,7 @@ function renderBusStripes(
   return segs.join('')
 }
 
-function renderChipPins(rect: Rect): string {
+function render_chip_pins(rect: Rect): string {
   const { x, y, w, h } = rect
   const count = Math.max(2, Math.min(8, Math.floor((w - 16) / 14)))
   const step = (w - 16) / Math.max(1, count - 1)
@@ -642,33 +631,33 @@ function renderChipPins(rect: Rect): string {
   return `<path class="bp-chip-pin" d="${segs.join(' ')}" />${notch}`
 }
 
-function renderRectAccent(
+function render_rect_accent(
   part: PlannedPart,
   handDrawn: boolean,
   rand: () => number,
 ): string {
   if (part.shape === 'bus') {
-    return renderBusStripes(part.rect, handDrawn, rand)
+    return render_bus_stripes(part.rect, handDrawn, rand)
   }
-  if (part.shape === 'chip') return renderChipPins(part.rect)
+  if (part.shape === 'chip') return render_chip_pins(part.rect)
   return ''
 }
 
-type ShapeBuilder = (
+type _ShapeBuilder = (
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
 ) => string
 
 const SPECIAL_SHAPES: Readonly<
-  Partial<Record<PlannedPart['shape'], ShapeBuilder>>
+  Partial<Record<PlannedPart['shape'], _ShapeBuilder>>
 > = {
-  circle: renderCircleGeometry,
-  store: renderStoreGeometry,
-  diamond: renderDiamondGeometry,
-  cards: renderCardsGeometry,
-  record: renderRecordGeometry,
-  packet: renderPacketGeometry,
+  circle: render_circle_geometry,
+  store: render_store_geometry,
+  diamond: render_diamond_geometry,
+  cards: render_cards_geometry,
+  record: render_record_geometry,
+  packet: render_packet_geometry,
 }
 
 /**
@@ -682,7 +671,7 @@ export function renderShapeBody(
 ): string {
   const special = SPECIAL_SHAPES[part.shape]
   if (special) return special(part, ctx, rand)
-  const rx = rectRadius(part, ctx.variant)
-  const base = renderRectBox(part.rect, part, ctx, rx, rand)
-  return `${base}${renderRectAccent(part, ctx.variant.handDrawn, rand)}`
+  const rx = rect_radius(part, ctx.variant)
+  const base = render_rect_box(part.rect, part, ctx, rx, rand)
+  return `${base}${render_rect_accent(part, ctx.variant.handDrawn, rand)}`
 }

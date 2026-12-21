@@ -3,7 +3,7 @@
  * interactive Blueprint stages.
  */
 
-import type { Point, Rect } from '../ir/index.ts'
+import type { Point, Rect } from '../ir'
 
 export const DEFAULT_MIN_SCALE = 0.25
 export const DEFAULT_MAX_SCALE = 4
@@ -39,7 +39,7 @@ export interface BoxSize {
   readonly height: number
 }
 
-function roundCoord(value: number): number {
+function round_coord(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
@@ -92,9 +92,9 @@ export function zoomAt(
 ): ViewportState {
   const scale = clampScale(nextScale, vp.minScale, vp.maxScale)
   const ratio = scale / vp.scale
-  const tx = roundCoord(anchorX - (anchorX - vp.tx) * ratio)
-  const ty = roundCoord(anchorY - (anchorY - vp.ty) * ratio)
-  return { ...vp, scale: roundCoord(scale), tx, ty }
+  const tx = round_coord(anchorX - (anchorX - vp.tx) * ratio)
+  const ty = round_coord(anchorY - (anchorY - vp.ty) * ratio)
+  return { ...vp, scale: round_coord(scale), tx, ty }
 }
 
 /**
@@ -135,12 +135,12 @@ export function panBy(
 ): ViewportState {
   return {
     ...vp,
-    tx: roundCoord(vp.tx + dx),
-    ty: roundCoord(vp.ty + dy),
+    tx: round_coord(vp.tx + dx),
+    ty: round_coord(vp.ty + dy),
   }
 }
 
-function normalizeBox(content: Rect | BoxSize): Rect {
+function normalize_box(content: Rect | BoxSize): Rect {
   if ('w' in content) return content
   return { x: 0, y: 0, w: content.width, h: content.height }
 }
@@ -155,17 +155,17 @@ export function fitToBox(
   container: BoxSize,
   padding = 16,
 ): ViewportState {
-  const box = normalizeBox(content)
+  const box = normalize_box(content)
   if (box.w <= 0 || box.h <= 0) return resetViewport(vp)
 
   const availW = Math.max(1, container.width - padding * 2)
   const availH = Math.max(1, container.height - padding * 2)
   const rawScale = Math.min(availW / box.w, availH / box.h)
-  const scale = roundCoord(clampScale(rawScale, vp.minScale, vp.maxScale))
-  const tx = roundCoord(
+  const scale = round_coord(clampScale(rawScale, vp.minScale, vp.maxScale))
+  const tx = round_coord(
     (container.width - box.w * scale) / 2 - box.x * scale,
   )
-  const ty = roundCoord(
+  const ty = round_coord(
     (container.height - box.h * scale) / 2 - box.y * scale,
   )
 
@@ -191,5 +191,5 @@ export function isIdentityViewport(vp: ViewportState): boolean {
  * Formats a {@link ViewportState} as an SVG `transform` attribute value.
  */
 export function viewportTransform(vp: ViewportState): string {
-  return `translate(${roundCoord(vp.tx)} ${roundCoord(vp.ty)}) scale(${roundCoord(vp.scale)})`
+  return `translate(${round_coord(vp.tx)} ${round_coord(vp.ty)}) scale(${round_coord(vp.scale)})`
 }

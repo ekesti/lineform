@@ -29,10 +29,10 @@ import {
   zoomAt,
   zoomIn,
   zoomOut,
-} from '#src/interact/index.ts'
-import type { BlueprintScene } from '#src/ir/index.ts'
+} from '#src/interact'
+import type { BlueprintScene } from '#src/ir'
 
-function makeGraphScene(): BlueprintScene {
+function make_graph_scene(): BlueprintScene {
   return {
     width: 600,
     height: 300,
@@ -210,7 +210,7 @@ function makeGraphScene(): BlueprintScene {
 
 describe('graph BFS tracing', () => {
   test('supports direct, downstream, upstream, and all modes safely with cycles', () => {
-    const graph = buildAdjacencyGraph(makeGraphScene())
+    const graph = buildAdjacencyGraph(make_graph_scene())
 
     const directB = traceFromPart(graph, 'b', 'direct')
     expect([...directB.parts].sort()).toEqual(['a', 'b', 'c'])
@@ -239,7 +239,7 @@ describe('graph BFS tracing', () => {
 
 describe('hover vs pin precedence and inspector', () => {
   test('pin takes precedence over hover and respects traceMode', () => {
-    let state = createInteractionState(makeGraphScene())
+    let state = createInteractionState(make_graph_scene())
 
     state = hoverPart(state, 'a')
     let snap = getInteractionSnapshot(state)
@@ -276,7 +276,7 @@ describe('hover vs pin precedence and inspector', () => {
   })
 
   test('getInspectorInfo resolves part metadata and neighbor labels', () => {
-    const info = getInspectorInfo(makeGraphScene(), 'b')
+    const info = getInspectorInfo(make_graph_scene(), 'b')
     expect(info).toBeDefined()
     expect(info?.label).toBe('Gateway')
     expect(info?.shape).toBe('box')
@@ -292,11 +292,11 @@ describe('hover vs pin precedence and inspector', () => {
     expect(info?.outgoing).toEqual([
       { partId: 'c', label: 'Service', wireId: 'w2', wireLabel: 'RPC' },
     ])
-    expect(getInspectorInfo(makeGraphScene(), 'nope')).toBeUndefined()
+    expect(getInspectorInfo(make_graph_scene(), 'nope')).toBeUndefined()
   })
 
   test('getInspectorInfo surfaces color, badge, state, and parsedFields', () => {
-    const base = makeGraphScene()
+    const base = make_graph_scene()
     const enriched: BlueprintScene = {
       ...base,
       parts: [
@@ -346,7 +346,7 @@ describe('hover vs pin precedence and inspector', () => {
   })
 
   test('traces self-loops and multi-message sequence wires without infinite loops', () => {
-    const base = makeGraphScene()
+    const base = make_graph_scene()
     const seqScene: BlueprintScene = {
       ...base,
       wires: [
@@ -415,7 +415,7 @@ describe('hover vs pin precedence and inspector', () => {
 
 describe('walkthrough steps and layers', () => {
   test('navigates and wraps steps while applying focus, wires, and step layers', () => {
-    let state = createInteractionState(makeGraphScene())
+    let state = createInteractionState(make_graph_scene())
     expect(state.hiddenLayers.has('obs')).toBe(true)
 
     state = nextStep(state)
@@ -447,7 +447,7 @@ describe('walkthrough steps and layers', () => {
   })
 
   test('toggles, sets, and resets layers cleanly', () => {
-    let state = createInteractionState(makeGraphScene())
+    let state = createInteractionState(make_graph_scene())
     expect(state.hiddenLayers.has('obs')).toBe(true)
 
     state = toggleLayer(state, 'obs')

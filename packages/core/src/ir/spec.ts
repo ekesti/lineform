@@ -3,8 +3,8 @@
  * compiler and direct TypeScript / JSON / TOML consumers.
  */
 
-import type { ColorValue } from './color.ts'
-import type { Span } from './span.ts'
+import type { ColorValue } from './color'
+import type { Span } from './span'
 
 export type Point = readonly [number, number]
 

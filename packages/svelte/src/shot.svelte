@@ -6,7 +6,7 @@
   aspect-ratio placeholder naming what belongs there.
 -->
 <script lang="ts">
-  import type { ShotProps } from './types.ts'
+  import type { ShotProps } from './types'
 
   let {
     src,

@@ -2,12 +2,12 @@
   import { formatDiagnostic } from '@ekesti/blueprint-core'
   import type { Diagnostic } from '@ekesti/blueprint-core'
 
-  interface Props {
+  interface _Props {
     readonly diagnostics: readonly Diagnostic[]
     readonly source?: string
   }
 
-  let { diagnostics, source }: Props = $props()
+  let { diagnostics, source }: _Props = $props()
 
   const errors = $derived(
     diagnostics.filter((diag) => diag.severity === 'error'),

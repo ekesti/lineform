@@ -3,7 +3,7 @@
  * geometry (`from === to`) with clean label anchor calculation.
  */
 
-import type { Point, Rect, Side, WireCurve } from '#src/ir/index.ts'
+import type { Point, Rect, Side, WireCurve } from '#src/ir'
 
 import {
   UNIT,
@@ -13,7 +13,7 @@ import {
   sideNormal,
   sidePoint,
   wirePillRect,
-} from './geom.ts'
+} from './geom'
 
 const SELF_PROTRUSION = 1.5 * UNIT
 
@@ -26,13 +26,13 @@ export interface SmoothCurveResult {
   readonly labelAt: Point
 }
 
-function cubicMidpoint(p0: Point, c1: Point, c2: Point, p3: Point): Point {
+function cubic_midpoint(p0: Point, c1: Point, c2: Point, p3: Point): Point {
   const x = 0.125 * p0[0] + 0.375 * c1[0] + 0.375 * c2[0] + 0.125 * p3[0]
   const y = 0.125 * p0[1] + 0.375 * c1[1] + 0.375 * c2[1] + 0.125 * p3[1]
   return [x, y]
 }
 
-function parallelPerpOffset(
+function parallel_perp_offset(
   p0: Point,
   p3: Point,
   slot: number,
@@ -65,7 +65,7 @@ export function buildSmoothCurve(
   const [n2x, n2y] = sideNormal(endSide)
   const dist = distance(start, end)
   const handle = Math.max(24, Math.min(140, dist * 0.42))
-  const [bx, by] = parallelPerpOffset(
+  const [bx, by] = parallel_perp_offset(
     start,
     end,
     parallelSlot,
@@ -78,12 +78,12 @@ export function buildSmoothCurve(
   const c2: Point = [end[0] + n2x * handle + bx, end[1] + n2y * handle + by]
   const points: readonly Point[] = [start, c1, c2, end]
   const d = `M ${formatPoint(start)} C ${formatPoint(c1)} ${formatPoint(c2)} ${formatPoint(end)}`
-  return { points, d, labelAt: cubicMidpoint(start, c1, c2, end) }
+  return { points, d, labelAt: cubic_midpoint(start, c1, c2, end) }
 }
 
 const LOOP_SIDES: readonly Side[] = ['e', 'n', 'w', 's']
 
-function sideLoopBox(rect: Rect, side: Side): Rect {
+function side_loop_box(rect: Rect, side: Side): Rect {
   const p = SELF_PROTRUSION
   const table: Record<Side, Rect> = {
     e: { x: rect.x + rect.w, y: rect.y, w: p, h: rect.h },
@@ -94,16 +94,16 @@ function sideLoopBox(rect: Rect, side: Side): Rect {
   return table[side]
 }
 
-function boxOverlaps(a: Rect, b: Rect): boolean {
+function box_overlaps(a: Rect, b: Rect): boolean {
   const xHit = a.x < b.x + b.w && a.x + a.w > b.x
   const yHit = a.y < b.y + b.h && a.y + a.h > b.y
   return xHit && yHit
 }
 
-function countBoxHits(box: Rect, obstacles: readonly Rect[]): number {
+function count_box_hits(box: Rect, obstacles: readonly Rect[]): number {
   let hits = 0
   for (const obs of obstacles) {
-    if (boxOverlaps(box, obs)) hits += 1
+    if (box_overlaps(box, obs)) hits += 1
   }
   return hits
 }
@@ -123,7 +123,7 @@ export function pickSelfLoopSide(
   let bestScore = Infinity
   for (let i = 0; i < LOOP_SIDES.length; i += 1) {
     const side = LOOP_SIDES[i]!
-    const hits = countBoxHits(sideLoopBox(rect, side), obstacles)
+    const hits = count_box_hits(side_loop_box(rect, side), obstacles)
     const usage = sideUsage.get(`${partId}:${side}`) ?? 0
     const score = hits * 1000 + usage * 50 + i
     if (score < bestScore) {
@@ -134,7 +134,7 @@ export function pickSelfLoopSide(
   return best
 }
 
-function selfLoopLabelAt(
+function self_loop_label_at(
   rect: Rect,
   side: Side,
   label: string | undefined,
@@ -151,7 +151,7 @@ function selfLoopLabelAt(
   return table[side]
 }
 
-function buildSmoothSelfLoop(
+function build_smooth_self_loop(
   p0: Point,
   p3: Point,
   side: Side,
@@ -166,7 +166,7 @@ function buildSmoothSelfLoop(
   return {
     points: [p0, c1, c2, p3],
     d,
-    labelAt: selfLoopLabelAt(rect, side, label),
+    labelAt: self_loop_label_at(rect, side, label),
   }
 }
 
@@ -183,7 +183,7 @@ export function buildSelfLoop(
   const p0 = sidePoint(rect, side, 0.28)
   const p3 = sidePoint(rect, side, 0.72)
   if (curve === 'smooth') {
-    return buildSmoothSelfLoop(p0, p3, side, rect, label)
+    return build_smooth_self_loop(p0, p3, side, rect, label)
   }
   const [nx, ny] = sideNormal(side)
   const p1: Point = [
@@ -198,6 +198,6 @@ export function buildSelfLoop(
   return {
     points,
     d: roundedPath(points),
-    labelAt: selfLoopLabelAt(rect, side, label),
+    labelAt: self_loop_label_at(rect, side, label),
   }
 }

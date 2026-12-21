@@ -2,13 +2,13 @@
  * Recursive two-pass composable layout engine for Blueprint.
  */
 
-import { fitSceneBounds } from './bounds.ts'
-import { layoutBlueprint } from './engine.ts'
-import { measureGrid } from './grid.ts'
-import { measureGroup } from './group.ts'
-import { measureLanes, measureStandaloneLane } from './lanes.ts'
-import { measureLinear } from './linear.ts'
-import { measureManual } from './manual.ts'
+import { fitSceneBounds } from './bounds'
+import { layoutBlueprint } from './engine'
+import { measureGrid } from './grid'
+import { measureGroup } from './group'
+import { measureLanes, measureStandaloneLane } from './lanes'
+import { measureLinear } from './linear'
+import { measureManual } from './manual'
 import {
   MARGIN,
   RECORD_HEADER_H,
@@ -19,10 +19,10 @@ import {
   measureShapeSize,
   snapHalf,
   snapUnit,
-} from './measure.ts'
-import { measureSequence } from './sequence.ts'
-import { measureStack } from './stack.ts'
-import { measureAuto } from './sugiyama.ts'
+} from './measure'
+import { measureSequence } from './sequence'
+import { measureStack } from './stack'
+import { measureAuto } from './sugiyama'
 
 export const LAYOUT_ENGINE_VERSION = 1 as const
 
@@ -49,7 +49,7 @@ export {
   snapUnit,
 }
 
-export type { FittedScene, SceneElements } from './bounds.ts'
+export type { FittedScene, SceneElements } from './bounds'
 export type {
   LaneAxisSpec,
   LaneHeaderSpec,
@@ -61,4 +61,4 @@ export type {
   SequenceLayoutMeta,
   SequenceLifelineSpec,
   SequenceWireLayoutSpec,
-} from './types.ts'
+} from './types'

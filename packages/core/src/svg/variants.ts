@@ -3,7 +3,7 @@
  * themes (`draft`, `sketch`, `technical`, `minimal`).
  */
 
-import type { Variant } from '../ir/spec.ts'
+import type { Variant } from '../ir/spec'
 
 /**
  * Visual configuration controlling paper background, drafting ticks, stroke

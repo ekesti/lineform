@@ -1,10 +1,6 @@
-import { analyzeBlueprint } from './analyze/index.ts'
-import { compileBlueprint, compileBlueprintSvg } from './compile.ts'
-import {
-  formatBlueprint,
-  lexBlueprint,
-  parseBlueprint,
-} from './dsl/index.ts'
+import { analyzeBlueprint } from './analyze'
+import { compileBlueprint, compileBlueprintSvg } from './compile'
+import { formatBlueprint, lexBlueprint, parseBlueprint } from './dsl'
 import {
   clearHover,
   clearPin,
@@ -31,8 +27,7 @@ import {
   zoomAt,
   zoomIn,
   zoomOut,
-} from './interact/index.ts'
-import { applyFix, formatDiagnostic, hasErrors } from './ir/diagnostics.ts'
+} from './interact'
 import {
   ANSI_COLORS,
   BUILTIN_THEME_NAMES,
@@ -48,9 +43,10 @@ import {
   isValidColorValue,
   resolveColor,
   withColorClasses,
-} from './ir/index.ts'
-import { LineIndex, mergeSpans } from './ir/span.ts'
-import { MARGIN, UNIT, layoutBlueprint } from './layout/index.ts'
+} from './ir'
+import { applyFix, formatDiagnostic, hasErrors } from './ir/diagnostics'
+import { LineIndex, mergeSpans } from './ir/span'
+import { MARGIN, UNIT, layoutBlueprint } from './layout'
 import {
   BLUEPRINT_CSS,
   BLUEPRINT_THEMES,
@@ -62,7 +58,7 @@ import {
   renderThemeCss,
   resolveTheme,
   resolveVariant,
-} from './svg/index.ts'
+} from './svg'
 
 export const BLUEPRINT_CORE_VERSION = '0.1.0'
 
@@ -132,13 +128,8 @@ export {
   zoomOut,
 }
 
-export type { CompileOptions, CompileResult } from './compile.ts'
-export type {
-  LexResult,
-  ParseResult,
-  Token,
-  TokenKind,
-} from './dsl/index.ts'
+export type { CompileOptions, CompileResult } from './compile'
+export type { LexResult, ParseResult, Token, TokenKind } from './dsl'
 export type {
   AdjacencyGraph,
   BoxSize,
@@ -151,13 +142,13 @@ export type {
   ViewportOptions,
   ViewportState,
   WireEdge,
-} from './interact/index.ts'
+} from './interact'
 export type {
   Diagnostic,
   FixSuggestion,
   RelatedInfo,
   Severity,
-} from './ir/diagnostics.ts'
+} from './ir/diagnostics'
 export type {
   AnalyzedBlueprint,
   BlueprintAnalysis,
@@ -189,14 +180,14 @@ export type {
   ResolvedStep,
   ResolvedWire,
   RoutingComplexity,
-} from './ir/scene.ts'
+} from './ir/scene'
 export type {
   AnsiColor,
   BuiltinThemeName,
   ColorName,
   ColorValue,
-} from './ir/color.ts'
-export type { Position, Span } from './ir/span.ts'
+} from './ir/color'
+export type { Position, Span } from './ir/span'
 export type {
   Align,
   ArrowKind,
@@ -232,7 +223,7 @@ export type {
   WireCurve,
   WireSpec,
   WireStyle,
-} from './ir/spec.ts'
+} from './ir/spec'
 export type {
   BlueprintTheme,
   CreateThemeOverrides,
@@ -241,4 +232,4 @@ export type {
   SketchOptions,
   StyleVariantConfig,
   ThemePalette,
-} from './svg/index.ts'
+} from './svg'

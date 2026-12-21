@@ -91,7 +91,7 @@ export function isColorName(value: string): value is ColorName {
   return COLOR_NAMES.has(value as ColorName)
 }
 
-function hasBalancedParens(value: string): boolean {
+function has_balanced_parens(value: string): boolean {
   let depth = 0
   for (let i = 0; i < value.length; i += 1) {
     const ch = value[i]
@@ -102,7 +102,7 @@ function hasBalancedParens(value: string): boolean {
   return depth === 0
 }
 
-function matchesCssColorSyntax(trimmed: string): boolean {
+function matches_css_color_syntax(trimmed: string): boolean {
   return (
     HEX_COLOR_RE.test(trimmed) ||
     SIMPLE_FN_RE.test(trimmed) ||
@@ -119,8 +119,8 @@ function matchesCssColorSyntax(trimmed: string): boolean {
 export function isSafeCssColor(value: string): boolean {
   const trimmed = value.trim()
   if (trimmed.length === 0 || UNSAFE_CSS_RE.test(trimmed)) return false
-  if (!hasBalancedParens(trimmed)) return false
-  return matchesCssColorSyntax(trimmed)
+  if (!has_balanced_parens(trimmed)) return false
+  return matches_css_color_syntax(trimmed)
 }
 
 /**
@@ -192,7 +192,7 @@ export function withColorClasses(
   return out
 }
 
-function hashColorId(value: string): string {
+function hash_color_id(value: string): string {
   let hash = 2_166_136_261
   for (let i = 0; i < value.length; i += 1) {
     hash ^= value.charCodeAt(i)
@@ -209,7 +209,7 @@ function hashColorId(value: string): string {
 export function colorMarkerSuffix(color: ColorValue | undefined): string {
   if (color === undefined) return 'arrow'
   if (isColorName(color)) return `arrow-${color}`
-  return `arrow-c-${hashColorId(color.trim())}`
+  return `arrow-c-${hash_color_id(color.trim())}`
 }
 
 /**

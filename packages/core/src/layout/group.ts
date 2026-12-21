@@ -4,45 +4,43 @@
  * layout.
  */
 
-import type { ResolvedContainerNode, ResolvedNode } from '#src/ir/index.ts'
+import type { ResolvedContainerNode, ResolvedNode } from '#src/ir'
 
-import { measureLinear } from './linear.ts'
-import { measureManual } from './manual.ts'
-import { estimateTextWidth, snapHalf } from './measure.ts'
-import type {
-  MeasureContext,
-  MeasuredChild,
-  MeasuredNode,
-} from './types.ts'
+import { measureLinear } from './linear'
+import { measureManual } from './manual'
+import { estimateTextWidth, snapHalf } from './measure'
+import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 
 const DEFAULT_PADDING = 1
 const DEFAULT_INNER_GAP = 1.5
 const HEADER_HEIGHT = 1.25
 
-function hasPositionedChild(children: readonly ResolvedNode[]): boolean {
+function has_positioned_child(children: readonly ResolvedNode[]): boolean {
   return children.some(
     (child) => child.at !== undefined || child.anchor !== undefined,
   )
 }
 
-function innerFlowLayout(dir: ResolvedContainerNode['dir']): 'row' | 'col' {
+function inner_flow_layout(
+  dir: ResolvedContainerNode['dir'],
+): 'row' | 'col' {
   return dir === 'lr' || dir === 'rl' ? 'row' : 'col'
 }
 
-function measureInnerContent(
+function measure_inner_content(
   node: ResolvedContainerNode,
   ctx: MeasureContext,
 ): { w: number; h: number; children: readonly MeasuredChild[] } {
   if (node.children.length === 0) {
     return { w: 4, h: 2, children: [] }
   }
-  if (hasPositionedChild(node.children)) {
+  if (has_positioned_child(node.children)) {
     return measureManual({ ...node, layout: 'manual' }, ctx, false)
   }
   return measureLinear(
     {
       ...node,
-      layout: innerFlowLayout(node.dir),
+      layout: inner_flow_layout(node.dir),
       gap: node.gap ?? DEFAULT_INNER_GAP,
       align: node.align ?? 'center',
     },
@@ -50,14 +48,14 @@ function measureInnerContent(
   )
 }
 
-function headerMinWidth(node: ResolvedContainerNode): number {
+function header_min_width(node: ResolvedContainerNode): number {
   const labelW = estimateTextWidth(node.label)
   const badgeW = estimateTextWidth(node.badge)
   const sep = labelW > 0 && badgeW > 0 ? 1.5 : 0
   return labelW + badgeW + sep
 }
 
-function groupSize(
+function group_size(
   node: ResolvedContainerNode,
   innerW: number,
   innerH: number,
@@ -65,7 +63,7 @@ function groupSize(
   padTop: number,
 ): { w: number; h: number } {
   const naturalW = snapHalf(
-    Math.max(innerW, headerMinWidth(node)) + pad * 2,
+    Math.max(innerW, header_min_width(node)) + pad * 2,
   )
   const naturalH = snapHalf(innerH + padTop + pad)
   return node.size
@@ -84,8 +82,8 @@ export function measureGroup(
   const pad = node.padding ?? DEFAULT_PADDING
   const hasHeader = Boolean(node.label ?? node.badge)
   const padTop = pad + (hasHeader ? HEADER_HEIGHT : 0)
-  const inner = measureInnerContent(node, ctx)
-  const { w, h } = groupSize(node, inner.w, inner.h, pad, padTop)
+  const inner = measure_inner_content(node, ctx)
+  const { w, h } = group_size(node, inner.w, inner.h, pad, padTop)
   const children = inner.children.map((child) => ({
     ...child,
     x: child.x + pad,

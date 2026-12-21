@@ -7,8 +7,8 @@ import type {
   ResolvedNode,
   ResolvedShapeNode,
   ResolvedWire,
-} from '#src/ir/index.ts'
-import { layoutBlueprint } from '#src/layout/index.ts'
+} from '#src/ir'
+import { layoutBlueprint } from '#src/layout'
 
 const BASE_ANALYSIS: BlueprintAnalysis = {
   staticOnly: true,
@@ -56,22 +56,22 @@ function wire(id: string, from: string, to: string): ResolvedWire {
   }
 }
 
-function indexTree(
+function index_tree(
   nodes: readonly ResolvedNode[],
   map: Map<string, ResolvedNode>,
 ): void {
   for (const node of nodes) {
     map.set(node.scopedId, node)
-    indexTree(node.children, map)
+    index_tree(node.children, map)
   }
 }
 
-function buildAnalyzed(
+function build_analyzed(
   nodes: readonly ResolvedNode[],
   wires: readonly ResolvedWire[],
 ): AnalyzedBlueprint {
   const nodeIndex = new Map<string, ResolvedNode>()
-  indexTree(nodes, nodeIndex)
+  index_tree(nodes, nodeIndex)
   return {
     spec: { nodes: [] },
     variant: 'draft',
@@ -95,7 +95,7 @@ function buildAnalyzed(
   }
 }
 
-function makeChainGraph(count: number): AnalyzedBlueprint {
+function make_chain_graph(count: number): AnalyzedBlueprint {
   const nodes = Array.from({ length: count }, (_, i) => shape(`n${i}`))
   const wires: ResolvedWire[] = []
   for (let i = 0; i < count - 1; i += 1) {
@@ -113,10 +113,10 @@ function makeChainGraph(count: number): AnalyzedBlueprint {
     accent: false,
     ports: [],
   }
-  return buildAnalyzed([root], wires)
+  return build_analyzed([root], wires)
 }
 
-function makeNested30(): AnalyzedBlueprint {
+function make_nested_30(): AnalyzedBlueprint {
   const groups: ResolvedContainerNode[] = []
   const wires: ResolvedWire[] = []
   for (let g = 0; g < 5; g += 1) {
@@ -160,10 +160,10 @@ function makeNested30(): AnalyzedBlueprint {
     accent: false,
     ports: [],
   }
-  return buildAnalyzed([root], wires)
+  return build_analyzed([root], wires)
 }
 
-function addGridNeighbors(i: number, wires: ResolvedWire[]): void {
+function add_grid_neighbors(i: number, wires: ResolvedWire[]): void {
   if (i + 1 < 80 && i % 10 !== 9) {
     wires.push(wire(`h${i}`, `d${i}`, `d${i + 1}`))
   }
@@ -172,18 +172,18 @@ function addGridNeighbors(i: number, wires: ResolvedWire[]): void {
   }
 }
 
-function addDenseWires(i: number, wires: ResolvedWire[]): void {
-  addGridNeighbors(i, wires)
+function add_dense_wires(i: number, wires: ResolvedWire[]): void {
+  add_grid_neighbors(i, wires)
   if (i + 12 < 80 && i % 5 === 0) {
     wires.push(wire(`x${i}`, `d${i}`, `d${i + 12}`))
   }
 }
 
-function makeDense80(): AnalyzedBlueprint {
+function make_dense_80(): AnalyzedBlueprint {
   const nodes = Array.from({ length: 80 }, (_, i) => shape(`d${i}`))
   const wires: ResolvedWire[] = []
   for (let i = 0; i < 80; i += 1) {
-    addDenseWires(i, wires)
+    add_dense_wires(i, wires)
   }
   const root: ResolvedContainerNode = {
     nodeType: 'container',
@@ -196,12 +196,12 @@ function makeDense80(): AnalyzedBlueprint {
     accent: false,
     ports: [],
   }
-  return buildAnalyzed([root], wires)
+  return build_analyzed([root], wires)
 }
 
 describe('layout + routing performance benchmarks', () => {
   test('10-node auto layout + routing executes well under 100ms', () => {
-    const analyzed = makeChainGraph(10)
+    const analyzed = make_chain_graph(10)
     const start = performance.now()
     const scene = layoutBlueprint(analyzed)
     const elapsed = performance.now() - start
@@ -212,7 +212,7 @@ describe('layout + routing performance benchmarks', () => {
   })
 
   test('30-node nested grouped layout + cross-group routing executes well under 100ms', () => {
-    const analyzed = makeNested30()
+    const analyzed = make_nested_30()
     const start = performance.now()
     const scene = layoutBlueprint(analyzed)
     const elapsed = performance.now() - start
@@ -224,7 +224,7 @@ describe('layout + routing performance benchmarks', () => {
   })
 
   test('80-node dense layout + obstacle routing executes well under 100ms', () => {
-    const analyzed = makeDense80()
+    const analyzed = make_dense_80()
     const start = performance.now()
     const scene = layoutBlueprint(analyzed)
     const elapsed = performance.now() - start
@@ -266,7 +266,7 @@ describe('layout + routing performance benchmarks', () => {
       accent: false,
       ports: [],
     }
-    const analyzed = buildAnalyzed(
+    const analyzed = build_analyzed(
       [seq],
       [
         wire('m1', 'p1', 'p2'),

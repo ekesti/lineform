@@ -3,11 +3,7 @@
  * machine, adjacency tracer, and viewport transform utilities.
  */
 
-import {
-  buildAdjacencyGraph,
-  traceFromPart,
-  traceFromWire,
-} from './graph.ts'
+import { buildAdjacencyGraph, traceFromPart, traceFromWire } from './graph'
 import {
   clearHover,
   clearPin,
@@ -27,7 +23,7 @@ import {
   setViewport,
   toggleLayer,
   togglePinPart,
-} from './state.ts'
+} from './state'
 import {
   DEFAULT_MAX_SCALE,
   DEFAULT_MIN_SCALE,
@@ -42,7 +38,7 @@ import {
   zoomAt,
   zoomIn,
   zoomOut,
-} from './viewport.ts'
+} from './viewport'
 
 export const INTERACT_MODULE_READY = true as const
 
@@ -88,11 +84,11 @@ export type {
   TraceMode,
   TraceResult,
   WireEdge,
-} from './graph.ts'
+} from './graph'
 export type {
   InspectorConnection,
   InspectorInfo,
   InteractionSnapshot,
   InteractionState,
-} from './state.ts'
-export type { BoxSize, ViewportOptions, ViewportState } from './viewport.ts'
+} from './state'
+export type { BoxSize, ViewportOptions, ViewportState } from './viewport'

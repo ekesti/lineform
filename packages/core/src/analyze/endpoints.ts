@@ -12,9 +12,9 @@ import type {
   ResolvedPortSpec,
   Side,
   Span,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
-import { findClosest } from './levenshtein.ts'
+import { findClosest } from './levenshtein'
 
 const CARDINAL_SIDES: ReadonlySet<Side> = new Set(['n', 'e', 's', 'w'])
 
@@ -48,12 +48,15 @@ export function parseEndpointRaw(raw: string): ParsedRawEndpoint {
   }
 }
 
-type NodeLookupResult =
+type _NodeLookupResult =
   | { readonly kind: 'found'; readonly node: ResolvedNode }
   | { readonly kind: 'ambiguous'; readonly candidates: readonly string[] }
   | { readonly kind: 'missing' }
 
-function lookupShortId(ctx: LookupContext, ref: string): NodeLookupResult {
+function lookup_short_id(
+  ctx: LookupContext,
+  ref: string,
+): _NodeLookupResult {
   const matches = ctx.shortIdIndex.get(ref)
   if (!matches || matches.length === 0) return { kind: 'missing' }
   if (matches.length === 1) {
@@ -71,17 +74,17 @@ export function lookupNode(
   ctx: LookupContext,
   ref: string,
   scopeId?: string,
-): NodeLookupResult {
+): _NodeLookupResult {
   if (scopeId) {
     const scoped = ctx.nodeIndex.get(`${scopeId}.${ref}`)
     if (scoped) return { kind: 'found', node: scoped }
   }
   const exact = ctx.nodeIndex.get(ref)
   if (exact) return { kind: 'found', node: exact }
-  return lookupShortId(ctx, ref)
+  return lookup_short_id(ctx, ref)
 }
 
-function buildFix(
+function build_fix(
   span: Span | undefined,
   fromText: string,
   replacement: string,
@@ -94,7 +97,7 @@ function buildFix(
   }
 }
 
-function emitAmbiguous(
+function emit_ambiguous(
   ctx: LookupContext,
   raw: string,
   ref: string,
@@ -109,11 +112,11 @@ function emitAmbiguous(
     message: `ambiguous node reference '${ref}' (matches ${candidates.join(', ')})`,
     span,
     hint: `qualify with a scoped id such as '${preferred}'`,
-    fix: buildFix(span, raw, `${preferred}${suffix}`),
+    fix: build_fix(span, raw, `${preferred}${suffix}`),
   })
 }
 
-function emitUnknownNode(
+function emit_unknown_node(
   ctx: LookupContext,
   code: 'BP2003' | 'BP2007',
   raw: string,
@@ -126,7 +129,7 @@ function emitUnknownNode(
     code === 'BP2007' ? 'relative-anchor target' : 'node reference'
   const hint = suggestion ? `did you mean '${suggestion}'?` : undefined
   const fix = suggestion
-    ? buildFix(span, raw, `${suggestion}${suffix}`)
+    ? build_fix(span, raw, `${suggestion}${suffix}`)
     : undefined
   ctx.diagnostics.push({
     code,
@@ -138,7 +141,7 @@ function emitUnknownNode(
   })
 }
 
-function emitUnknownPort(
+function emit_unknown_port(
   ctx: LookupContext,
   raw: string,
   nodePart: string,
@@ -153,7 +156,7 @@ function emitUnknownPort(
     ? `did you mean '${suggestion}'?`
     : 'valid sides are n, e, s, w'
   const fix = suggestion
-    ? buildFix(span, raw, `${nodePart}.${suggestion}${alongText}`)
+    ? build_fix(span, raw, `${nodePart}.${suggestion}${alongText}`)
     : undefined
   ctx.diagnostics.push({
     code: 'BP2004',
@@ -165,7 +168,7 @@ function emitUnknownPort(
   })
 }
 
-function buildPortEndpoint(
+function build_port_endpoint(
   raw: string,
   nodeId: string,
   port: ResolvedPortSpec,
@@ -181,7 +184,7 @@ function buildPortEndpoint(
   }
 }
 
-function resolveMemberOnNode(
+function resolve_member_on_node(
   ctx: LookupContext,
   raw: string,
   nodePart: string,
@@ -192,7 +195,7 @@ function resolveMemberOnNode(
   span?: Span,
 ): EndpointRef {
   const port = node.ports.find((p) => p.id === member)
-  if (port) return buildPortEndpoint(raw, node.scopedId, port, along)
+  if (port) return build_port_endpoint(raw, node.scopedId, port, along)
   if (CARDINAL_SIDES.has(member as Side)) {
     return {
       raw,
@@ -201,7 +204,7 @@ function resolveMemberOnNode(
       ...(along !== undefined ? { along } : {}),
     }
   }
-  emitUnknownPort(ctx, raw, nodePart, node, member, alongText, span)
+  emit_unknown_port(ctx, raw, nodePart, node, member, alongText, span)
   return { raw, nodeId: node.scopedId, portId: member }
 }
 
@@ -219,14 +222,14 @@ export function resolveNodeRef(
   const result = lookupNode(ctx, ref, scopeId)
   if (result.kind === 'found') return result.node.scopedId
   if (result.kind === 'ambiguous') {
-    emitAmbiguous(ctx, ref, ref, result.candidates, '', span)
+    emit_ambiguous(ctx, ref, ref, result.candidates, '', span)
     return result.candidates[0]
   }
-  emitUnknownNode(ctx, code, ref, ref, '', span)
+  emit_unknown_node(ctx, code, ref, ref, '', span)
   return undefined
 }
 
-function tryResolveSplitEndpoint(
+function try_resolve_split_endpoint(
   ctx: LookupContext,
   raw: string,
   base: string,
@@ -241,7 +244,7 @@ function tryResolveSplitEndpoint(
   const member = base.slice(dotIdx + 1)
   const parentLookup = lookupNode(ctx, nodePart, scopeId)
   if (parentLookup.kind === 'found') {
-    return resolveMemberOnNode(
+    return resolve_member_on_node(
       ctx,
       raw,
       nodePart,
@@ -253,7 +256,7 @@ function tryResolveSplitEndpoint(
     )
   }
   if (parentLookup.kind === 'ambiguous') {
-    emitAmbiguous(
+    emit_ambiguous(
       ctx,
       raw,
       nodePart,
@@ -266,7 +269,7 @@ function tryResolveSplitEndpoint(
   return undefined
 }
 
-function resolveDirectHit(
+function resolve_direct_hit(
   ctx: LookupContext,
   raw: string,
   base: string,
@@ -284,7 +287,7 @@ function resolveDirectHit(
     }
   }
   if (direct.kind === 'ambiguous') {
-    emitAmbiguous(ctx, raw, base, direct.candidates, alongText, span)
+    emit_ambiguous(ctx, raw, base, direct.candidates, alongText, span)
     return { raw, nodeId: direct.candidates[0]! }
   }
   return undefined
@@ -301,7 +304,7 @@ export function resolveEndpoint(
   span?: Span,
 ): EndpointRef {
   const { base, along, alongText = '' } = parseEndpointRaw(raw)
-  const direct = resolveDirectHit(
+  const direct = resolve_direct_hit(
     ctx,
     raw,
     base,
@@ -311,7 +314,7 @@ export function resolveEndpoint(
     span,
   )
   if (direct) return direct
-  const split = tryResolveSplitEndpoint(
+  const split = try_resolve_split_endpoint(
     ctx,
     raw,
     base,
@@ -321,7 +324,7 @@ export function resolveEndpoint(
     span,
   )
   if (split) return split
-  emitUnknownNode(ctx, 'BP2003', raw, base, alongText, span)
+  emit_unknown_node(ctx, 'BP2003', raw, base, alongText, span)
   return { raw, nodeId: base }
 }
 

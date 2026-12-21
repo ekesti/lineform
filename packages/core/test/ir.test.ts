@@ -6,12 +6,8 @@ import {
   formatDiagnostic,
   hasErrors,
   mergeSpans,
-} from '#src/ir/index.ts'
-import type {
-  BlueprintSpec,
-  Diagnostic,
-  ShapeNodeSpec,
-} from '#src/ir/index.ts'
+} from '#src/ir'
+import type { BlueprintSpec, Diagnostic, ShapeNodeSpec } from '#src/ir'
 
 describe('LineIndex', () => {
   test('maps offsets to 1-based line and column in O(log N)', () => {

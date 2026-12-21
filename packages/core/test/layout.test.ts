@@ -13,7 +13,7 @@ import type {
   ResolvedShapeNode,
   ResolvedWire,
   ShapeKind,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 import {
   MARGIN,
   RECORD_HEADER_H,
@@ -21,7 +21,7 @@ import {
   UNIT,
   layoutBlueprint,
   measureShapeSize,
-} from '#src/layout/index.ts'
+} from '#src/layout'
 
 const EMPTY_ANALYSIS: BlueprintAnalysis = {
   staticOnly: true,
@@ -98,17 +98,17 @@ function wire(
   }
 }
 
-function indexTree(
+function index_tree(
   nodes: readonly ResolvedNode[],
   map: Map<string, ResolvedNode>,
 ): void {
   for (const node of nodes) {
     map.set(node.scopedId, node)
-    indexTree(node.children, map)
+    index_tree(node.children, map)
   }
 }
 
-interface BuildOpts {
+interface _BuildOpts {
   readonly projection?: 'plan' | 'iso'
   readonly grid?: Point
   readonly origin?: Point
@@ -118,12 +118,12 @@ interface BuildOpts {
   readonly marks?: readonly ResolvedMark[]
 }
 
-function makeAnalyzed(
+function make_analyzed(
   nodes: readonly ResolvedNode[],
-  opts: BuildOpts = {},
+  opts: _BuildOpts = {},
 ): AnalyzedBlueprint {
   const nodeIndex = new Map<string, ResolvedNode>()
-  indexTree(nodes, nodeIndex)
+  index_tree(nodes, nodeIndex)
   const full = {
     projection: 'plan' as const,
     wires: [] as readonly ResolvedWire[],
@@ -163,7 +163,7 @@ function must<T>(value: T | undefined, label: string): T {
   return value
 }
 
-function findPart(scene: ReturnType<typeof layoutBlueprint>, id: string) {
+function find_part(scene: ReturnType<typeof layoutBlueprint>, id: string) {
   const part = scene.parts.find((p) => p.scopedId === id)
   if (!part) throw new Error(`missing part ${id}`)
   return part
@@ -233,16 +233,16 @@ describe('linear containers (row & col)', () => {
       ],
       { gap: 2, align: 'center' },
     )
-    const scene = layoutBlueprint(makeAnalyzed([root]))
-    const a = findPart(scene, 'a')
-    const b = findPart(scene, 'b')
+    const scene = layoutBlueprint(make_analyzed([root]))
+    const a = find_part(scene, 'a')
+    const b = find_part(scene, 'b')
     expect(b.rect.x - (a.rect.x + a.rect.w)).toBe(2 * UNIT)
     expect(a.rect.y + a.rect.h / 2).toBe(b.rect.y + b.rect.h / 2)
 
     const stretched = layoutBlueprint(
-      makeAnalyzed([{ ...root, align: 'stretch' }]),
+      make_analyzed([{ ...root, align: 'stretch' }]),
     )
-    expect(findPart(stretched, 'a').rect.h).toBe(4 * UNIT)
+    expect(find_part(stretched, 'a').rect.h).toBe(4 * UNIT)
   })
 
   test('row supports justify=between and wrap', () => {
@@ -255,8 +255,8 @@ describe('linear containers (row & col)', () => {
       ],
       { size: [20, 2], justify: 'between' },
     )
-    const s1 = layoutBlueprint(makeAnalyzed([spaced]))
-    expect(findPart(s1, 'b').rect.x - findPart(s1, 'a').rect.x).toBe(
+    const s1 = layoutBlueprint(make_analyzed([spaced]))
+    expect(find_part(s1, 'b').rect.x - find_part(s1, 'a').rect.x).toBe(
       16 * UNIT,
     )
 
@@ -270,9 +270,9 @@ describe('linear containers (row & col)', () => {
       ],
       { size: [14, 2], gap: 1, wrap: true },
     )
-    const s2 = layoutBlueprint(makeAnalyzed([wrapped]))
-    expect(findPart(s2, 'c').rect.y).toBeGreaterThan(
-      findPart(s2, 'a').rect.y,
+    const s2 = layoutBlueprint(make_analyzed([wrapped]))
+    expect(find_part(s2, 'c').rect.y).toBeGreaterThan(
+      find_part(s2, 'a').rect.y,
     )
   })
 })
@@ -290,11 +290,11 @@ describe('grid container', () => {
       ],
       { cols: 2, gap: 1, align: 'stretch' },
     )
-    const scene = layoutBlueprint(makeAnalyzed([root]))
-    const header = findPart(scene, 'header')
-    const side = findPart(scene, 'side')
-    const top = findPart(scene, 'top')
-    const bot = findPart(scene, 'bot')
+    const scene = layoutBlueprint(make_analyzed([root]))
+    const header = find_part(scene, 'header')
+    const side = find_part(scene, 'side')
+    const top = find_part(scene, 'top')
+    const bot = find_part(scene, 'bot')
 
     expect(header.rect.w).toBe((3 + 5 + 1) * UNIT)
     expect(side.rect.h).toBe((2 + 2 + 1) * UNIT)
@@ -320,14 +320,14 @@ describe('group container and arbitrary nesting', () => {
       },
     )
     const scene = layoutBlueprint(
-      makeAnalyzed([root], { wires: [wire('w1', 'edge', 'db')] }),
+      make_analyzed([root], { wires: [wire('w1', 'edge', 'db')] }),
     )
     expect(scene.groups).toHaveLength(1)
     const [groupPart] = scene.groups
     const gp = must(groupPart, 'group')
     expect(gp.isGroup).toBe(true)
     expect(gp.badge).toBe('DMZ')
-    const waf = findPart(scene, 'edge.waf')
+    const waf = find_part(scene, 'edge.waf')
     expect(waf.rect.y).toBeGreaterThan(gp.rect.y + UNIT)
     expect(scene.wires).toHaveLength(1)
     const [w1] = scene.wires
@@ -357,13 +357,13 @@ describe('group container and arbitrary nesting', () => {
       },
     )
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [wire('w1', 'a', 'b'), wire('w2', 'b', 'sink')],
       }),
     )
-    const a = findPart(scene, 'a')
-    const b = findPart(scene, 'b')
-    const sink = findPart(scene, 'sink')
+    const a = find_part(scene, 'a')
+    const b = find_part(scene, 'b')
+    const sink = find_part(scene, 'sink')
     expect(b.rect.x).toBeGreaterThan(a.rect.x + a.rect.w)
     expect(sink.rect.x).toBeGreaterThan(b.rect.x + b.rect.w)
   })
@@ -383,11 +383,11 @@ describe('group container and arbitrary nesting', () => {
       { ...dag, anchor: { rightOf: 'anchor', gap: 3 } },
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], { wires: [wire('w1', 'x', 'y')] }),
+      make_analyzed([root], { wires: [wire('w1', 'x', 'y')] }),
     )
-    const anchor = findPart(scene, 'anchor')
-    const x = findPart(scene, 'x')
-    const y = findPart(scene, 'y')
+    const anchor = find_part(scene, 'anchor')
+    const x = find_part(scene, 'x')
+    const y = find_part(scene, 'y')
     expect(x.rect.x).toBe(anchor.rect.x + anchor.rect.w + 3 * UNIT)
     expect(y.rect.y).toBeGreaterThan(x.rect.y + x.rect.h)
   })
@@ -417,10 +417,10 @@ describe('lanes timeline container', () => {
       ],
       { ticks: ['0ms', '10ms', '20ms', '30ms'] },
     )
-    const scene = layoutBlueprint(makeAnalyzed([timeline]))
-    const parseBar = findPart(scene, 'parse')
-    const routeBar = findPart(scene, 'route')
-    const shadeBar = findPart(scene, 'shade')
+    const scene = layoutBlueprint(make_analyzed([timeline]))
+    const parseBar = find_part(scene, 'parse')
+    const routeBar = find_part(scene, 'route')
+    const shadeBar = find_part(scene, 'shade')
 
     expect(parseBar.rect.x).toBeLessThan(shadeBar.rect.x)
     expect(shadeBar.rect.x).toBeLessThan(routeBar.rect.x)
@@ -459,9 +459,9 @@ describe('lanes timeline container', () => {
       ],
       { ticks: ['0', '5', '10', '15'] },
     )
-    const scene = layoutBlueprint(makeAnalyzed([tl]))
-    const b1 = findPart(scene, 'b1')
-    const b2 = findPart(scene, 'b2')
+    const scene = layoutBlueprint(make_analyzed([tl]))
+    const b1 = find_part(scene, 'b1')
+    const b2 = find_part(scene, 'b2')
     expect(b2.rect.y).toBeGreaterThan(b1.rect.y)
   })
 })
@@ -491,14 +491,14 @@ describe('isometric stack and nested plate children', () => {
     })
 
     const scene = layoutBlueprint(
-      makeAnalyzed([stackNode], { projection: 'iso' }),
+      make_analyzed([stackNode], { projection: 'iso' }),
     )
     expect(scene.iso).toBe(true)
 
-    const net = findPart(scene, 'net')
-    const compute = findPart(scene, 'compute')
-    const cpu = findPart(scene, 'cpu')
-    const ram = findPart(scene, 'ram')
+    const net = find_part(scene, 'net')
+    const compute = find_part(scene, 'compute')
+    const cpu = find_part(scene, 'cpu')
+    const ram = find_part(scene, 'ram')
 
     expect(net.z).toBe(0)
     expect(compute.z).toBe(4)
@@ -533,7 +533,7 @@ describe('auto (Sugiyama) DAG layout', () => {
     const dag = container('dag', 'auto', [g1, g2, c], { dir: 'lr', gap: 2 })
 
     const scene = layoutBlueprint(
-      makeAnalyzed([dag], {
+      make_analyzed([dag], {
         wires: [
           wire('w1', 'g1.a', 'g2.b'),
           wire('w2', 'g2.b', 'c'),
@@ -541,9 +541,9 @@ describe('auto (Sugiyama) DAG layout', () => {
         ],
       }),
     )
-    const a = findPart(scene, 'g1.a')
-    const b = findPart(scene, 'g2.b')
-    const cp = findPart(scene, 'c')
+    const a = find_part(scene, 'g1.a')
+    const b = find_part(scene, 'g2.b')
+    const cp = find_part(scene, 'c')
     expect(b.rect.x).toBeGreaterThan(a.rect.x)
     expect(cp.rect.x).toBeGreaterThan(b.rect.x)
   })
@@ -555,27 +555,31 @@ describe('auto (Sugiyama) DAG layout', () => {
     ]
     const wires = [wire('w', 'a', 'b')]
     const tb = layoutBlueprint(
-      makeAnalyzed([container('d', 'auto', nodes, { dir: 'tb' })], {
+      make_analyzed([container('d', 'auto', nodes, { dir: 'tb' })], {
         wires,
       }),
     )
-    expect(findPart(tb, 'b').rect.y).toBeGreaterThan(
-      findPart(tb, 'a').rect.y,
+    expect(find_part(tb, 'b').rect.y).toBeGreaterThan(
+      find_part(tb, 'a').rect.y,
     )
 
     const rl = layoutBlueprint(
-      makeAnalyzed([container('d', 'auto', nodes, { dir: 'rl' })], {
+      make_analyzed([container('d', 'auto', nodes, { dir: 'rl' })], {
         wires,
       }),
     )
-    expect(findPart(rl, 'b').rect.x).toBeLessThan(findPart(rl, 'a').rect.x)
+    expect(find_part(rl, 'b').rect.x).toBeLessThan(
+      find_part(rl, 'a').rect.x,
+    )
 
     const bt = layoutBlueprint(
-      makeAnalyzed([container('d', 'auto', nodes, { dir: 'bt' })], {
+      make_analyzed([container('d', 'auto', nodes, { dir: 'bt' })], {
         wires,
       }),
     )
-    expect(findPart(bt, 'b').rect.y).toBeLessThan(findPart(bt, 'a').rect.y)
+    expect(find_part(bt, 'b').rect.y).toBeLessThan(
+      find_part(bt, 'a').rect.y,
+    )
   })
 })
 
@@ -596,11 +600,11 @@ describe('manual layout, relative anchors, nudge, and auto-fit', () => {
       }),
       shape('left', 'box', { at: [2, 2], size: [4, 2] }),
     ])
-    const scene = layoutBlueprint(makeAnalyzed([root]))
-    const left = findPart(scene, 'left')
-    const right = findPart(scene, 'right')
-    const mid = findPart(scene, 'mid')
-    const below = findPart(scene, 'below')
+    const scene = layoutBlueprint(make_analyzed([root]))
+    const left = find_part(scene, 'left')
+    const right = find_part(scene, 'right')
+    const mid = find_part(scene, 'mid')
+    const below = find_part(scene, 'below')
 
     expect(right.rect.x).toBe(left.rect.x + left.rect.w + 6 * UNIT)
     expect(below.rect.y).toBe(left.rect.y + left.rect.h + 2 * UNIT)
@@ -617,7 +621,7 @@ describe('manual layout, relative anchors, nudge, and auto-fit', () => {
       shape('a', 'box', { at: [0, 0], size: [4, 2] }),
       shape('b', 'box', { at: [2, 1], size: [4, 2] }),
     ])
-    const scene = layoutBlueprint(makeAnalyzed([root]))
+    const scene = layoutBlueprint(make_analyzed([root]))
     expect(scene.diagnostics.some((d) => d.code === 'BP3004')).toBe(true)
   })
 
@@ -634,10 +638,10 @@ describe('manual layout, relative anchors, nudge, and auto-fit', () => {
       ],
       { label: 'Manual Group', padding: 1 },
     )
-    const scene = layoutBlueprint(makeAnalyzed([grp]))
+    const scene = layoutBlueprint(make_analyzed([grp]))
     expect(scene.diagnostics).toHaveLength(0)
-    const a = findPart(scene, 'g.a')
-    const b = findPart(scene, 'g.b')
+    const a = find_part(scene, 'g.a')
+    const b = find_part(scene, 'g.b')
     expect(b.rect.x).toBe(a.rect.x + a.rect.w + 2 * UNIT)
   })
 
@@ -646,8 +650,8 @@ describe('manual layout, relative anchors, nudge, and auto-fit', () => {
       shape('a', 'box', { size: [4, 2], nudge: [-3, -2] }),
       shape('b', 'box', { size: [4, 2], nudge: [1, 0] }),
     ])
-    const scene = layoutBlueprint(makeAnalyzed([root], { grid: [30, 12] }))
-    const a = findPart(scene, 'a')
+    const scene = layoutBlueprint(make_analyzed([root], { grid: [30, 12] }))
+    const a = find_part(scene, 'a')
     expect(a.rect.x).toBeGreaterThanOrEqual(MARGIN)
     expect(a.rect.y).toBeGreaterThanOrEqual(MARGIN)
     expect(scene.field.w).toBeGreaterThanOrEqual(30 * UNIT)
@@ -667,12 +671,12 @@ describe('visual quality regressions — labeled-wire auto-gaps, lanes, iso stac
       { gap: 2 },
     )
     const rowScene = layoutBlueprint(
-      makeAnalyzed([rowRoot], {
+      make_analyzed([rowRoot], {
         wires: [wire('w1', 'a', 'b', { label: 'xDS config' })],
       }),
     )
-    const ra = findPart(rowScene, 'a')
-    const rb = findPart(rowScene, 'b')
+    const ra = find_part(rowScene, 'a')
+    const rb = find_part(rowScene, 'b')
     expect(rb.rect.x - (ra.rect.x + ra.rect.w)).toBeGreaterThanOrEqual(
       6 * UNIT,
     )
@@ -687,12 +691,12 @@ describe('visual quality regressions — labeled-wire auto-gaps, lanes, iso stac
       { gap: 1 },
     )
     const colScene = layoutBlueprint(
-      makeAnalyzed([colRoot], {
+      make_analyzed([colRoot], {
         wires: [wire('w2', 'top', 'bot', { label: 'SQL' })],
       }),
     )
-    const top = findPart(colScene, 'top')
-    const bot = findPart(colScene, 'bot')
+    const top = find_part(colScene, 'top')
+    const bot = find_part(colScene, 'bot')
     expect(bot.rect.y - (top.rect.y + top.rect.h)).toBeGreaterThanOrEqual(
       2.5 * UNIT,
     )
@@ -705,12 +709,12 @@ describe('visual quality regressions — labeled-wire auto-gaps, lanes, iso stac
       }),
     ])
     const manualScene = layoutBlueprint(
-      makeAnalyzed([manualRoot], {
+      make_analyzed([manualRoot], {
         wires: [wire('w3', 'host', 'worker', { label: 'dispatch' })],
       }),
     )
-    const host = findPart(manualScene, 'host')
-    const worker = findPart(manualScene, 'worker')
+    const host = find_part(manualScene, 'host')
+    const worker = find_part(manualScene, 'worker')
     expect(
       worker.rect.x - (host.rect.x + host.rect.w),
     ).toBeGreaterThanOrEqual(5 * UNIT)
@@ -730,10 +734,10 @@ describe('visual quality regressions — labeled-wire auto-gaps, lanes, iso stac
       ],
       { ticks: ['0', '20', '40', '60', '80', '100'] },
     )
-    const scene100 = layoutBlueprint(makeAnalyzed([tl100]))
+    const scene100 = layoutBlueprint(make_analyzed([tl100]))
     expect(scene100.width).toBeLessThan(800)
     expect(scene100.width).toBeGreaterThanOrEqual(500)
-    expect(findPart(scene100, 'b1').rect.h).toBe(1.5 * UNIT)
+    expect(find_part(scene100, 'b1').rect.h).toBe(1.5 * UNIT)
 
     const tl1000 = container(
       't1000',
@@ -748,7 +752,7 @@ describe('visual quality regressions — labeled-wire auto-gaps, lanes, iso stac
       ],
       { ticks: ['0', '250', '500', '750', '1000'] },
     )
-    const scene1000 = layoutBlueprint(makeAnalyzed([tl1000]))
+    const scene1000 = layoutBlueprint(make_analyzed([tl1000]))
     expect(scene1000.width).toBeLessThan(800)
   })
 
@@ -758,14 +762,14 @@ describe('visual quality regressions — labeled-wire auto-gaps, lanes, iso stac
       shape('top', 'plate', { size: [10, 6] }),
     ])
     const isoScene = layoutBlueprint(
-      makeAnalyzed([stackNode], { projection: 'iso' }),
+      make_analyzed([stackNode], { projection: 'iso' }),
     )
-    const bot = findPart(isoScene, 'bot')
-    const top = findPart(isoScene, 'top')
+    const bot = find_part(isoScene, 'bot')
+    const top = find_part(isoScene, 'top')
     expect((top.z ?? 0) - (bot.z ?? 0)).toBeGreaterThanOrEqual(6)
 
     const techAnalyzed: AnalyzedBlueprint = {
-      ...makeAnalyzed([shape('a', 'box', { label: 'CRDT Sync' })]),
+      ...make_analyzed([shape('a', 'box', { label: 'CRDT Sync' })]),
       variant: 'technical',
     }
     const techScene = layoutBlueprint(techAnalyzed)
@@ -864,7 +868,7 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
     })
     const root = container('r', 'row', [leftRec, rightRec], { gap: 4 })
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           {
             id: 'fk',
@@ -881,8 +885,8 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
         ],
       }),
     )
-    const user = findPart(scene, 'user')
-    const session = findPart(scene, 'session')
+    const user = find_part(scene, 'user')
+    const session = find_part(scene, 'session')
     const w = must(scene.wires[0], 'fk wire')
     const headerPx = RECORD_HEADER_H * UNIT
     const userRowH = (user.rect.h - headerPx) / 3
@@ -912,7 +916,7 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
       { dir: 'lr', gap: 2 },
     )
     const scene = layoutBlueprint(
-      makeAnalyzed([dag], {
+      make_analyzed([dag], {
         wires: [
           wire('w1', 'a', 'c'),
           wire('w2', 'c', 'd'),
@@ -920,10 +924,10 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
         ],
       }),
     )
-    const a = findPart(scene, 'a')
-    const b = findPart(scene, 'b')
-    const c = findPart(scene, 'c')
-    const d = findPart(scene, 'd')
+    const a = find_part(scene, 'a')
+    const b = find_part(scene, 'b')
+    const c = find_part(scene, 'c')
+    const d = find_part(scene, 'd')
     expect(Math.abs(a.rect.y - c.rect.y)).toBeLessThan(1)
     expect(Math.abs(c.rect.y - d.rect.y)).toBeLessThan(1)
     expect(b.rect.y).not.toBe(a.rect.y)
@@ -942,9 +946,9 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
       ],
       { label: 'Core', badge: 'V2', padding: 1 },
     )
-    const scene = layoutBlueprint(makeAnalyzed([grp]))
-    const wide = findPart(scene, 'g.wide')
-    const narrow = findPart(scene, 'g.narrow')
+    const scene = layoutBlueprint(make_analyzed([grp]))
+    const wide = find_part(scene, 'g.wide')
+    const narrow = find_part(scene, 'g.narrow')
     expect(wide.rect.x + wide.rect.w / 2).toBeCloseTo(
       narrow.rect.x + narrow.rect.w / 2,
       2,
@@ -986,13 +990,13 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
       { ticks: ['0ms', '10ms', '20ms'], gap: 1 },
     )
     const scene = layoutBlueprint(
-      makeAnalyzed([tl], {
+      make_analyzed([tl], {
         wires: [wire('fence', 'work', 'draw', { label: 'fence' })],
       }),
     )
-    const work = findPart(scene, 'work')
-    const idle = findPart(scene, 'idle')
-    const draw = findPart(scene, 'draw')
+    const work = find_part(scene, 'work')
+    const idle = find_part(scene, 'idle')
+    const draw = find_part(scene, 'draw')
     expect(work.rect.h).toBeCloseTo(2.25 * UNIT, 1)
     expect(idle.rect.x - (work.rect.x + work.rect.w)).toBeCloseTo(3, 1)
     expect(idle.rect.w).toBeCloseTo(work.rect.w, 1)
@@ -1024,10 +1028,10 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
       ],
       { ticks: ['0ms', '50ms', '100ms'] },
     )
-    const scene = layoutBlueprint(makeAnalyzed([tl]))
-    const parse = findPart(scene, 'parse')
-    const exec = findPart(scene, 'exec')
-    const stream = findPart(scene, 'stream')
+    const scene = layoutBlueprint(make_analyzed([tl]))
+    const parse = find_part(scene, 'parse')
+    const exec = find_part(scene, 'exec')
+    const stream = find_part(scene, 'stream')
     const axis = must(scene.marks[0], 'timeline axis')
 
     // Crisp 3px separation at both shared seams
@@ -1067,7 +1071,7 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
       },
     )
     const scene = layoutBlueprint(
-      makeAnalyzed([seq], {
+      make_analyzed([seq], {
         wires: [
           wire('w1', 'ui', 'l1', { label: 'measure()' }),
           wire('w2', 'l1', 'l1', { label: 'resolve flex' }),
@@ -1136,20 +1140,20 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
       }),
     ])
     const isoScene = layoutBlueprint(
-      makeAnalyzed([isoBoxes], { projection: 'iso' }),
+      make_analyzed([isoBoxes], { projection: 'iso' }),
     )
-    expect(findPart(isoScene, 'layer0').drop).toBeGreaterThan(0)
-    expect(findPart(isoScene, 'layer1').drop).toBeGreaterThan(0)
+    expect(find_part(isoScene, 'layer0').drop).toBeGreaterThan(0)
+    expect(find_part(isoScene, 'layer1').drop).toBeGreaterThan(0)
 
     const compPlate = shape('p', 'plate', {
       label: 'Data Plane',
       children: [shape('child', 'box', { size: [4, 2] })],
     })
     const plateScene = layoutBlueprint(
-      makeAnalyzed([compPlate], { projection: 'iso' }),
+      make_analyzed([compPlate], { projection: 'iso' }),
     )
-    const p = findPart(plateScene, 'p')
-    const ch = findPart(plateScene, 'child')
+    const p = find_part(plateScene, 'p')
+    const ch = find_part(plateScene, 'child')
     const topGap = ch.rect.y - p.rect.y
     const botGap = p.rect.y + p.rect.h - (ch.rect.y + ch.rect.h)
     expect(botGap).toBeGreaterThan(topGap)

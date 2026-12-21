@@ -21,8 +21,8 @@ import type {
   ResolvedContainerNode,
   ResolvedNode,
   ResolvedShapeNode,
-} from '#src/ir/index.ts'
-import type { SequenceWireRoute } from '#src/route/index.ts'
+} from '#src/ir'
+import type { SequenceWireRoute } from '#src/route'
 import {
   ISO_STORE_LIFT,
   MARGIN,
@@ -40,47 +40,47 @@ import {
   planWires,
   px,
   toPx,
-} from '#src/route/index.ts'
+} from '#src/route'
 
-import { fitSceneBounds } from './bounds.ts'
-import { measureGrid } from './grid.ts'
-import { measureGroup } from './group.ts'
-import { measureLanes, measureStandaloneLane } from './lanes.ts'
-import { measureLinear } from './linear.ts'
-import { measureManual } from './manual.ts'
-import { measureShape } from './measure.ts'
-import { measureSequence } from './sequence.ts'
-import { measureStack } from './stack.ts'
-import { measureAuto } from './sugiyama.ts'
+import { fitSceneBounds } from './bounds'
+import { measureGrid } from './grid'
+import { measureGroup } from './group'
+import { measureLanes, measureStandaloneLane } from './lanes'
+import { measureLinear } from './linear'
+import { measureManual } from './manual'
+import { measureShape } from './measure'
+import { measureSequence } from './sequence'
+import { measureStack } from './stack'
+import { measureAuto } from './sugiyama'
 import type {
   LaneAxisSpec,
   LaneHeaderSpec,
   MeasureContext,
   MeasuredNode,
   SequenceLayoutMeta,
-} from './types.ts'
+} from './types'
 
 const TECHNICAL_MARGIN = MARGIN + 12
 
-function containsStack(nodes: readonly ResolvedNode[]): boolean {
+function contains_stack(nodes: readonly ResolvedNode[]): boolean {
   for (const node of nodes) {
     if (node.nodeType === 'container' && node.layout === 'stack') {
       return true
     }
-    if (containsStack(node.children)) {
+    if (contains_stack(node.children)) {
       return true
     }
   }
   return false
 }
 
-type ContainerMeasurer = (
+type _ContainerMeasurer = (
   node: ResolvedContainerNode,
   ctx: MeasureContext,
   isRoot: boolean,
 ) => MeasuredNode
 
-const CONTAINER_MEASURERS: Record<LayoutKind, ContainerMeasurer> = {
+const CONTAINER_MEASURERS: Record<LayoutKind, _ContainerMeasurer> = {
   row: (node, ctx) => measureLinear(node, ctx),
   col: (node, ctx) => measureLinear(node, ctx),
   grid: (node, ctx) => measureGrid(node, ctx),
@@ -93,7 +93,7 @@ const CONTAINER_MEASURERS: Record<LayoutKind, ContainerMeasurer> = {
   sequence: (node, ctx) => measureSequence(node, ctx),
 }
 
-function measureContainer(
+function measure_container(
   node: ResolvedContainerNode,
   ctx: MeasureContext,
   isRoot: boolean,
@@ -101,7 +101,7 @@ function measureContainer(
   return CONTAINER_MEASURERS[node.layout](node, ctx, isRoot)
 }
 
-function createMeasureContext(
+function create_measure_context(
   analyzed: AnalyzedBlueprint,
   iso: boolean,
   diagnostics: Diagnostic[],
@@ -113,23 +113,23 @@ function createMeasureContext(
     measure: (node, isRoot = false) =>
       node.nodeType === 'shape'
         ? measureShape(node, ctx)
-        : measureContainer(node, ctx, isRoot),
+        : measure_container(node, ctx, isRoot),
   }
   return ctx
 }
 
-function hasIsoSlab(node: ResolvedShapeNode): boolean {
+function has_iso_slab(node: ResolvedShapeNode): boolean {
   return (
     node.shape === 'plate' || (node.shape === 'box' && node.z !== undefined)
   )
 }
 
-function isIsoElevatedNode(node: ResolvedNode): boolean {
+function is_iso_elevated_node(node: ResolvedNode): boolean {
   if (node.nodeType !== 'shape') return false
-  return hasIsoSlab(node)
+  return has_iso_slab(node)
 }
 
-function inferRootLayout(
+function infer_root_layout(
   nodes: readonly ResolvedNode[],
   iso: boolean,
 ): 'manual' | 'stack' | 'col' {
@@ -137,18 +137,18 @@ function inferRootLayout(
     (n) => n.at !== undefined || n.anchor !== undefined,
   )
   if (anyPositioned) return 'manual'
-  const allElevated = nodes.every(isIsoElevatedNode)
+  const allElevated = nodes.every(is_iso_elevated_node)
   return iso && allElevated ? 'stack' : 'col'
 }
 
-function syntheticRoot(
+function synthetic_root(
   analyzed: AnalyzedBlueprint,
   iso: boolean,
 ): ResolvedContainerNode {
   return {
     nodeType: 'container',
     scopedId: '__root__',
-    layout: inferRootLayout(analyzed.nodes, iso),
+    layout: infer_root_layout(analyzed.nodes, iso),
     children: analyzed.nodes,
     fill: 'none',
     accent: false,
@@ -156,7 +156,7 @@ function syntheticRoot(
   }
 }
 
-function measureRoot(
+function measure_root(
   analyzed: AnalyzedBlueprint,
   ctx: MeasureContext,
   iso: boolean,
@@ -166,24 +166,28 @@ function measureRoot(
     const [only] = analyzed.nodes
     return only ? ctx.measure(only, true) : undefined
   }
-  return ctx.measure(syntheticRoot(analyzed, iso), true)
+  return ctx.measure(synthetic_root(analyzed, iso), true)
 }
 
-interface IsoBounds {
+interface _IsoBounds {
   minX: number
   minY: number
 }
 
-function applyNudge(x: number, y: number, nudge: Point | undefined): Point {
+function apply_nudge(
+  x: number,
+  y: number,
+  nudge: Point | undefined,
+): Point {
   return nudge ? [x + nudge[0], y + nudge[1]] : [x, y]
 }
 
-function recordIsoShapeBound(
+function record_iso_shape_bound(
   measured: MeasuredNode,
   x: number,
   y: number,
   z: number,
-  acc: IsoBounds,
+  acc: _IsoBounds,
 ): void {
   if (measured.node.nodeType !== 'shape') return
   const rectPx: Rect = {
@@ -192,25 +196,25 @@ function recordIsoShapeBound(
     w: measured.w * UNIT,
     h: measured.h * UNIT,
   }
-  const drop = hasIsoSlab(measured.node) ? SLAB_DROP * UNIT : 0
+  const drop = has_iso_slab(measured.node) ? SLAB_DROP * UNIT : 0
   const lift = measured.node.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
   const screen = isoScreenRect(rectPx, z, [0, 0], drop, lift)
   acc.minX = Math.min(acc.minX, screen.x)
   acc.minY = Math.min(acc.minY, screen.y)
 }
 
-function scanIsoBounds(
+function scan_iso_bounds(
   measured: MeasuredNode,
   wx: number,
   wy: number,
   planeZ: number | undefined,
-  acc: IsoBounds,
+  acc: _IsoBounds,
 ): void {
-  const [x, y] = applyNudge(wx, wy, measured.node.nudge)
-  const z = resolveNodeZ(measured.node, planeZ)
-  recordIsoShapeBound(measured, x, y, z, acc)
+  const [x, y] = apply_nudge(wx, wy, measured.node.nudge)
+  const z = resolve_node_z(measured.node, planeZ)
+  record_iso_shape_bound(measured, x, y, z, acc)
   for (const child of measured.children) {
-    scanIsoBounds(
+    scan_iso_bounds(
       child.measured,
       x + child.x,
       y + child.y,
@@ -220,7 +224,7 @@ function scanIsoBounds(
   }
 }
 
-function resolveNodeZ(
+function resolve_node_z(
   node: ResolvedNode,
   inherited: number | undefined,
 ): number {
@@ -228,22 +232,22 @@ function resolveNodeZ(
   return inherited ?? 0
 }
 
-function computeIsoOrigin(
+function compute_iso_origin(
   analyzed: AnalyzedBlueprint,
   root: MeasuredNode | undefined,
   iso: boolean,
 ): Point {
   if (analyzed.origin) return analyzed.origin
   if (!iso || !root) return [0, 0]
-  const acc: IsoBounds = { minX: Infinity, minY: Infinity }
-  scanIsoBounds(root, 0, 0, undefined, acc)
+  const acc: _IsoBounds = { minX: Infinity, minY: Infinity }
+  scan_iso_bounds(root, 0, 0, undefined, acc)
   if (!Number.isFinite(acc.minX)) return [10, 2]
   const ox = Math.ceil((MARGIN - acc.minX) / UNIT)
   const oy = Math.ceil((MARGIN - acc.minY) / UNIT)
   return [ox, oy]
 }
 
-interface PlaceContext {
+interface _PlaceContext {
   readonly iso: boolean
   readonly origin: Point
   readonly parts: PlannedPart[]
@@ -255,7 +259,7 @@ interface PlaceContext {
   readonly ancestors: Map<string, Set<string>>
 }
 
-interface PlaceFrame {
+interface _PlaceFrame {
   readonly x: number
   readonly y: number
   readonly w?: number
@@ -265,7 +269,7 @@ interface PlaceFrame {
   readonly ancestorIds: readonly string[]
 }
 
-function commonPartFields(
+function common_part_fields(
   node: ResolvedNode,
 ): Pick<
   PlannedPart,
@@ -308,7 +312,7 @@ function commonPartFields(
   }
 }
 
-function shapeExtraFields(
+function shape_extra_fields(
   node: ResolvedShapeNode,
 ): Pick<PlannedPart, 'state' | 'parsedFields'> {
   return {
@@ -317,7 +321,7 @@ function shapeExtraFields(
   }
 }
 
-function buildShapePart(
+function build_shape_part(
   node: ResolvedShapeNode,
   x: number,
   y: number,
@@ -328,10 +332,10 @@ function buildShapePart(
   origin: Point,
 ): PlannedPart {
   if (inIso) {
-    const drop = hasIsoSlab(node) ? SLAB_DROP * UNIT : undefined
+    const drop = has_iso_slab(node) ? SLAB_DROP * UNIT : undefined
     return {
-      ...commonPartFields(node),
-      ...shapeExtraFields(node),
+      ...common_part_fields(node),
+      ...shape_extra_fields(node),
       shape: node.shape,
       rect: { x: x * UNIT, y: y * UNIT, w: w * UNIT, h: h * UNIT },
       ports: [],
@@ -341,15 +345,15 @@ function buildShapePart(
     }
   }
   return {
-    ...commonPartFields(node),
-    ...shapeExtraFields(node),
+    ...common_part_fields(node),
+    ...shape_extra_fields(node),
     shape: node.shape,
     rect: { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT },
     ports: [],
   }
 }
 
-function buildGroupPart(
+function build_group_part(
   node: ResolvedContainerNode,
   x: number,
   y: number,
@@ -357,7 +361,7 @@ function buildGroupPart(
   h: number,
 ): PlannedPart {
   return {
-    ...commonPartFields(node),
+    ...common_part_fields(node),
     shape: 'box',
     rect: { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT },
     ports: [],
@@ -367,11 +371,11 @@ function buildGroupPart(
   }
 }
 
-function emitLaneHeaders(
+function emit_lane_headers(
   headers: readonly LaneHeaderSpec[] | undefined,
   wx: number,
   wy: number,
-  ctx: PlaceContext,
+  ctx: _PlaceContext,
 ): void {
   if (!headers) return
   for (const h of headers) {
@@ -395,7 +399,7 @@ function emitLaneHeaders(
   }
 }
 
-function buildLaneAxisTicks(
+function build_lane_axis_ticks(
   fromPx: Point,
   toPxPt: Point,
   axis: LaneAxisSpec,
@@ -410,11 +414,11 @@ function buildLaneAxisTicks(
   return out
 }
 
-function emitLaneAxis(
+function emit_lane_axis(
   axis: LaneAxisSpec | undefined,
   wx: number,
   wy: number,
-  ctx: PlaceContext,
+  ctx: _PlaceContext,
 ): void {
   if (!axis) return
   const fromPx = toPx([wx + axis.from[0], wy + axis.from[1]])
@@ -425,23 +429,23 @@ function emitLaneAxis(
     at: fromPx,
     to: toPxPt,
     r: UNIT,
-    ticks: buildLaneAxisTicks(fromPx, toPxPt, axis),
+    ticks: build_lane_axis_ticks(fromPx, toPxPt, axis),
     accent: false,
     ...optional('layer', axis.layer),
   })
 }
 
-function recordAncestors(
+function record_ancestors(
   scopedId: string,
   ancestorIds: readonly string[],
-  ctx: PlaceContext,
+  ctx: _PlaceContext,
 ): void {
   if (ancestorIds.length > 0) {
     ctx.ancestors.set(scopedId, new Set(ancestorIds))
   }
 }
 
-function nextAncestors(
+function next_ancestors(
   node: ResolvedNode,
   ancestorIds: readonly string[],
 ): readonly string[] {
@@ -450,11 +454,11 @@ function nextAncestors(
   return isGroup || isPlate ? [...ancestorIds, node.scopedId] : ancestorIds
 }
 
-function emitSequenceFrames(
+function emit_sequence_frames(
   frames: SequenceLayoutMeta['frames'],
   wx: number,
   wy: number,
-  ctx: PlaceContext,
+  ctx: _PlaceContext,
 ): void {
   for (const frame of frames) {
     const dividerYs = frame.dividerYs?.map((y) => px(wy + y))
@@ -476,11 +480,11 @@ function emitSequenceFrames(
   }
 }
 
-function emitSequenceMeta(
+function emit_sequence_meta(
   seq: SequenceLayoutMeta | undefined,
   wx: number,
   wy: number,
-  ctx: PlaceContext,
+  ctx: _PlaceContext,
 ): void {
   if (!seq) return
   for (const line of seq.lifelines) {
@@ -493,7 +497,7 @@ function emitSequenceMeta(
       ...optional('layer', line.layer),
     })
   }
-  emitSequenceFrames(seq.frames, wx, wy, ctx)
+  emit_sequence_frames(seq.frames, wx, wy, ctx)
   for (const row of seq.wireRows) {
     ctx.sequenceWireRoutes.set(row.wireId, {
       fromX: px(wx + row.fromX),
@@ -504,19 +508,19 @@ function emitSequenceMeta(
   }
 }
 
-function emitContainerExtras(
+function emit_container_extras(
   meta: MeasuredNode['meta'],
   wx: number,
   wy: number,
-  ctx: PlaceContext,
+  ctx: _PlaceContext,
 ): void {
   if (!meta) return
-  emitLaneHeaders(meta.laneHeaders, wx, wy, ctx)
-  emitLaneAxis(meta.laneAxis, wx, wy, ctx)
-  emitSequenceMeta(meta.sequence, wx, wy, ctx)
+  emit_lane_headers(meta.laneHeaders, wx, wy, ctx)
+  emit_lane_axis(meta.laneAxis, wx, wy, ctx)
+  emit_sequence_meta(meta.sequence, wx, wy, ctx)
 }
 
-function emitNodeSelf(
+function emit_node_self(
   measured: MeasuredNode,
   wx: number,
   wy: number,
@@ -524,30 +528,32 @@ function emitNodeSelf(
   h: number,
   inIso: boolean,
   z: number,
-  ctx: PlaceContext,
+  ctx: _PlaceContext,
 ): void {
   const { node } = measured
   if (node.nodeType === 'shape') {
-    ctx.parts.push(buildShapePart(node, wx, wy, w, h, inIso, z, ctx.origin))
+    ctx.parts.push(
+      build_shape_part(node, wx, wy, w, h, inIso, z, ctx.origin),
+    )
     return
   }
   if (node.layout === 'group') {
-    ctx.groups.push(buildGroupPart(node, wx, wy, w, h))
+    ctx.groups.push(build_group_part(node, wx, wy, w, h))
   }
-  emitContainerExtras(measured.meta, wx, wy, ctx)
+  emit_container_extras(measured.meta, wx, wy, ctx)
 }
 
-function placeChildren(
+function place_children(
   measured: MeasuredNode,
   wx: number,
   wy: number,
   z: number,
   inIso: boolean,
   childAnc: readonly string[],
-  ctx: PlaceContext,
+  ctx: _PlaceContext,
 ): void {
   for (const child of measured.children) {
-    placeNode(
+    place_node(
       child.measured,
       {
         x: wx + child.x,
@@ -563,34 +569,34 @@ function placeChildren(
   }
 }
 
-function placeNode(
+function place_node(
   measured: MeasuredNode,
-  frame: PlaceFrame,
-  ctx: PlaceContext,
+  frame: _PlaceFrame,
+  ctx: _PlaceContext,
 ): void {
   const { node } = measured
-  const [wx, wy] = applyNudge(frame.x, frame.y, node.nudge)
+  const [wx, wy] = apply_nudge(frame.x, frame.y, node.nudge)
   const w = frame.w ?? measured.w
   const h = frame.h ?? measured.h
   const inIso = frame.inIso || Boolean(measured.meta?.isoStack)
-  const z = resolveNodeZ(node, frame.z)
+  const z = resolve_node_z(node, frame.z)
 
-  recordAncestors(node.scopedId, frame.ancestorIds, ctx)
-  emitNodeSelf(measured, wx, wy, w, h, inIso, z, ctx)
-  const childAnc = nextAncestors(node, frame.ancestorIds)
-  placeChildren(measured, wx, wy, z, inIso, childAnc, ctx)
+  record_ancestors(node.scopedId, frame.ancestorIds, ctx)
+  emit_node_self(measured, wx, wy, w, h, inIso, z, ctx)
+  const childAnc = next_ancestors(node, frame.ancestorIds)
+  place_children(measured, wx, wy, z, inIso, childAnc, ctx)
 }
 
-function isoSortRank(part: PlannedPart): number {
+function iso_sort_rank(part: PlannedPart): number {
   const base = (part.z ?? 0) * 2
   return part.shape === 'plate' ? base : base + 1
 }
 
-function sortIsoParts(parts: PlannedPart[]): PlannedPart[] {
+function sort_iso_parts(parts: PlannedPart[]): PlannedPart[] {
   const indexed = parts.map((part, idx) => ({
     part,
     idx,
-    rank: isoSortRank(part),
+    rank: iso_sort_rank(part),
   }))
   indexed.sort((a, b) =>
     a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx,
@@ -598,7 +604,7 @@ function sortIsoParts(parts: PlannedPart[]): PlannedPart[] {
   return indexed.map((entry) => entry.part)
 }
 
-function attachPorts(
+function attach_ports(
   parts: readonly PlannedPart[],
   portsByPart: ReadonlyMap<string, PlannedPart['ports']>,
 ): PlannedPart[] {
@@ -608,7 +614,7 @@ function attachPorts(
   })
 }
 
-function buildPartMaps(
+function build_part_maps(
   parts: readonly PlannedPart[],
   groups: readonly PlannedPart[],
 ): {
@@ -628,7 +634,7 @@ function buildPartMaps(
   return { partMap, rectMap }
 }
 
-function mapSteps(analyzed: AnalyzedBlueprint): PlannedStep[] {
+function map_steps(analyzed: AnalyzedBlueprint): PlannedStep[] {
   return analyzed.steps.map((step) => ({
     id: step.id,
     index: step.index,
@@ -640,7 +646,7 @@ function mapSteps(analyzed: AnalyzedBlueprint): PlannedStep[] {
   }))
 }
 
-function mapLayers(analyzed: AnalyzedBlueprint): PlannedLayer[] {
+function map_layers(analyzed: AnalyzedBlueprint): PlannedLayer[] {
   return analyzed.layers.map((layer) => ({
     id: layer.id,
     label: layer.label,
@@ -648,12 +654,12 @@ function mapLayers(analyzed: AnalyzedBlueprint): PlannedLayer[] {
   }))
 }
 
-function placeSceneParts(
+function place_scene_parts(
   root: MeasuredNode | undefined,
   iso: boolean,
   origin: Point,
-): PlaceContext {
-  const ctx: PlaceContext = {
+): _PlaceContext {
+  const ctx: _PlaceContext = {
     iso,
     origin,
     parts: [],
@@ -665,40 +671,40 @@ function placeSceneParts(
     ancestors: new Map(),
   }
   if (root) {
-    placeNode(root, { x: 0, y: 0, inIso: iso, ancestorIds: [] }, ctx)
+    place_node(root, { x: 0, y: 0, inIso: iso, ancestorIds: [] }, ctx)
   }
   return ctx
 }
 
-function nonEmpty<T>(items: readonly T[]): readonly T[] | undefined {
+function non_empty<T>(items: readonly T[]): readonly T[] | undefined {
   return items.length > 0 ? items : undefined
 }
 
-function isIsoScene(analyzed: AnalyzedBlueprint): boolean {
+function is_iso_scene(analyzed: AnalyzedBlueprint): boolean {
   return (
     analyzed.projection === 'iso' ||
     analyzed.analysis.hasIso ||
-    containsStack(analyzed.nodes)
+    contains_stack(analyzed.nodes)
   )
 }
 
-function routeAndFitScene(
+function route_and_fit_scene(
   analyzed: AnalyzedBlueprint,
-  placed: PlaceContext,
+  placed: _PlaceContext,
   iso: boolean,
   origin: Point,
   diagnostics: Diagnostic[],
 ): BlueprintScene {
-  const orderedParts = iso ? sortIsoParts(placed.parts) : placed.parts
-  const { rectMap } = buildPartMaps(orderedParts, placed.groups)
+  const orderedParts = iso ? sort_iso_parts(placed.parts) : placed.parts
+  const { rectMap } = build_part_maps(orderedParts, placed.groups)
   const { portsByPart, wireEnds } = computePorts(
     analyzed.nodeIndex,
     rectMap,
     analyzed.wires,
   )
-  const partsWithPorts = attachPorts(orderedParts, portsByPart)
-  const groupsWithPorts = attachPorts(placed.groups, portsByPart)
-  const { partMap } = buildPartMaps(partsWithPorts, groupsWithPorts)
+  const partsWithPorts = attach_ports(orderedParts, portsByPart)
+  const groupsWithPorts = attach_ports(placed.groups, portsByPart)
+  const { partMap } = build_part_maps(partsWithPorts, groupsWithPorts)
   const seqRoutes =
     placed.sequenceWireRoutes.size > 0
       ? placed.sequenceWireRoutes
@@ -732,8 +738,8 @@ function routeAndFitScene(
       ...placed.extraMarks,
       ...analyzed.marks.map((m) => planMark(m, attachCtx)),
     ],
-    ...optional('lifelines', nonEmpty(placed.lifelines)),
-    ...optional('frames', nonEmpty(placed.frames)),
+    ...optional('lifelines', non_empty(placed.lifelines)),
+    ...optional('frames', non_empty(placed.frames)),
     origin,
     margin,
     ...optional('minGrid', analyzed.grid),
@@ -755,8 +761,8 @@ function routeAndFitScene(
     marks: fitted.marks,
     ...optional('lifelines', fitted.lifelines),
     ...optional('frames', fitted.frames),
-    steps: mapSteps(analyzed),
-    layers: mapLayers(analyzed),
+    steps: map_steps(analyzed),
+    layers: map_layers(analyzed),
     analysis: analyzed.analysis,
     diagnostics,
     ...optional('title', analyzed.title),
@@ -773,11 +779,11 @@ function routeAndFitScene(
 export function layoutBlueprint(
   analyzed: AnalyzedBlueprint,
 ): BlueprintScene {
-  const iso = isIsoScene(analyzed)
+  const iso = is_iso_scene(analyzed)
   const diagnostics: Diagnostic[] = [...analyzed.diagnostics]
-  const measureCtx = createMeasureContext(analyzed, iso, diagnostics)
-  const root = measureRoot(analyzed, measureCtx, iso)
-  const origin = computeIsoOrigin(analyzed, root, iso)
-  const placed = placeSceneParts(root, iso, origin)
-  return routeAndFitScene(analyzed, placed, iso, origin, diagnostics)
+  const measureCtx = create_measure_context(analyzed, iso, diagnostics)
+  const root = measure_root(analyzed, measureCtx, iso)
+  const origin = compute_iso_origin(analyzed, root, iso)
+  const placed = place_scene_parts(root, iso, origin)
+  return route_and_fit_scene(analyzed, placed, iso, origin, diagnostics)
 }

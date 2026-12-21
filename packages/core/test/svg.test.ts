@@ -7,13 +7,13 @@ import {
   setLayerVisible,
   setViewport,
   zoomAt,
-} from '#src/interact/index.ts'
+} from '#src/interact'
 import type {
   BlueprintAnalysis,
   BlueprintScene,
   PlannedPart,
   PlannedWire,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 import {
   BLUEPRINT_CSS,
   BLUEPRINT_THEMES,
@@ -33,9 +33,9 @@ import {
   sketchLine,
   sketchPolyline,
   sketchRect,
-} from '#src/svg/index.ts'
+} from '#src/svg'
 
-function makeAnalysis(
+function make_analysis(
   overrides?: Partial<BlueprintAnalysis>,
 ): BlueprintAnalysis {
   return {
@@ -61,7 +61,7 @@ function makeAnalysis(
   }
 }
 
-function makeRichScene(
+function make_rich_scene(
   overrides?: Partial<BlueprintScene>,
 ): BlueprintScene {
   const parts: PlannedPart[] = [
@@ -279,7 +279,7 @@ function makeRichScene(
       { id: 'edge', label: 'Edge', visible: true },
       { id: 'infra', label: 'Infra', visible: true },
     ],
-    analysis: makeAnalysis(),
+    analysis: make_analysis(),
     diagnostics: [],
     ...overrides,
   }
@@ -317,7 +317,7 @@ describe('sketch deterministic engine', () => {
 
 describe('style variants', () => {
   test('renders draft, sketch, technical, and minimal with distinct visuals', () => {
-    const scene = makeRichScene()
+    const scene = make_rich_scene()
 
     const draft = renderSvg(scene, { variant: 'draft' })
     expect(draft).toContain('bp-variant-draft')
@@ -326,7 +326,7 @@ describe('style variants', () => {
 
     const sketchA = renderSvg(scene, { variant: 'sketch' })
     const sketchB = renderSvg(scene, { variant: 'sketch' })
-    const sketchOtherSeed = renderSvg(makeRichScene({ seed: 9999 }), {
+    const sketchOtherSeed = renderSvg(make_rich_scene({ seed: 9999 }), {
       variant: 'sketch',
     })
     expect(sketchA).toBe(sketchB)
@@ -359,8 +359,8 @@ describe('style variants', () => {
 
 describe('IR-driven defs pruning and prefix isolation', () => {
   test('emits only patterns and markers declared in scene.analysis', () => {
-    const scene = makeRichScene({
-      analysis: makeAnalysis({
+    const scene = make_rich_scene({
+      analysis: make_analysis({
         usedPatterns: ['dots'],
         usedMarkers: ['arrow'],
       }),
@@ -377,9 +377,9 @@ describe('IR-driven defs pruning and prefix isolation', () => {
   })
 
   test('omits <defs> completely when minimal variant uses no patterns or markers', () => {
-    const scene = makeRichScene({
+    const scene = make_rich_scene({
       variant: 'minimal',
-      analysis: makeAnalysis({ usedPatterns: [], usedMarkers: [] }),
+      analysis: make_analysis({ usedPatterns: [], usedMarkers: [] }),
     })
 
     const svg = renderSvg(scene)
@@ -389,7 +389,7 @@ describe('IR-driven defs pruning and prefix isolation', () => {
 
 describe('shapes, iso Z-order, annotations, and standalone styles', () => {
   test('renders all 8 shapes, ports, href cue, marks, dims, notes, and groups', () => {
-    const svg = renderSvg(makeRichScene(), {
+    const svg = renderSvg(make_rich_scene(), {
       inlineStyles: true,
       live: true,
     })
@@ -428,7 +428,7 @@ describe('shapes, iso Z-order, annotations, and standalone styles', () => {
   })
 
   test('interleaves isometric under-wires strictly before their target plate', () => {
-    const isoScene = makeRichScene({
+    const isoScene = make_rich_scene({
       iso: true,
       parts: [
         {
@@ -488,7 +488,7 @@ describe('shapes, iso Z-order, annotations, and standalone styles', () => {
   })
 
   test('reflects activeState highlights, dimming, hidden layers, and viewport transform', () => {
-    const scene = makeRichScene()
+    const scene = make_rich_scene()
     let state = createInteractionState(scene)
     state = pinPart(state, 'api')
     state = setLayerVisible(state, 'infra', false)
@@ -516,7 +516,7 @@ describe('XSS safety and XML escaping', () => {
     )
     expect(sanitizeHref('#section-1')).toBe('#section-1')
 
-    const xssScene = makeRichScene({
+    const xssScene = make_rich_scene({
       title: 'A <B> & "C"',
       parts: [
         {
@@ -548,7 +548,7 @@ describe('XSS safety and XML escaping', () => {
 
 describe('visual quality regressions — wire pill overlay, sketch clipPath, contrast, and hidden-layer CSS', () => {
   test('renders wire label pills in top overlay layer after parts and before dims/notes', () => {
-    const svg = renderSvg(makeRichScene(), { idPrefix: 'ov' })
+    const svg = renderSvg(make_rich_scene(), { idPrefix: 'ov' })
     const lastPartIdx = svg.lastIndexOf('data-bp-id=')
     const extIdx = svg.indexOf('class="bp-dim-extensions"')
     const firstPartIdx = svg.indexOf('data-bp-id=')
@@ -565,7 +565,7 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
   })
 
   test('clips sketch hatch fills on store cylinders and circles with unique clipPath IDs', () => {
-    const scene = makeRichScene({
+    const scene = make_rich_scene({
       parts: [
         {
           key: 'disk',
@@ -602,7 +602,7 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
   })
 
   test('renders riser pin collars on isometric under-wires', () => {
-    const isoScene = makeRichScene({
+    const isoScene = make_rich_scene({
       iso: true,
       parts: [
         {
@@ -684,7 +684,7 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
 
 describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', () => {
   test('renders centered multi-line <tspan>, explicit align, and optical offsets', () => {
-    const scene = makeRichScene({
+    const scene = make_rich_scene({
       parts: [
         {
           key: 'multi',
@@ -750,7 +750,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
   })
 
   test('omits all borderless rect text masks, unifies glyph-boundary .bp-halo, and softens pattern ink', () => {
-    const svg = renderSvg(makeRichScene())
+    const svg = renderSvg(make_rich_scene())
     for (const staleMask of [
       'bp-text-plate',
       'bp-group-label-bg',
@@ -787,7 +787,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
   })
 
   test('emits --bp-w/--bp-h inline scale vars, caps default display scale, and keeps fullscreen unconstrained', () => {
-    const svg = renderSvg(makeRichScene({ width: 412, height: 412 }))
+    const svg = renderSvg(make_rich_scene({ width: 412, height: 412 }))
     expect(svg).toContain('style="--bp-w:412px;--bp-h:412px"')
     expect(BLUEPRINT_CSS).toContain(
       'max-width: min(100%, calc(var(--bp-w, 720px) * 1.15));',
@@ -815,7 +815,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
       ],
     }
     const visibleSvg = renderSvg(
-      makeRichScene({
+      make_rich_scene({
         parts: [basePart],
         groups: [],
         wires: [],
@@ -836,7 +836,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     )
 
     const hiddenGlobal = renderSvg(
-      makeRichScene({
+      make_rich_scene({
         portLabels: false,
         parts: [basePart],
         groups: [],
@@ -850,7 +850,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     expect(hiddenGlobal).not.toContain('bp-port-label')
 
     const hiddenPart = renderSvg(
-      makeRichScene({
+      make_rich_scene({
         parts: [{ ...basePart, portLabels: false }],
         groups: [],
         wires: [],
@@ -863,7 +863,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
   })
 
   test('omits bar whiskers, right-aligns lane headers, draws lane guides & vertical axis marks', () => {
-    const scene = makeRichScene({
+    const scene = make_rich_scene({
       parts: [
         {
           key: 'l1-header',
@@ -930,7 +930,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
   })
 
   test('renders precision technical CAD ruler with start and end ticks on both X and Y', () => {
-    const shortScene = makeRichScene({
+    const shortScene = make_rich_scene({
       width: 320,
       height: 110,
       field: { x: 28, y: 28, w: 260, h: 50 },
@@ -963,7 +963,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
 
 describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', () => {
   test('renders true 3D screen-space iso cylinder and 3D drop slab walls on iso boxes', () => {
-    const isoScene = makeRichScene({
+    const isoScene = make_rich_scene({
       iso: true,
       parts: [
         {
@@ -1022,7 +1022,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
   })
 
   test('shortens riser arrow path by 3.5px so arrowhead never collides with collar pin', () => {
-    const isoScene = makeRichScene({
+    const isoScene = make_rich_scene({
       iso: true,
       parts: [
         {
@@ -1067,7 +1067,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
 
   test('keeps wide-label iso store inside its allocated floor rect and renders 2D store cylinder unchanged in plan mode', () => {
     const plane = 'translate(136 176) matrix(0.866 0.5 -0.866 0.5 0 0)'
-    const isoScene = makeRichScene({
+    const isoScene = make_rich_scene({
       iso: true,
       parts: [
         {
@@ -1148,7 +1148,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
     }
 
     // 2D plan mode store continues to render its crisp standard 2D cylinder unchanged
-    const planScene = makeRichScene({
+    const planScene = make_rich_scene({
       iso: false,
       parts: [
         {
@@ -1175,7 +1175,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
   })
 
   test('renders region, diamond, cards, circle states, record, packet & node badge', () => {
-    const scene = makeRichScene({
+    const scene = make_rich_scene({
       parts: [
         {
           key: 'reg',
@@ -1295,7 +1295,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
   })
 
   test('renders sequence lifelines, combined frames with pentagon tab & else dividers, and focus sync', () => {
-    const seqScene = makeRichScene({
+    const seqScene = make_rich_scene({
       parts: [
         {
           key: 'a',
@@ -1379,7 +1379,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
   })
 
   test('emits ANSI/custom color tokens, classes, and IR-pruned color-matched arrow markers', () => {
-    const colorScene = makeRichScene({
+    const colorScene = make_rich_scene({
       parts: [
         {
           key: 'okNode',
@@ -1423,7 +1423,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       dims: [],
       notes: [],
       marks: [],
-      analysis: makeAnalysis({
+      analysis: make_analysis({
         usedPatterns: [],
         usedMarkers: ['arrow'],
         usedColors: ['green', '#e06c75'],
@@ -1497,7 +1497,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
   })
 
   test('sizes bordered badges and wire pills symmetrically to glyph width and keeps record titles halo-free', () => {
-    const scene = makeRichScene({
+    const scene = make_rich_scene({
       parts: [
         {
           key: 'db',
@@ -1637,7 +1637,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
     )
 
     const themedSvg = renderSvg(
-      makeRichScene({ theme: 'brand', accent: 'cyan' }),
+      make_rich_scene({ theme: 'brand', accent: 'cyan' }),
       {
         customThemes: { brand: customTheme },
       },
@@ -1666,7 +1666,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
     )
     expect(BLUEPRINT_CSS).toContain('.is-dim {\n  opacity: 0.22;\n}')
 
-    const scene = makeRichScene({
+    const scene = make_rich_scene({
       parts: [
         {
           key: 'a',
@@ -1710,7 +1710,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       dims: [],
       notes: [],
       marks: [],
-      analysis: makeAnalysis({
+      analysis: make_analysis({
         usedPatterns: [],
         usedMarkers: [],
         usedColors: ['green', 'blue'],

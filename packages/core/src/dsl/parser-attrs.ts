@@ -3,28 +3,20 @@
  * suggestions for the Blueprint DSL parser.
  */
 
-import { findClosest } from '#src/analyze/levenshtein.ts'
-import {
-  COLOR_ALIASES,
-  COLOR_NAMES,
-  isValidColorValue,
-} from '#src/ir/index.ts'
+import { findClosest } from '#src/analyze/levenshtein'
+import { COLOR_ALIASES, COLOR_NAMES, isValidColorValue } from '#src/ir'
 import type {
   ColorValue,
   Point,
   PortObjectSpec,
   PortSpec,
   Side,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
-import type {
-  AttrValue,
-  ParsedAttr,
-  ParserCursor,
-} from './parser-cursor.ts'
-import { SIDES } from './tokens.ts'
+import type { AttrValue, ParsedAttr, ParserCursor } from './parser-cursor'
+import { SIDES } from './tokens'
 
-function suggestAttrKey(
+function suggest_attr_key(
   key: string,
   allowed: ReadonlySet<string>,
 ): string | undefined {
@@ -42,7 +34,7 @@ export function reportUnknownAttr(
   allowed: ReadonlySet<string>,
   context: string,
 ): void {
-  const suggestion = suggestAttrKey(attr.key, allowed)
+  const suggestion = suggest_attr_key(attr.key, allowed)
   const hint = suggestion
     ? `did you mean '${suggestion}'?`
     : `allowed attributes: ${[...allowed].join(', ')}`
@@ -62,13 +54,13 @@ export function reportUnknownAttr(
   )
 }
 
-function extractRawText(val: AttrValue): string | undefined {
+function extract_raw_text(val: AttrValue): string | undefined {
   return val.kind === 'ident' || val.kind === 'string'
     ? val.value
     : undefined
 }
 
-function reportInvalidEnum(
+function report_invalid_enum(
   cursor: ParserCursor,
   val: AttrValue,
   raw: string | undefined,
@@ -105,25 +97,25 @@ export function asEnum<T extends string>(
   allowed: ReadonlySet<T>,
   label: string,
 ): T | undefined {
-  const raw = extractRawText(val)
+  const raw = extract_raw_text(val)
   if (raw !== undefined && allowed.has(raw as T)) return raw as T
-  reportInvalidEnum(cursor, val, raw, allowed, label)
+  report_invalid_enum(cursor, val, raw, allowed, label)
   return undefined
 }
 
-function suggestColorName(raw: string | undefined): string | undefined {
+function suggest_color_name(raw: string | undefined): string | undefined {
   if (!raw) return undefined
   const lower = raw.trim().toLowerCase()
   return COLOR_ALIASES[lower] ?? findClosest(lower, COLOR_NAMES)
 }
 
-function reportInvalidColor(
+function report_invalid_color(
   cursor: ParserCursor,
   val: AttrValue,
   raw: string | undefined,
   label: string,
 ): void {
-  const suggestion = suggestColorName(raw)
+  const suggestion = suggest_color_name(raw)
   const hint = suggestion
     ? `did you mean '${suggestion}'?`
     : 'expected an ANSI color (black, red, green, yellow, blue, magenta, cyan, white), \'accent\', or a safe CSS color literal (e.g. "#e06c75")'
@@ -153,9 +145,9 @@ export function asColor(
   val: AttrValue,
   label = 'color',
 ): ColorValue | undefined {
-  const raw = extractRawText(val)
+  const raw = extract_raw_text(val)
   if (raw !== undefined && isValidColorValue(raw)) return raw.trim()
-  reportInvalidColor(cursor, val, raw, label)
+  report_invalid_color(cursor, val, raw, label)
   return undefined
 }
 
@@ -198,16 +190,16 @@ export function asBoolean(
   return undefined
 }
 
-function numOrUndef(v: AttrValue | undefined): number | undefined {
+function num_or_undef(v: AttrValue | undefined): number | undefined {
   return v?.kind === 'number' ? v.value : undefined
 }
 
-function extractNumericPair(
+function extract_numeric_pair(
   items: readonly AttrValue[],
 ): Point | undefined {
   if (items.length !== 2) return undefined
-  const x = numOrUndef(items[0])
-  const y = numOrUndef(items[1])
+  const x = num_or_undef(items[0])
+  const y = num_or_undef(items[1])
   if (x === undefined || y === undefined) return undefined
   return [x, y]
 }
@@ -220,7 +212,8 @@ export function asPoint(
   val: AttrValue,
   name: string,
 ): Point | undefined {
-  const pt = val.kind === 'list' ? extractNumericPair(val.items) : undefined
+  const pt =
+    val.kind === 'list' ? extract_numeric_pair(val.items) : undefined
   if (pt) return pt
   cursor.error(
     'BP1014',
@@ -255,7 +248,7 @@ export function asPointList(
   return out
 }
 
-function itemAsString(item: AttrValue): string | undefined {
+function item_as_string(item: AttrValue): string | undefined {
   if (item.kind === 'string' || item.kind === 'ident') return item.value
   if (item.kind === 'number') return String(item.value)
   return undefined
@@ -275,7 +268,7 @@ export function asStringList(
   }
   const out: string[] = []
   for (const item of val.items) {
-    const text = itemAsString(item)
+    const text = item_as_string(item)
     if (text !== undefined) {
       out.push(text)
     } else {
@@ -304,7 +297,7 @@ export function asIdPair(
   return [list[0]!, list[1]!]
 }
 
-function applyOptionalPortFields(
+function apply_optional_port_fields(
   cursor: ParserCursor,
   entries: ReadonlyMap<string, AttrValue>,
   port: { id: string; side?: Side; label?: string; along?: number },
@@ -317,7 +310,7 @@ function applyOptionalPortFields(
   if (alongVal) port.along = asNumber(cursor, alongVal, 'port.along')
 }
 
-function decodePortObject(
+function decode_port_object(
   cursor: ParserCursor,
   entries: ReadonlyMap<string, AttrValue>,
   span: AttrValue['span'],
@@ -332,17 +325,17 @@ function decodePortObject(
     {
       id,
     }
-  applyOptionalPortFields(cursor, entries, port)
+  apply_optional_port_fields(cursor, entries, port)
   return port
 }
 
-function decodePortItem(
+function decode_port_item(
   cursor: ParserCursor,
   item: AttrValue,
 ): PortSpec | undefined {
   if (item.kind === 'ident' || item.kind === 'string') return item.value
   if (item.kind === 'object') {
-    return decodePortObject(cursor, item.entries, item.span)
+    return decode_port_object(cursor, item.entries, item.span)
   }
   cursor.error(
     'BP1014',
@@ -366,7 +359,7 @@ export function asPortList(
   }
   const out: PortSpec[] = []
   for (const item of val.items) {
-    const port = decodePortItem(cursor, item)
+    const port = decode_port_item(cursor, item)
     if (port !== undefined) out.push(port)
   }
   return out

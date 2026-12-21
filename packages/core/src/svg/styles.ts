@@ -5,7 +5,7 @@
  * interactive focus/dim states, and `prefers-reduced-motion` support.
  */
 
-import { BUILTIN_THEMES_CSS } from './themes.ts'
+import { BUILTIN_THEMES_CSS } from './themes'
 
 export const BLUEPRINT_CSS = `
 .bp-svg {

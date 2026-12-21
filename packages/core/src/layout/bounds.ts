@@ -15,7 +15,7 @@ import type {
   PlannedWire,
   Point,
   Rect,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 import {
   MARGIN,
   UNIT,
@@ -25,12 +25,12 @@ import {
   partScreenRect,
   round,
   roundedPath,
-} from '#src/route/index.ts'
+} from '#src/route'
 
 /**
  * Mutable pixel-space bounding box accumulator.
  */
-interface BoxBounds {
+interface _BoxBounds {
   minX: number
   minY: number
   maxX: number
@@ -71,7 +71,7 @@ export interface FittedScene {
   readonly frames?: readonly PlannedSequenceFrame[]
 }
 
-function emptyBounds(): BoxBounds {
+function empty_bounds(): _BoxBounds {
   return {
     minX: Infinity,
     minY: Infinity,
@@ -80,14 +80,14 @@ function emptyBounds(): BoxBounds {
   }
 }
 
-function includePoint(bounds: BoxBounds, pt: Point): void {
+function include_point(bounds: _BoxBounds, pt: Point): void {
   bounds.minX = Math.min(bounds.minX, pt[0])
   bounds.minY = Math.min(bounds.minY, pt[1])
   bounds.maxX = Math.max(bounds.maxX, pt[0])
   bounds.maxY = Math.max(bounds.maxY, pt[1])
 }
 
-function includeRect(bounds: BoxBounds, rect: Rect): void {
+function include_rect(bounds: _BoxBounds, rect: Rect): void {
   bounds.minX = Math.min(bounds.minX, rect.x)
   bounds.minY = Math.min(bounds.minY, rect.y)
   bounds.maxX = Math.max(bounds.maxX, rect.x + rect.w)
@@ -96,123 +96,126 @@ function includeRect(bounds: BoxBounds, rect: Rect): void {
 
 const GROUP_BADGE_OVERHANG = 8
 
-function includeParts(
-  bounds: BoxBounds,
+function include_parts(
+  bounds: _BoxBounds,
   parts: readonly PlannedPart[],
   origin: Point,
 ): void {
   for (const part of parts) {
     const rect = partScreenRect(part, origin)
-    includeRect(bounds, rect)
+    include_rect(bounds, rect)
     if (part.isGroup && part.badge) {
-      includePoint(bounds, [rect.x, rect.y - GROUP_BADGE_OVERHANG])
+      include_point(bounds, [rect.x, rect.y - GROUP_BADGE_OVERHANG])
     }
   }
 }
 
-function includeLifelines(
-  bounds: BoxBounds,
+function include_lifelines(
+  bounds: _BoxBounds,
   lifelines: readonly PlannedLifeline[] | undefined,
 ): void {
   if (!lifelines) return
   for (const line of lifelines) {
-    includePoint(bounds, [line.x, line.y1])
-    includePoint(bounds, [line.x, line.y2])
+    include_point(bounds, [line.x, line.y1])
+    include_point(bounds, [line.x, line.y2])
   }
 }
 
-function includeFrames(
-  bounds: BoxBounds,
+function include_frames(
+  bounds: _BoxBounds,
   frames: readonly PlannedSequenceFrame[] | undefined,
 ): void {
   if (!frames) return
   for (const frame of frames) {
-    includeRect(bounds, frame.rect)
+    include_rect(bounds, frame.rect)
   }
 }
 
-function includeWires(
-  bounds: BoxBounds,
+function include_wires(
+  bounds: _BoxBounds,
   wires: readonly PlannedWire[],
 ): void {
   for (const wire of wires) {
-    for (const pt of wire.points) includePoint(bounds, pt)
-    if (wire.labelAt) includePoint(bounds, wire.labelAt)
+    for (const pt of wire.points) include_point(bounds, pt)
+    if (wire.labelAt) include_point(bounds, wire.labelAt)
   }
 }
 
-function includeDims(bounds: BoxBounds, dims: readonly PlannedDim[]): void {
+function include_dims(
+  bounds: _BoxBounds,
+  dims: readonly PlannedDim[],
+): void {
   for (const dim of dims) {
-    includePoint(bounds, dim.line[0])
-    includePoint(bounds, dim.line[1])
-    includeRect(bounds, {
+    include_point(bounds, dim.line[0])
+    include_point(bounds, dim.line[1])
+    include_rect(bounds, {
       x: dim.labelAt[0] - 8,
       y: dim.labelAt[1] - 8,
       w: 16,
       h: 16,
     })
     for (const [a, b] of dim.extensions) {
-      includePoint(bounds, a)
-      includePoint(bounds, b)
+      include_point(bounds, a)
+      include_point(bounds, b)
     }
   }
 }
 
-function includeNotes(
-  bounds: BoxBounds,
+function include_notes(
+  bounds: _BoxBounds,
   notes: readonly PlannedNote[],
 ): void {
   for (const note of notes) {
-    includePoint(bounds, note.target)
-    includePoint(bounds, note.anchor)
+    include_point(bounds, note.target)
+    include_point(bounds, note.anchor)
     const badgeW = note.n ? 20 : 0
     const textW = Math.max(36, note.text.length * 7 + 12 + badgeW)
     const x0 = note.flip ? note.anchor[0] - textW : note.anchor[0]
-    includeRect(bounds, { x: x0, y: note.anchor[1] - 10, w: textW, h: 20 })
+    include_rect(bounds, { x: x0, y: note.anchor[1] - 10, w: textW, h: 20 })
   }
 }
 
-function includeMarks(
-  bounds: BoxBounds,
+function include_marks(
+  bounds: _BoxBounds,
   marks: readonly PlannedMark[],
 ): void {
   for (const mark of marks) {
-    includePoint(bounds, [mark.at[0] - mark.r, mark.at[1] - mark.r])
-    includePoint(bounds, [mark.at[0] + mark.r, mark.at[1] + mark.r])
-    if (mark.to) includePoint(bounds, mark.to)
-    for (const tick of mark.ticks) includePoint(bounds, tick.at)
+    include_point(bounds, [mark.at[0] - mark.r, mark.at[1] - mark.r])
+    include_point(bounds, [mark.at[0] + mark.r, mark.at[1] + mark.r])
+    if (mark.to) include_point(bounds, mark.to)
+    for (const tick of mark.ticks) include_point(bounds, tick.at)
   }
 }
 
-function computeSceneBounds(el: SceneElements): BoxBounds {
-  const bounds = emptyBounds()
-  includeParts(bounds, el.parts, el.origin)
-  includeParts(bounds, el.groups, el.origin)
-  includeWires(bounds, el.wires)
-  includeDims(bounds, el.dims)
-  includeNotes(bounds, el.notes)
-  includeMarks(bounds, el.marks)
-  includeLifelines(bounds, el.lifelines)
-  includeFrames(bounds, el.frames)
+function compute_scene_bounds(el: SceneElements): _BoxBounds {
+  const bounds = empty_bounds()
+  include_parts(bounds, el.parts, el.origin)
+  include_parts(bounds, el.groups, el.origin)
+  include_wires(bounds, el.wires)
+  include_dims(bounds, el.dims)
+  include_notes(bounds, el.notes)
+  include_marks(bounds, el.marks)
+  include_lifelines(bounds, el.lifelines)
+  include_frames(bounds, el.frames)
   return bounds
 }
 
-function shiftPt(pt: Point, dx: number, dy: number): Point {
+function shift_pt(pt: Point, dx: number, dy: number): Point {
   return [pt[0] + dx, pt[1] + dy]
 }
 
-function shiftPorts(
+function shift_ports(
   ports: readonly PlannedPort[],
   dx: number,
   dy: number,
 ): PlannedPort[] {
   return ports.map((port) => ({
     ...port,
-    at: shiftPt(port.at, dx, dy),
+    at: shift_pt(port.at, dx, dy),
   }))
 }
 
-function shiftPart(
+function shift_part(
   part: PlannedPart,
   dx: number,
   dy: number,
@@ -232,11 +235,11 @@ function shiftPart(
       w: part.rect.w,
       h: part.rect.h,
     },
-    ports: shiftPorts(part.ports, dx, dy),
+    ports: shift_ports(part.ports, dx, dy),
   }
 }
 
-function smoothCubicPath(points: readonly Point[]): string | undefined {
+function smooth_cubic_path(points: readonly Point[]): string | undefined {
   if (points.length !== 4) return undefined
   const p0 = points[0]!
   const c1 = points[1]!
@@ -245,7 +248,7 @@ function smoothCubicPath(points: readonly Point[]): string | undefined {
   return `M ${formatPoint(p0)} C ${formatPoint(c1)} ${formatPoint(c2)} ${formatPoint(p3)}`
 }
 
-function straightRiserPath(
+function straight_riser_path(
   wire: PlannedWire,
   points: readonly Point[],
 ): string | undefined {
@@ -254,57 +257,69 @@ function straightRiserPath(
   return `M ${formatPoint(a)} L ${formatPoint(b)}`
 }
 
-function wirePathForShift(
+function wire_path_for_shift(
   wire: PlannedWire,
   points: readonly Point[],
 ): string {
   const smooth =
-    wire.curve === 'smooth' ? smoothCubicPath(points) : undefined
-  return smooth ?? straightRiserPath(wire, points) ?? roundedPath(points)
+    wire.curve === 'smooth' ? smooth_cubic_path(points) : undefined
+  return smooth ?? straight_riser_path(wire, points) ?? roundedPath(points)
 }
 
-function shiftWire(wire: PlannedWire, dx: number, dy: number): PlannedWire {
-  const points = wire.points.map((pt) => shiftPt(pt, dx, dy))
-  const labelAt = wire.labelAt ? shiftPt(wire.labelAt, dx, dy) : undefined
+function shift_wire(
+  wire: PlannedWire,
+  dx: number,
+  dy: number,
+): PlannedWire {
+  const points = wire.points.map((pt) => shift_pt(pt, dx, dy))
+  const labelAt = wire.labelAt ? shift_pt(wire.labelAt, dx, dy) : undefined
   return {
     ...wire,
     points,
-    d: wirePathForShift(wire, points),
+    d: wire_path_for_shift(wire, points),
     ...optional('labelAt', labelAt),
   }
 }
 
-function shiftDim(dim: PlannedDim, dx: number, dy: number): PlannedDim {
+function shift_dim(dim: PlannedDim, dx: number, dy: number): PlannedDim {
   return {
     ...dim,
-    line: [shiftPt(dim.line[0], dx, dy), shiftPt(dim.line[1], dx, dy)],
+    line: [shift_pt(dim.line[0], dx, dy), shift_pt(dim.line[1], dx, dy)],
     extensions: dim.extensions.map(([a, b]) => [
-      shiftPt(a, dx, dy),
-      shiftPt(b, dx, dy),
+      shift_pt(a, dx, dy),
+      shift_pt(b, dx, dy),
     ]),
-    labelAt: shiftPt(dim.labelAt, dx, dy),
+    labelAt: shift_pt(dim.labelAt, dx, dy),
   }
 }
 
-function shiftNote(note: PlannedNote, dx: number, dy: number): PlannedNote {
+function shift_note(
+  note: PlannedNote,
+  dx: number,
+  dy: number,
+): PlannedNote {
   return {
     ...note,
-    target: shiftPt(note.target, dx, dy),
-    anchor: shiftPt(note.anchor, dx, dy),
+    target: shift_pt(note.target, dx, dy),
+    anchor: shift_pt(note.anchor, dx, dy),
   }
 }
 
-function shiftMark(mark: PlannedMark, dx: number, dy: number): PlannedMark {
-  const to = mark.to ? shiftPt(mark.to, dx, dy) : undefined
+function shift_mark(
+  mark: PlannedMark,
+  dx: number,
+  dy: number,
+): PlannedMark {
+  const to = mark.to ? shift_pt(mark.to, dx, dy) : undefined
   return {
     ...mark,
-    at: shiftPt(mark.at, dx, dy),
-    ticks: mark.ticks.map((t) => ({ ...t, at: shiftPt(t.at, dx, dy) })),
+    at: shift_pt(mark.at, dx, dy),
+    ticks: mark.ticks.map((t) => ({ ...t, at: shift_pt(t.at, dx, dy) })),
     ...(to ? { to } : {}),
   }
 }
 
-function shiftLifeline(
+function shift_lifeline(
   line: PlannedLifeline,
   dx: number,
   dy: number,
@@ -312,7 +327,7 @@ function shiftLifeline(
   return { ...line, x: line.x + dx, y1: line.y1 + dy, y2: line.y2 + dy }
 }
 
-function shiftFrame(
+function shift_frame(
   frame: PlannedSequenceFrame,
   dx: number,
   dy: number,
@@ -330,7 +345,7 @@ function shiftFrame(
   }
 }
 
-function computeShift(bounds: BoxBounds, margin: number): Point {
+function compute_shift(bounds: _BoxBounds, margin: number): Point {
   const extra = Math.max(0, margin - MARGIN)
   if (!Number.isFinite(bounds.minX)) return [extra, extra]
   const needX = MARGIN - bounds.minX
@@ -340,20 +355,20 @@ function computeShift(bounds: BoxBounds, margin: number): Point {
   return [dx, dy]
 }
 
-function emptyGridSize(minGrid?: Point): Point {
+function empty_grid_size(minGrid?: Point): Point {
   const cols = minGrid && minGrid[0] > 0 ? minGrid[0] : 20
   const rows = minGrid && minGrid[1] > 0 ? minGrid[1] : 10
   return [cols, rows]
 }
 
-function computeFieldColsRows(
-  bounds: BoxBounds,
+function compute_field_cols_rows(
+  bounds: _BoxBounds,
   dx: number,
   dy: number,
   margin: number,
   minGrid?: Point,
 ): Point {
-  if (!Number.isFinite(bounds.maxX)) return emptyGridSize(minGrid)
+  if (!Number.isFinite(bounds.maxX)) return empty_grid_size(minGrid)
   const minCols = minGrid ? minGrid[0] : 0
   const minRows = minGrid ? minGrid[1] : 0
   const cols = Math.max(
@@ -369,7 +384,7 @@ function computeFieldColsRows(
   return [cols, rows]
 }
 
-function buildShiftedScene(
+function build_shifted_scene(
   el: SceneElements,
   width: number,
   height: number,
@@ -381,18 +396,18 @@ function buildShiftedScene(
     el.origin[0] + dx / UNIT,
     el.origin[1] + dy / UNIT,
   ]
-  const lifelines = el.lifelines?.map((l) => shiftLifeline(l, dx, dy))
-  const frames = el.frames?.map((f) => shiftFrame(f, dx, dy))
+  const lifelines = el.lifelines?.map((l) => shift_lifeline(l, dx, dy))
+  const frames = el.frames?.map((f) => shift_frame(f, dx, dy))
   return {
     width,
     height,
     field,
-    parts: el.parts.map((p) => shiftPart(p, dx, dy, shiftedOrigin)),
-    groups: el.groups.map((g) => shiftPart(g, dx, dy, shiftedOrigin)),
-    wires: el.wires.map((w) => shiftWire(w, dx, dy)),
-    dims: el.dims.map((d) => shiftDim(d, dx, dy)),
-    notes: el.notes.map((n) => shiftNote(n, dx, dy)),
-    marks: el.marks.map((m) => shiftMark(m, dx, dy)),
+    parts: el.parts.map((p) => shift_part(p, dx, dy, shiftedOrigin)),
+    groups: el.groups.map((g) => shift_part(g, dx, dy, shiftedOrigin)),
+    wires: el.wires.map((w) => shift_wire(w, dx, dy)),
+    dims: el.dims.map((d) => shift_dim(d, dx, dy)),
+    notes: el.notes.map((n) => shift_note(n, dx, dy)),
+    marks: el.marks.map((m) => shift_mark(m, dx, dy)),
     ...optional('lifelines', lifelines),
     ...optional('frames', frames),
   }
@@ -405,9 +420,9 @@ function buildShiftedScene(
  */
 export function fitSceneBounds(el: SceneElements): FittedScene {
   const margin = el.margin ?? MARGIN
-  const bounds = computeSceneBounds(el)
-  const [dx, dy] = computeShift(bounds, margin)
-  const [cols, rows] = computeFieldColsRows(
+  const bounds = compute_scene_bounds(el)
+  const [dx, dy] = compute_shift(bounds, margin)
+  const [cols, rows] = compute_field_cols_rows(
     bounds,
     dx,
     dy,
@@ -437,5 +452,5 @@ export function fitSceneBounds(el: SceneElements): FittedScene {
       ...optional('frames', el.frames),
     }
   }
-  return buildShiftedScene(el, width, height, field, dx, dy)
+  return build_shifted_scene(el, width, height, field, dx, dy)
 }

@@ -1,7 +1,7 @@
 import { cubicOut } from 'svelte/easing'
 import type { TransitionConfig } from 'svelte/transition'
 
-import { prefersReducedMotion } from './focus-trap.ts'
+import { prefersReducedMotion } from './focus-trap'
 
 /**
  * Viewport dimensions and portrait-rotation target computed synchronously
@@ -48,7 +48,7 @@ export interface HudSlideParams {
   readonly startScale?: number
 }
 
-interface SlideBox {
+interface _SlideBox {
   readonly height: number
   readonly paddingTop: number
   readonly paddingBottom: number
@@ -58,7 +58,7 @@ interface SlideBox {
   readonly borderBottom: number
 }
 
-const ZERO_SLIDE_BOX: SlideBox = {
+const ZERO_SLIDE_BOX: _SlideBox = {
   height: 0,
   paddingTop: 0,
   paddingBottom: 0,
@@ -68,24 +68,24 @@ const ZERO_SLIDE_BOX: SlideBox = {
   borderBottom: 0,
 }
 
-function parsePx(value: string): number {
+function parse_px(value: string): number {
   const parsed = Number.parseFloat(value)
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function measureSlideBox(node: Element): SlideBox {
+function measure_slide_box(node: Element): _SlideBox {
   if (typeof globalThis.getComputedStyle !== 'function') {
     return ZERO_SLIDE_BOX
   }
   const style = globalThis.getComputedStyle(node)
   return {
-    height: parsePx(style.height),
-    paddingTop: parsePx(style.paddingTop),
-    paddingBottom: parsePx(style.paddingBottom),
-    marginTop: parsePx(style.marginTop),
-    marginBottom: parsePx(style.marginBottom),
-    borderTop: parsePx(style.borderTopWidth),
-    borderBottom: parsePx(style.borderBottomWidth),
+    height: parse_px(style.height),
+    paddingTop: parse_px(style.paddingTop),
+    paddingBottom: parse_px(style.paddingBottom),
+    marginTop: parse_px(style.marginTop),
+    marginBottom: parse_px(style.marginBottom),
+    borderTop: parse_px(style.borderTopWidth),
+    borderBottom: parse_px(style.borderBottomWidth),
   }
 }
 
@@ -120,7 +120,7 @@ export function slideFade(
 ): TransitionConfig {
   const duration = motionDuration(rawDuration)
   if (duration === 0) return { duration: 0 }
-  const box = measureSlideBox(node)
+  const box = measure_slide_box(node)
   return {
     duration,
     easing: cubicOut,
@@ -179,7 +179,7 @@ const DEFAULT_EXPAND_ROTATE = {
   startScale: 0.9,
 }
 
-function formatExpandRotateCss(
+function format_expand_rotate_css(
   t: number,
   startScale: number,
   rotateDeg: number,
@@ -204,7 +204,8 @@ export function expandAndRotate(
   return {
     duration,
     easing: cubicOut,
-    css: (t) => formatExpandRotateCss(t, opts.startScale, opts.rotateDeg),
+    css: (t) =>
+      format_expand_rotate_css(t, opts.startScale, opts.rotateDeg),
   }
 }
 
@@ -214,7 +215,7 @@ const DEFAULT_HUD_SLIDE = {
   startScale: 0.97,
 }
 
-function formatHudSlideCss(
+function format_hud_slide_css(
   t: number,
   u: number,
   y: number,
@@ -240,7 +241,7 @@ export function hudSlide(
   return {
     duration,
     easing: cubicOut,
-    css: (t, u) => formatHudSlideCss(t, u, opts.y, opts.startScale),
+    css: (t, u) => format_hud_slide_css(t, u, opts.y, opts.startScale),
   }
 }
 

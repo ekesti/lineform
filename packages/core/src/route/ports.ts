@@ -13,9 +13,9 @@ import type {
   ResolvedShapeNode,
   ResolvedWire,
   Side,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
-import { UNIT, facing, rectCenter, sidePoint, toPx } from './geom.ts'
+import { UNIT, facing, rectCenter, sidePoint, toPx } from './geom'
 
 const RECORD_HEADER_PX = 1.4 * UNIT
 const MIN_ALONG = 0.22
@@ -47,7 +47,7 @@ export interface PortLayoutResult {
   readonly wireEnds: ReadonlyMap<string, ResolvedWireEnds>
 }
 
-interface PendingAttachment {
+interface _PendingAttachment {
   readonly wireId: string
   readonly end: 'from' | 'to'
   readonly partId: string
@@ -58,11 +58,13 @@ interface PendingAttachment {
 
 const DEFAULT_SIDES: readonly Side[] = ['w', 'e', 'n', 's']
 
-function defaultSide(index: number): Side {
+function default_side(index: number): Side {
   return DEFAULT_SIDES[index % DEFAULT_SIDES.length] ?? 'w'
 }
 
-function isRecordWithFields(node: ResolvedNode): node is ResolvedShapeNode {
+function is_record_with_fields(
+  node: ResolvedNode,
+): node is ResolvedShapeNode {
   return (
     node.nodeType === 'shape' &&
     node.shape === 'record' &&
@@ -70,7 +72,10 @@ function isRecordWithFields(node: ResolvedNode): node is ResolvedShapeNode {
   )
 }
 
-function recordFieldIndex(node: ResolvedShapeNode, portId: string): number {
+function record_field_index(
+  node: ResolvedShapeNode,
+  portId: string,
+): number {
   const fields = node.parsedFields ?? []
   return fields.findIndex((f) => f.name === portId)
 }
@@ -93,33 +98,33 @@ export function recordFieldAlong(
   return Math.max(0.05, Math.min(0.95, centerY / Math.max(1, rect.h)))
 }
 
-function peerHorizontalSide(selfRect: Rect, peerRect: Rect): Side {
+function peer_horizontal_side(selfRect: Rect, peerRect: Rect): Side {
   const [sx] = rectCenter(selfRect)
   const [px] = rectCenter(peerRect)
   return px < sx ? 'w' : 'e'
 }
 
-function resolvePeerSide(
+function resolve_peer_side(
   selfRect: Rect,
   peerRect: Rect,
   horizontalOnly: boolean,
 ): Side {
   return horizontalOnly
-    ? peerHorizontalSide(selfRect, peerRect)
+    ? peer_horizontal_side(selfRect, peerRect)
     : facing(selfRect, peerRect)
 }
 
-function lookupPeerRect(
+function lookup_peer_rect(
   partId: string,
   portId: string,
   rects: ReadonlyMap<string, Rect>,
   wires: readonly ResolvedWire[],
 ): Rect | undefined {
-  const peer = findPortPeer(partId, portId, wires)
+  const peer = find_port_peer(partId, portId, wires)
   return peer ? rects.get(peer) : undefined
 }
 
-function inferPortSide(
+function infer_port_side(
   partId: string,
   portId: string,
   index: number,
@@ -128,14 +133,14 @@ function inferPortSide(
   horizontalOnly = false,
 ): Side {
   const selfRect = rects.get(partId)
-  const peerRect = lookupPeerRect(partId, portId, rects, wires)
+  const peerRect = lookup_peer_rect(partId, portId, rects, wires)
   if (selfRect && peerRect) {
-    return resolvePeerSide(selfRect, peerRect, horizontalOnly)
+    return resolve_peer_side(selfRect, peerRect, horizontalOnly)
   }
-  return horizontalOnly ? 'e' : defaultSide(index)
+  return horizontalOnly ? 'e' : default_side(index)
 }
 
-function wireMatchesPort(
+function wire_matches_port(
   ref: EndpointRef,
   partId: string,
   portId: string,
@@ -143,19 +148,19 @@ function wireMatchesPort(
   return ref.nodeId === partId && ref.portId === portId
 }
 
-function findPortPeer(
+function find_port_peer(
   partId: string,
   portId: string,
   wires: readonly ResolvedWire[],
 ): string | undefined {
   for (const wire of wires) {
-    if (wireMatchesPort(wire.from, partId, portId)) return wire.to.nodeId
-    if (wireMatchesPort(wire.to, partId, portId)) return wire.from.nodeId
+    if (wire_matches_port(wire.from, partId, portId)) return wire.to.nodeId
+    if (wire_matches_port(wire.to, partId, portId)) return wire.from.nodeId
   }
   return undefined
 }
 
-function buildRecordPort(
+function build_record_port(
   node: ResolvedShapeNode,
   rect: Rect,
   spec: ResolvedPortSpec,
@@ -163,10 +168,10 @@ function buildRecordPort(
   rects: ReadonlyMap<string, Rect>,
   wires: readonly ResolvedWire[],
 ): PlannedPort {
-  const fIdx = recordFieldIndex(node, spec.id)
+  const fIdx = record_field_index(node, spec.id)
   const side =
     spec.side ??
-    inferPortSide(node.scopedId, spec.id, index, rects, wires, true)
+    infer_port_side(node.scopedId, spec.id, index, rects, wires, true)
   const along =
     fIdx >= 0 ? recordFieldAlong(node, rect, fIdx) : (spec.along ?? 0.5)
   const base: PlannedPort = {
@@ -178,18 +183,18 @@ function buildRecordPort(
   return spec.label ? { ...base, label: spec.label } : base
 }
 
-function layoutRecordPorts(
+function layout_record_ports(
   node: ResolvedShapeNode,
   rect: Rect,
   rects: ReadonlyMap<string, Rect>,
   wires: readonly ResolvedWire[],
 ): PlannedPort[] {
   return node.ports.map((spec, idx) =>
-    buildRecordPort(node, rect, spec, idx, rects, wires),
+    build_record_port(node, rect, spec, idx, rects, wires),
   )
 }
 
-function groupPortsBySide(
+function group_ports_by_side(
   partId: string,
   specs: readonly ResolvedPortSpec[],
   rects: ReadonlyMap<string, Rect>,
@@ -200,7 +205,7 @@ function groupPortsBySide(
     const spec = specs[i]
     if (!spec) continue
     const side =
-      spec.side ?? inferPortSide(partId, spec.id, i, rects, wires, false)
+      spec.side ?? infer_port_side(partId, spec.id, i, rects, wires, false)
     const list = bySide.get(side) ?? []
     list.push(spec)
     bySide.set(side, list)
@@ -208,12 +213,12 @@ function groupPortsBySide(
   return bySide
 }
 
-function fanOutAlong(index: number, count: number): number {
+function fan_out_along(index: number, count: number): number {
   if (count <= 3) return (index + 1) / (count + 1)
   return MIN_ALONG + (index / (count - 1)) * (MAX_ALONG - MIN_ALONG)
 }
 
-function buildSidePorts(
+function build_side_ports(
   rect: Rect,
   side: Side,
   specs: readonly ResolvedPortSpec[],
@@ -223,7 +228,7 @@ function buildSidePorts(
   for (let i = 0; i < total; i += 1) {
     const spec = specs[i]
     if (!spec) continue
-    const along = spec.along ?? fanOutAlong(i, total)
+    const along = spec.along ?? fan_out_along(i, total)
     const base: PlannedPort = {
       id: spec.id,
       side,
@@ -235,32 +240,37 @@ function buildSidePorts(
   return out
 }
 
-function layoutNodePorts(
+function layout_node_ports(
   node: ResolvedNode,
   rects: ReadonlyMap<string, Rect>,
   wires: readonly ResolvedWire[],
 ): PlannedPort[] {
   const rect = rects.get(node.scopedId)
   if (!rect || node.ports.length === 0) return []
-  if (isRecordWithFields(node)) {
-    return layoutRecordPorts(node, rect, rects, wires)
+  if (is_record_with_fields(node)) {
+    return layout_record_ports(node, rect, rects, wires)
   }
-  const bySide = groupPortsBySide(node.scopedId, node.ports, rects, wires)
+  const bySide = group_ports_by_side(
+    node.scopedId,
+    node.ports,
+    rects,
+    wires,
+  )
   const out: PlannedPort[] = []
   for (const [side, specs] of bySide) {
-    out.push(...buildSidePorts(rect, side, specs))
+    out.push(...build_side_ports(rect, side, specs))
   }
   return out
 }
 
-function computeDeclaredPorts(
+function compute_declared_ports(
   nodes: ReadonlyMap<string, ResolvedNode>,
   rects: ReadonlyMap<string, Rect>,
   wires: readonly ResolvedWire[],
 ): Map<string, PlannedPort[]> {
   const portsByPart = new Map<string, PlannedPort[]>()
   for (const [id, node] of nodes) {
-    const planned = layoutNodePorts(node, rects, wires)
+    const planned = layout_node_ports(node, rects, wires)
     if (planned.length > 0) {
       portsByPart.set(id, planned)
     }
@@ -268,7 +278,7 @@ function computeDeclaredPorts(
   return portsByPart
 }
 
-function findNamedPort(
+function find_named_port(
   ports: readonly PlannedPort[] | undefined,
   portId: string | undefined,
 ): PlannedPort | undefined {
@@ -276,32 +286,32 @@ function findNamedPort(
   return ports.find((port) => port.id === portId)
 }
 
-function aimRect(otherRect: Rect, viaPoint: Point | undefined): Rect {
+function aim_rect(otherRect: Rect, viaPoint: Point | undefined): Rect {
   if (!viaPoint) return otherRect
   const [vx, vy] = toPx(viaPoint)
   return { x: vx, y: vy, w: 0, h: 0 }
 }
 
-function sortAxisKey(side: Side, target: Rect): number {
+function sort_axis_key(side: Side, target: Rect): number {
   const [cx, cy] = rectCenter(target)
   return side === 'n' || side === 's' ? cx : cy
 }
 
-interface ResolveEndContext {
+interface _ResolveEndContext {
   readonly wire: ResolvedWire
   readonly end: 'from' | 'to'
   readonly order: number
   readonly nodes: ReadonlyMap<string, ResolvedNode>
   readonly rects: ReadonlyMap<string, Rect>
   readonly portsByPart: ReadonlyMap<string, readonly PlannedPort[]>
-  readonly pending: Map<string, PendingAttachment[]>
+  readonly pending: Map<string, _PendingAttachment[]>
 }
 
-function recordPending(
+function record_pending(
   ref: EndpointRef,
   side: Side,
   target: Rect,
-  ctx: ResolveEndContext,
+  ctx: _ResolveEndContext,
 ): void {
   const key = `${ref.nodeId}:${side}`
   const list = ctx.pending.get(key) ?? []
@@ -310,20 +320,20 @@ function recordPending(
     end: ctx.end,
     partId: ref.nodeId,
     side,
-    sortKey: sortAxisKey(side, target),
+    sortKey: sort_axis_key(side, target),
     order: ctx.order,
   })
   ctx.pending.set(key, list)
 }
 
-function resolveImplicitEnd(
+function resolve_implicit_end(
   ref: EndpointRef,
   selfRect: Rect,
   otherRect: Rect,
   viaHint: Point | undefined,
-  ctx: ResolveEndContext,
+  ctx: _ResolveEndContext,
 ): EndpointPosition {
-  const target = aimRect(otherRect, viaHint)
+  const target = aim_rect(otherRect, viaHint)
   const side = ref.side ?? facing(selfRect, target)
   if (ref.along !== undefined) {
     return {
@@ -332,24 +342,24 @@ function resolveImplicitEnd(
       along: ref.along,
     }
   }
-  recordPending(ref, side, target, ctx)
+  record_pending(ref, side, target, ctx)
   return { at: sidePoint(selfRect, side, 0.5), side, along: 0.5 }
 }
 
-function resolveRecordFieldEnd(
+function resolve_record_field_end(
   named: PlannedPort,
   node: ResolvedNode | undefined,
   selfRect: Rect,
   otherRect: Rect,
 ): EndpointPosition {
-  if (!node || !isRecordWithFields(node)) {
+  if (!node || !is_record_with_fields(node)) {
     return { at: named.at, side: named.side, along: named.along }
   }
   const spec = node.ports.find((p) => p.id === named.id)
   if (spec?.side) {
     return { at: named.at, side: named.side, along: named.along }
   }
-  const side = peerHorizontalSide(selfRect, otherRect)
+  const side = peer_horizontal_side(selfRect, otherRect)
   return {
     at: sidePoint(selfRect, side, named.along),
     side,
@@ -357,37 +367,37 @@ function resolveRecordFieldEnd(
   }
 }
 
-function resolveSingleEnd(
+function resolve_single_end(
   ref: EndpointRef,
   otherRef: EndpointRef,
   viaHint: Point | undefined,
-  ctx: ResolveEndContext,
+  ctx: _ResolveEndContext,
 ): EndpointPosition | undefined {
   const selfRect = ctx.rects.get(ref.nodeId)
   const otherRect = ctx.rects.get(otherRef.nodeId)
   if (!selfRect || !otherRect) return undefined
-  const named = findNamedPort(ctx.portsByPart.get(ref.nodeId), ref.portId)
+  const named = find_named_port(ctx.portsByPart.get(ref.nodeId), ref.portId)
   if (named) {
-    return resolveRecordFieldEnd(
+    return resolve_record_field_end(
       named,
       ctx.nodes.get(ref.nodeId),
       selfRect,
       otherRect,
     )
   }
-  return resolveImplicitEnd(ref, selfRect, otherRect, viaHint, ctx)
+  return resolve_implicit_end(ref, selfRect, otherRect, viaHint, ctx)
 }
 
-function comparePending(
-  a: PendingAttachment,
-  b: PendingAttachment,
+function compare_pending(
+  a: _PendingAttachment,
+  b: _PendingAttachment,
 ): number {
   const diff = a.sortKey - b.sortKey
   return Math.abs(diff) > 0.01 ? diff : a.order - b.order
 }
 
-function updateFanOutItem(
-  item: PendingAttachment,
+function update_fan_out_item(
+  item: _PendingAttachment,
   along: number,
   rects: ReadonlyMap<string, Rect>,
   mutableEnds: Map<
@@ -405,8 +415,8 @@ function updateFanOutItem(
   }
 }
 
-function applyFanOutGroup(
-  group: PendingAttachment[],
+function apply_fan_out_group(
+  group: _PendingAttachment[],
   rects: ReadonlyMap<string, Rect>,
   mutableEnds: Map<
     string,
@@ -414,12 +424,12 @@ function applyFanOutGroup(
   >,
 ): void {
   if (group.length <= 1) return
-  group.sort(comparePending)
+  group.sort(compare_pending)
   const count = group.length
   for (let i = 0; i < count; i += 1) {
     const item = group[i]
     if (item) {
-      updateFanOutItem(item, fanOutAlong(i, count), rects, mutableEnds)
+      update_fan_out_item(item, fan_out_along(i, count), rects, mutableEnds)
     }
   }
 }
@@ -431,15 +441,15 @@ const OPPOSITE_SIDE: Record<Side, Side> = {
   s: 'n',
 }
 
-function isOppositeSides(a: Side, b: Side): boolean {
+function is_opposite_sides(a: Side, b: Side): boolean {
   return OPPOSITE_SIDE[a] === b
 }
 
-function isEndFree(ref: EndpointRef): boolean {
+function is_end_free(ref: EndpointRef): boolean {
   return ref.along === undefined && ref.portId === undefined
 }
 
-function perpInterval(
+function perp_interval(
   rect: Rect,
   horiz: boolean,
 ): readonly [number, number] {
@@ -457,10 +467,10 @@ export function computeStraightOverlapAlong(
   rectB: Rect,
   sideB: Side,
 ): { readonly alongA: number; readonly alongB: number } | undefined {
-  if (!isOppositeSides(sideA, sideB)) return undefined
+  if (!is_opposite_sides(sideA, sideB)) return undefined
   const horiz = sideA === 'e' || sideA === 'w'
-  const [a0, aSize] = perpInterval(rectA, horiz)
-  const [b0, bSize] = perpInterval(rectB, horiz)
+  const [a0, aSize] = perp_interval(rectA, horiz)
+  const [b0, bSize] = perp_interval(rectB, horiz)
   const lo = Math.max(a0 + MIN_ALONG * aSize, b0 + MIN_ALONG * bSize)
   const hi = Math.min(a0 + MAX_ALONG * aSize, b0 + MAX_ALONG * bSize)
   if (hi < lo) return undefined
@@ -471,28 +481,28 @@ export function computeStraightOverlapAlong(
   }
 }
 
-function isSoloSide(
+function is_solo_side(
   partId: string,
   side: Side,
-  pending: ReadonlyMap<string, PendingAttachment[]>,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
 ): boolean {
   return (pending.get(`${partId}:${side}`)?.length ?? 0) <= 1
 }
 
-function canStraightSnap(
+function can_straight_snap(
   wire: ResolvedWire,
   entry: { from: EndpointPosition; to: EndpointPosition },
-  pending: ReadonlyMap<string, PendingAttachment[]>,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
 ): boolean {
   if (wire.from.nodeId === wire.to.nodeId) return false
-  if (!isEndFree(wire.from) || !isEndFree(wire.to)) return false
+  if (!is_end_free(wire.from) || !is_end_free(wire.to)) return false
   return (
-    isSoloSide(wire.from.nodeId, entry.from.side, pending) &&
-    isSoloSide(wire.to.nodeId, entry.to.side, pending)
+    is_solo_side(wire.from.nodeId, entry.from.side, pending) &&
+    is_solo_side(wire.to.nodeId, entry.to.side, pending)
   )
 }
 
-function applyStraightSnap(
+function apply_straight_snap(
   entry: { from: EndpointPosition; to: EndpointPosition },
   rectA: Rect,
   rectB: Rect,
@@ -516,19 +526,19 @@ function applyStraightSnap(
   }
 }
 
-function snapStraightSingleWire(
+function snap_straight_single_wire(
   wire: ResolvedWire,
   entry: { from: EndpointPosition; to: EndpointPosition },
   rects: ReadonlyMap<string, Rect>,
-  pending: ReadonlyMap<string, PendingAttachment[]>,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
 ): void {
-  if (!canStraightSnap(wire, entry, pending)) return
+  if (!can_straight_snap(wire, entry, pending)) return
   const rectA = rects.get(wire.from.nodeId)
   const rectB = rects.get(wire.to.nodeId)
-  if (rectA && rectB) applyStraightSnap(entry, rectA, rectB)
+  if (rectA && rectB) apply_straight_snap(entry, rectA, rectB)
 }
 
-function unorderedPairKey(a: string, b: string): string {
+function unordered_pair_key(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`
 }
 
@@ -540,7 +550,7 @@ export function clampAlong(value: number): number {
   return Math.max(MIN_ALONG, Math.min(MAX_ALONG, value))
 }
 
-function applyParallelEndOffset(
+function apply_parallel_end_offset(
   wire: ResolvedWire,
   entry: { from: EndpointPosition; to: EndpointPosition },
   offset: number,
@@ -548,7 +558,7 @@ function applyParallelEndOffset(
 ): void {
   const rectA = rects.get(wire.from.nodeId)
   const rectB = rects.get(wire.to.nodeId)
-  if (rectA && isEndFree(wire.from)) {
+  if (rectA && is_end_free(wire.from)) {
     const along = clampAlong(0.5 + offset)
     entry.from = {
       side: entry.from.side,
@@ -556,7 +566,7 @@ function applyParallelEndOffset(
       at: sidePoint(rectA, entry.from.side, along),
     }
   }
-  if (rectB && isEndFree(wire.to)) {
+  if (rectB && is_end_free(wire.to)) {
     const along = clampAlong(0.5 + offset)
     entry.to = {
       side: entry.to.side,
@@ -566,13 +576,13 @@ function applyParallelEndOffset(
   }
 }
 
-function groupByUnorderedPair(
+function group_by_unordered_pair(
   wires: readonly ResolvedWire[],
 ): Map<string, ResolvedWire[]> {
   const byPair = new Map<string, ResolvedWire[]>()
   for (const w of wires) {
     if (w.from.nodeId === w.to.nodeId) continue
-    const key = unorderedPairKey(w.from.nodeId, w.to.nodeId)
+    const key = unordered_pair_key(w.from.nodeId, w.to.nodeId)
     const list = byPair.get(key) ?? []
     list.push(w)
     byPair.set(key, list)
@@ -580,7 +590,7 @@ function groupByUnorderedPair(
   return byPair
 }
 
-function offsetWireAtIndex(
+function offset_wire_at_index(
   w: ResolvedWire,
   index: number,
   half: number,
@@ -592,7 +602,7 @@ function offsetWireAtIndex(
 ): void {
   const entry = mutableEnds.get(w.id)
   if (entry) {
-    applyParallelEndOffset(
+    apply_parallel_end_offset(
       w,
       entry,
       (index - half) * PARALLEL_ALONG_STEP,
@@ -601,7 +611,7 @@ function offsetWireAtIndex(
   }
 }
 
-function separatePairGroup(
+function separate_pair_group(
   group: readonly ResolvedWire[],
   rects: ReadonlyMap<string, Rect>,
   mutableEnds: Map<
@@ -613,11 +623,11 @@ function separatePairGroup(
   const half = (group.length - 1) / 2
   for (let i = 0; i < group.length; i += 1) {
     const w = group[i]
-    if (w) offsetWireAtIndex(w, i, half, rects, mutableEnds)
+    if (w) offset_wire_at_index(w, i, half, rects, mutableEnds)
   }
 }
 
-function separateParallelPairs(
+function separate_parallel_pairs(
   wires: readonly ResolvedWire[],
   rects: ReadonlyMap<string, Rect>,
   mutableEnds: Map<
@@ -625,20 +635,20 @@ function separateParallelPairs(
     { from: EndpointPosition; to: EndpointPosition }
   >,
 ): void {
-  for (const group of groupByUnorderedPair(wires).values()) {
-    separatePairGroup(group, rects, mutableEnds)
+  for (const group of group_by_unordered_pair(wires).values()) {
+    separate_pair_group(group, rects, mutableEnds)
   }
 }
 
-function resolveWirePair(
+function resolve_wire_pair(
   wire: ResolvedWire,
   order: number,
   nodes: ReadonlyMap<string, ResolvedNode>,
   rects: ReadonlyMap<string, Rect>,
   portsByPart: ReadonlyMap<string, readonly PlannedPort[]>,
-  pending: Map<string, PendingAttachment[]>,
+  pending: Map<string, _PendingAttachment[]>,
 ): { from: EndpointPosition; to: EndpointPosition } | undefined {
-  const from = resolveSingleEnd(wire.from, wire.to, wire.via?.[0], {
+  const from = resolve_single_end(wire.from, wire.to, wire.via?.[0], {
     wire,
     end: 'from',
     order,
@@ -647,7 +657,7 @@ function resolveWirePair(
     portsByPart,
     pending,
   })
-  const to = resolveSingleEnd(wire.to, wire.from, wire.via?.at(-1), {
+  const to = resolve_single_end(wire.to, wire.from, wire.via?.at(-1), {
     wire,
     end: 'to',
     order,
@@ -659,12 +669,12 @@ function resolveWirePair(
   return from && to ? { from, to } : undefined
 }
 
-function resolveAllWires(
+function resolve_all_wires(
   wires: readonly ResolvedWire[],
   nodes: ReadonlyMap<string, ResolvedNode>,
   rects: ReadonlyMap<string, Rect>,
   portsByPart: ReadonlyMap<string, readonly PlannedPort[]>,
-  pending: Map<string, PendingAttachment[]>,
+  pending: Map<string, _PendingAttachment[]>,
 ): Map<string, { from: EndpointPosition; to: EndpointPosition }> {
   const mutableEnds = new Map<
     string,
@@ -673,7 +683,7 @@ function resolveAllWires(
   for (let i = 0; i < wires.length; i += 1) {
     const wire = wires[i]
     if (!wire) continue
-    const pair = resolveWirePair(
+    const pair = resolve_wire_pair(
       wire,
       i,
       nodes,
@@ -696,9 +706,9 @@ export function computePorts(
   rects: ReadonlyMap<string, Rect>,
   wires: readonly ResolvedWire[],
 ): PortLayoutResult {
-  const portsByPart = computeDeclaredPorts(nodes, rects, wires)
-  const pending = new Map<string, PendingAttachment[]>()
-  const mutableEnds = resolveAllWires(
+  const portsByPart = compute_declared_ports(nodes, rects, wires)
+  const pending = new Map<string, _PendingAttachment[]>()
+  const mutableEnds = resolve_all_wires(
     wires,
     nodes,
     rects,
@@ -706,12 +716,12 @@ export function computePorts(
     pending,
   )
   for (const group of pending.values()) {
-    applyFanOutGroup(group, rects, mutableEnds)
+    apply_fan_out_group(group, rects, mutableEnds)
   }
   for (const wire of wires) {
     const entry = mutableEnds.get(wire.id)
-    if (entry) snapStraightSingleWire(wire, entry, rects, pending)
+    if (entry) snap_straight_single_wire(wire, entry, rects, pending)
   }
-  separateParallelPairs(wires, rects, mutableEnds)
+  separate_parallel_pairs(wires, rects, mutableEnds)
   return { portsByPart, wireEnds: mutableEnds }
 }

@@ -4,8 +4,8 @@
  * geometry.
  */
 
-import type { Point } from '../ir/spec.ts'
-import { fmt } from './escape.ts'
+import type { Point } from '../ir/spec'
+import { fmt } from './escape'
 
 /**
  * Tunable parameters for restrained architectural sketch strokes.
@@ -19,7 +19,7 @@ export interface SketchOptions {
   readonly hatchAngle?: number
 }
 
-interface ResolvedSketch {
+interface _ResolvedSketch {
   readonly roughness: number
   readonly bowing: number
   readonly overshoot: number
@@ -27,7 +27,7 @@ interface ResolvedSketch {
   readonly hatchGap: number
 }
 
-const DEFAULT_SKETCH: ResolvedSketch = {
+const DEFAULT_SKETCH: _ResolvedSketch = {
   roughness: 0.85,
   bowing: 0.65,
   overshoot: 2,
@@ -35,7 +35,7 @@ const DEFAULT_SKETCH: ResolvedSketch = {
   hatchGap: 7,
 }
 
-function resolveSketch(opts?: SketchOptions): ResolvedSketch {
+function resolve_sketch(opts?: SketchOptions): _ResolvedSketch {
   const merged = { ...DEFAULT_SKETCH, ...opts }
   return {
     ...merged,
@@ -73,7 +73,7 @@ function signed(rand: () => number, amp: number): number {
   return (rand() * 2 - 1) * amp
 }
 
-function strokeSegment(
+function stroke_segment(
   x1: number,
   y1: number,
   x2: number,
@@ -118,8 +118,8 @@ export function sketchLine(
   rand: () => number,
   opts?: SketchOptions,
 ): string {
-  const cfg = resolveSketch(opts)
-  const primary = strokeSegment(
+  const cfg = resolve_sketch(opts)
+  const primary = stroke_segment(
     x1,
     y1,
     x2,
@@ -131,7 +131,7 @@ export function sketchLine(
   )
   if (!cfg.doubleStroke) return primary
 
-  const second = strokeSegment(
+  const second = stroke_segment(
     x1,
     y1,
     x2,
@@ -172,7 +172,7 @@ export function sketchRect(
   return parts.join(' ')
 }
 
-function sampleCirclePoints(
+function sample_circle_points(
   cx: number,
   cy: number,
   r: number,
@@ -190,7 +190,7 @@ function sampleCirclePoints(
   return pts
 }
 
-function circlePass(
+function circle_pass(
   cx: number,
   cy: number,
   r: number,
@@ -198,7 +198,7 @@ function circlePass(
   rough: number,
   angleOffset: number,
 ): string {
-  const pts = sampleCirclePoints(cx, cy, r, rand, rough, angleOffset)
+  const pts = sample_circle_points(cx, cy, r, rand, rough, angleOffset)
   const [first] = pts
   const last = pts.at(-1)
   if (!first || !last) return ''
@@ -228,11 +228,11 @@ export function sketchCircle(
   rand: () => number,
   opts?: SketchOptions,
 ): string {
-  const cfg = resolveSketch(opts)
-  const first = circlePass(cx, cy, r, rand, cfg.roughness, rand() * 0.4)
+  const cfg = resolve_sketch(opts)
+  const first = circle_pass(cx, cy, r, rand, cfg.roughness, rand() * 0.4)
   if (!cfg.doubleStroke) return first
 
-  const second = circlePass(
+  const second = circle_pass(
     cx,
     cy,
     r,
@@ -267,7 +267,7 @@ export function sketchPolyline(
   return segs.join(' ')
 }
 
-function clipDiagonal(
+function clip_diagonal(
   offset: number,
   w: number,
   h: number,
@@ -280,19 +280,19 @@ function clipDiagonal(
   return [xStart, yStart, xEnd, yEnd]
 }
 
-function hatchStrokeAt(
+function hatch_stroke_at(
   x: number,
   y: number,
   w: number,
   h: number,
   offset: number,
   rand: () => number,
-  cfg: ResolvedSketch,
+  cfg: _ResolvedSketch,
 ): string {
-  const span = clipDiagonal(offset, w, h)
+  const span = clip_diagonal(offset, w, h)
   if (!span) return ''
   const [sx, sy, ex, ey] = span
-  return strokeSegment(
+  return stroke_segment(
     x + sx,
     y + sy,
     x + ex,
@@ -317,11 +317,11 @@ export function sketchHatch(
   opts?: SketchOptions,
 ): string {
   if (w <= 0 || h <= 0) return ''
-  const cfg = resolveSketch(opts)
+  const cfg = resolve_sketch(opts)
   const segs: string[] = []
   const limit = w + h
   for (let offset = cfg.hatchGap; offset < limit; offset += cfg.hatchGap) {
-    const stroke = hatchStrokeAt(x, y, w, h, offset, rand, cfg)
+    const stroke = hatch_stroke_at(x, y, w, h, offset, rand, cfg)
     if (stroke) segs.push(stroke)
   }
   return segs.join(' ')

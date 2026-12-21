@@ -3,11 +3,7 @@
  * {@link BlueprintScene}.
  */
 
-import type {
-  BlueprintScene,
-  PlannedPart,
-  PlannedWire,
-} from '../ir/scene.ts'
+import type { BlueprintScene, PlannedPart, PlannedWire } from '../ir/scene'
 
 export type TraceMode = 'direct' | 'upstream' | 'downstream' | 'all'
 
@@ -40,7 +36,7 @@ export interface TraceResult {
   readonly wires: ReadonlySet<string>
 }
 
-function pushEdge(
+function push_edge(
   map: Map<string, WireEdge[]>,
   key: string,
   edge: WireEdge,
@@ -53,7 +49,7 @@ function pushEdge(
   map.set(key, [edge])
 }
 
-function pushChild(
+function push_child(
   map: Map<string, string[]>,
   parentId: string | undefined,
   childId: string,
@@ -67,18 +63,18 @@ function pushChild(
   map.set(parentId, [childId])
 }
 
-function indexParts(
+function index_parts(
   parts: readonly PlannedPart[],
   ids: Set<string>,
   childrenByGroup: Map<string, string[]>,
 ): void {
   for (const part of parts) {
     ids.add(part.scopedId)
-    pushChild(childrenByGroup, part.parentId, part.scopedId)
+    push_child(childrenByGroup, part.parentId, part.scopedId)
   }
 }
 
-function indexWires(
+function index_wires(
   wires: readonly PlannedWire[],
   outgoing: Map<string, WireEdge[]>,
   incoming: Map<string, WireEdge[]>,
@@ -88,8 +84,8 @@ function indexWires(
     const [from, to] = wire.ends
     const edge: WireEdge = { id: wire.id, from, to }
     byWireId.set(wire.id, edge)
-    pushEdge(outgoing, from, edge)
-    pushEdge(incoming, to, edge)
+    push_edge(outgoing, from, edge)
+    push_edge(incoming, to, edge)
   }
 }
 
@@ -104,9 +100,9 @@ export function buildAdjacencyGraph(scene: BlueprintScene): AdjacencyGraph {
   const byWireId = new Map<string, WireEdge>()
   const childrenByGroup = new Map<string, string[]>()
 
-  indexParts(scene.parts, partIds, childrenByGroup)
-  indexParts(scene.groups, groupIds, childrenByGroup)
-  indexWires(scene.wires, outgoing, incoming, byWireId)
+  index_parts(scene.parts, partIds, childrenByGroup)
+  index_parts(scene.groups, groupIds, childrenByGroup)
+  index_wires(scene.wires, outgoing, incoming, byWireId)
 
   return {
     partIds,
@@ -118,7 +114,7 @@ export function buildAdjacencyGraph(scene: BlueprintScene): AdjacencyGraph {
   }
 }
 
-function collectDirect(
+function collect_direct(
   edges: readonly WireEdge[] | undefined,
   parts: Set<string>,
   wires: Set<string>,
@@ -131,11 +127,16 @@ function collectDirect(
   }
 }
 
-function traceDirect(graph: AdjacencyGraph, partId: string): TraceResult {
+function trace_direct(graph: AdjacencyGraph, partId: string): TraceResult {
   const parts = new Set<string>([partId])
   const wires = new Set<string>()
-  collectDirect(graph.outgoing.get(partId), parts, wires, (edge) => edge.to)
-  collectDirect(
+  collect_direct(
+    graph.outgoing.get(partId),
+    parts,
+    wires,
+    (edge) => edge.to,
+  )
+  collect_direct(
     graph.incoming.get(partId),
     parts,
     wires,
@@ -144,7 +145,7 @@ function traceDirect(graph: AdjacencyGraph, partId: string): TraceResult {
   return { parts, wires }
 }
 
-function visitEdges(
+function visit_edges(
   edges: readonly WireEdge[] | undefined,
   parts: Set<string>,
   wires: Set<string>,
@@ -162,7 +163,7 @@ function visitEdges(
   }
 }
 
-function expandNode(
+function expand_node(
   graph: AdjacencyGraph,
   nodeId: string,
   mode: Exclude<TraceMode, 'direct'>,
@@ -171,7 +172,7 @@ function expandNode(
   queue: string[],
 ): void {
   if (mode === 'downstream' || mode === 'all') {
-    visitEdges(
+    visit_edges(
       graph.outgoing.get(nodeId),
       parts,
       wires,
@@ -180,7 +181,7 @@ function expandNode(
     )
   }
   if (mode === 'upstream' || mode === 'all') {
-    visitEdges(
+    visit_edges(
       graph.incoming.get(nodeId),
       parts,
       wires,
@@ -190,7 +191,7 @@ function expandNode(
   }
 }
 
-function traceBfs(
+function trace_bfs(
   graph: AdjacencyGraph,
   partId: string,
   mode: Exclude<TraceMode, 'direct'>,
@@ -204,7 +205,7 @@ function traceBfs(
     const current = queue[head]
     head += 1
     if (current !== undefined) {
-      expandNode(graph, current, mode, parts, wires, queue)
+      expand_node(graph, current, mode, parts, wires, queue)
     }
   }
 
@@ -224,9 +225,9 @@ export function traceFromPart(
     return { parts: new Set<string>(), wires: new Set<string>() }
   }
   if (mode === 'direct') {
-    return traceDirect(graph, partId)
+    return trace_direct(graph, partId)
   }
-  return traceBfs(graph, partId, mode)
+  return trace_bfs(graph, partId, mode)
 }
 
 /**

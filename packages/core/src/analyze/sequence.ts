@@ -11,9 +11,9 @@ import type {
   ResolvedSequenceFrame,
   SequenceFrameSpec,
   WireSpec,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
-import type { LookupContext } from './endpoints.ts'
+import type { LookupContext } from './endpoints'
 
 export interface ScopedWireEntry {
   readonly wire: WireSpec
@@ -23,7 +23,7 @@ export interface ScopedWireEntry {
   readonly isSequence?: boolean
 }
 
-function indexParticipant(
+function index_participant(
   node: ResolvedNode,
   nodeIndex: Map<string, ResolvedNode>,
   shortIdIndex: Map<string, string[]>,
@@ -40,7 +40,7 @@ function indexParticipant(
   }
 }
 
-function collectParticipants(
+function collect_participants(
   children: readonly ResolvedNode[],
   nodeIndex: Map<string, ResolvedNode>,
   shortIdIndex: Map<string, string[]>,
@@ -48,9 +48,9 @@ function collectParticipants(
 ): void {
   for (const child of children) {
     if (child.nodeType === 'shape') {
-      indexParticipant(child, nodeIndex, shortIdIndex, userNodeIds)
+      index_participant(child, nodeIndex, shortIdIndex, userNodeIds)
     } else {
-      collectParticipants(
+      collect_participants(
         child.children,
         nodeIndex,
         shortIdIndex,
@@ -60,22 +60,22 @@ function collectParticipants(
   }
 }
 
-function buildSequenceLookup(
+function build_sequence_lookup(
   children: readonly ResolvedNode[],
   diagnostics: Diagnostic[],
 ): LookupContext {
   const nodeIndex = new Map<string, ResolvedNode>()
   const shortIdIndex = new Map<string, string[]>()
   const userNodeIds: string[] = []
-  collectParticipants(children, nodeIndex, shortIdIndex, userNodeIds)
+  collect_participants(children, nodeIndex, shortIdIndex, userNodeIds)
   return { nodeIndex, shortIdIndex, userNodeIds, diagnostics }
 }
 
-interface FrameCounter {
+interface _FrameCounter {
   next: number
 }
 
-function collectFrameWires(
+function collect_frame_wires(
   wires: readonly WireSpec[] | undefined,
   scopeId: string | undefined,
   sequenceCtx: LookupContext,
@@ -93,19 +93,19 @@ function collectFrameWires(
   }
 }
 
-function buildResolvedFrame(
+function build_resolved_frame(
   frame: SequenceFrameSpec,
   scopeId: string | undefined,
   sequenceCtx: LookupContext,
-  counter: FrameCounter,
+  counter: _FrameCounter,
   collected: ScopedWireEntry[],
 ): ResolvedSequenceFrame {
   counter.next += 1
   const id = `frame-${counter.next}`
   const wireIds: string[] = []
-  collectFrameWires(frame.wires, scopeId, sequenceCtx, wireIds, collected)
+  collect_frame_wires(frame.wires, scopeId, sequenceCtx, wireIds, collected)
   const nested = (frame.frames ?? []).map((child) =>
-    buildResolvedFrame(child, scopeId, sequenceCtx, counter, collected),
+    build_resolved_frame(child, scopeId, sequenceCtx, counter, collected),
   )
   const base: ResolvedSequenceFrame = {
     id,
@@ -120,7 +120,9 @@ function buildResolvedFrame(
   }
 }
 
-function sortBySourceSpan(entries: ScopedWireEntry[]): ScopedWireEntry[] {
+function sort_by_source_span(
+  entries: ScopedWireEntry[],
+): ScopedWireEntry[] {
   const allSpanned = entries.every((entry) => entry.wire.span !== undefined)
   if (!allSpanned) return entries
   return [...entries].sort(
@@ -128,7 +130,7 @@ function sortBySourceSpan(entries: ScopedWireEntry[]): ScopedWireEntry[] {
   )
 }
 
-function collectTopSequenceWires(
+function collect_top_sequence_wires(
   wires: readonly WireSpec[] | undefined,
   scopeId: string | undefined,
   sequenceCtx: LookupContext,
@@ -153,16 +155,16 @@ export function collectSequenceContents(
   diagnostics: Diagnostic[],
   outWires: ScopedWireEntry[],
 ): readonly ResolvedSequenceFrame[] | undefined {
-  const sequenceCtx = buildSequenceLookup(children, diagnostics)
-  const localWires = collectTopSequenceWires(
+  const sequenceCtx = build_sequence_lookup(children, diagnostics)
+  const localWires = collect_top_sequence_wires(
     spec.wires,
     scopeId,
     sequenceCtx,
   )
-  const counter: FrameCounter = { next: 0 }
+  const counter: _FrameCounter = { next: 0 }
   const frames = (spec.frames ?? []).map((frame) =>
-    buildResolvedFrame(frame, scopeId, sequenceCtx, counter, localWires),
+    build_resolved_frame(frame, scopeId, sequenceCtx, counter, localWires),
   )
-  outWires.push(...sortBySourceSpan(localWires))
+  outWires.push(...sort_by_source_span(localWires))
   return frames.length > 0 ? frames : undefined
 }

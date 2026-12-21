@@ -21,7 +21,7 @@ export function escapeXml(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => XML_ESCAPE_MAP[ch] ?? ch)
 }
 
-function isSafeProtocol(trimmed: string): boolean {
+function is_safe_protocol(trimmed: string): boolean {
   if (/^([#/]|\.\.?\/)/.test(trimmed)) return true
   const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*:)/.exec(trimmed)
   if (!schemeMatch) return true
@@ -36,7 +36,7 @@ export function sanitizeHref(href: string | undefined): string | undefined {
   if (!href) return undefined
   const trimmed = href.trim()
   if (trimmed.length === 0) return undefined
-  return isSafeProtocol(trimmed) ? trimmed : undefined
+  return is_safe_protocol(trimmed) ? trimmed : undefined
 }
 
 /**

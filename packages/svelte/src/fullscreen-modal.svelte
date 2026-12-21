@@ -25,23 +25,23 @@
     isInsideLink,
     rotateDragDelta,
     syncSvgClasses,
-  } from './dom.ts'
+  } from './dom'
   import {
     lockDocumentScroll,
     portalToBody,
     trapFocusInDialog,
-  } from './focus-trap.ts'
+  } from './focus-trap'
   import {
     backdropFade,
     expandAndRotate,
     hudSlide,
     readViewportMetrics,
     wheelZoomFactor,
-  } from './motion.ts'
-  import type { ViewportMetrics } from './motion.ts'
-  import type { ResolvedBlueprintLabels } from './types.ts'
+  } from './motion'
+  import type { ViewportMetrics } from './motion'
+  import type { ResolvedBlueprintLabels } from './types'
 
-  interface Props {
+  interface _Props {
     readonly scene: BlueprintScene
     readonly svgHtml: string
     readonly title: string
@@ -81,7 +81,7 @@
     onHoverWire,
     onClearHover,
     onTogglePin,
-  }: Props = $props()
+  }: _Props = $props()
 
   let dialogEl = $state<HTMLDivElement | undefined>()
   let closeBtn = $state<HTMLButtonElement | undefined>()
@@ -128,24 +128,24 @@
     }
   })
 
-  function handleWindowResize(): void {
+  function handle_window_resize(): void {
     resizedViewport = readViewportMetrics()
   }
 
-  function bindWindowResize(): () => void {
+  function bind_window_resize(): () => void {
     const host = globalThis as unknown as {
       addEventListener?: (t: string, fn: () => void) => void
       removeEventListener?: (t: string, fn: () => void) => void
     }
-    host.addEventListener?.('resize', handleWindowResize)
-    host.addEventListener?.('orientationchange', handleWindowResize)
+    host.addEventListener?.('resize', handle_window_resize)
+    host.addEventListener?.('orientationchange', handle_window_resize)
     return () => {
-      host.removeEventListener?.('resize', handleWindowResize)
-      host.removeEventListener?.('orientationchange', handleWindowResize)
+      host.removeEventListener?.('resize', handle_window_resize)
+      host.removeEventListener?.('orientationchange', handle_window_resize)
     }
   }
 
-  function handleWindowKeydown(event: KeyboardEvent): void {
+  function handle_window_keydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault()
       onClose()
@@ -154,23 +154,23 @@
     }
   }
 
-  function stageCenter(): readonly [number, number] {
+  function stage_center(): readonly [number, number] {
     return [fsBox.w / 2, fsBox.h / 2]
   }
 
-  function handleZoomIn(): void {
-    viewport = zoomIn(viewport, undefined, stageCenter())
+  function handle_zoom_in(): void {
+    viewport = zoomIn(viewport, undefined, stage_center())
   }
 
-  function handleZoomOut(): void {
-    viewport = zoomOut(viewport, undefined, stageCenter())
+  function handle_zoom_out(): void {
+    viewport = zoomOut(viewport, undefined, stage_center())
   }
 
-  function handleFit(): void {
+  function handle_fit(): void {
     viewport = resetViewport(viewport)
   }
 
-  function handlePointerDown(event: PointerEvent): void {
+  function handle_pointer_down(event: PointerEvent): void {
     if (event.button !== 0 || isInsideLink(event.target)) return
     dragging = true
     dragMoved = false
@@ -180,7 +180,7 @@
     target?.setPointerCapture(event.pointerId)
   }
 
-  function handlePointerMove(event: PointerEvent): void {
+  function handle_pointer_move(event: PointerEvent): void {
     if (!dragging) return
     const rawDx = event.clientX - dragLastX
     const rawDy = event.clientY - dragLastY
@@ -193,7 +193,7 @@
     viewport = panBy(viewport, rdx, rdy)
   }
 
-  function handlePointerUp(event: PointerEvent): void {
+  function handle_pointer_up(event: PointerEvent): void {
     if (!dragging) return
     dragging = false
     const target = event.currentTarget as HTMLElement | null
@@ -202,25 +202,25 @@
     }
   }
 
-  function pointerAnchor(event: WheelEvent): readonly [number, number] {
+  function pointer_anchor(event: WheelEvent): readonly [number, number] {
     const rect = canvasEl?.getBoundingClientRect()
-    if (!rect) return stageCenter()
+    if (!rect) return stage_center()
     const dx = event.clientX - (rect.left + rect.width / 2)
     const dy = event.clientY - (rect.top + rect.height / 2)
     const [ux, uy] = rotateDragDelta(dx, dy, activeRotateDeg)
     return [fsBox.w / 2 + ux, fsBox.h / 2 + uy]
   }
 
-  function handleWheel(event: WheelEvent): void {
+  function handle_wheel(event: WheelEvent): void {
     event.preventDefault()
     const deltaY = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
     const factor = wheelZoomFactor(deltaY, event.ctrlKey)
     if (factor === 1) return
-    const [ax, ay] = pointerAnchor(event)
+    const [ax, ay] = pointer_anchor(event)
     viewport = zoomAt(viewport, viewport.scale * factor, ax, ay)
   }
 
-  function handleStagePointerOver(event: PointerEvent): void {
+  function handle_stage_pointer_over(event: PointerEvent): void {
     if (!interactive || dragging) return
     const found = findBlueprintTarget(event.target)
     if (!found) {
@@ -231,20 +231,20 @@
     else onHoverWire(found.id)
   }
 
-  function handleStageClick(event: MouseEvent): void {
+  function handle_stage_click(event: MouseEvent): void {
     if (!interactive || dragMoved) return
     const partId = findClickablePartId(event.target)
     if (partId !== undefined) onTogglePin(partId)
   }
 
-  function handleViewportClick(event: MouseEvent): void {
+  function handle_viewport_click(event: MouseEvent): void {
     if (dragMoved) return
     if (event.target === event.currentTarget) {
       onClose()
     }
   }
 
-  function copyStandaloneSvg(): void {
+  function copy_standalone_svg(): void {
     const standalone = renderSvg(scene, {
       inlineStyles: true,
       variant,
@@ -253,10 +253,10 @@
       customThemes,
       activeState: snapshot,
     })
-    void writeClipboard(standalone)
+    void write_clipboard(standalone)
   }
 
-  async function writeClipboard(text: string): Promise<void> {
+  async function write_clipboard(text: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text)
       copied = true
@@ -271,7 +271,7 @@
 
   $effect(() => {
     const unlockScroll = lockDocumentScroll()
-    const unbind = bindWindowResize()
+    const unbind = bind_window_resize()
     ;(closeBtn ?? dialogEl)?.focus()
     return () => {
       unlockScroll()
@@ -286,7 +286,7 @@
   })
 </script>
 
-<svelte:window onkeydown={handleWindowKeydown} />
+<svelte:window onkeydown={handle_window_keydown} />
 
 <div
   bind:this={dialogEl}
@@ -332,7 +332,7 @@
       type="button"
       class="bp-fs-btn"
       aria-label={labels.zoomOut}
-      onclick={handleZoomOut}
+      onclick={handle_zoom_out}
     >
       −
     </button>
@@ -341,18 +341,18 @@
       type="button"
       class="bp-fs-btn"
       aria-label={labels.zoomIn}
-      onclick={handleZoomIn}
+      onclick={handle_zoom_in}
     >
       +
     </button>
-    <button type="button" class="bp-fs-btn is-text" onclick={handleFit}>
+    <button type="button" class="bp-fs-btn is-text" onclick={handle_fit}>
       {labels.fit}
     </button>
     <span class="bp-fs-divider" aria-hidden="true"></span>
     <button
       type="button"
       class="bp-fs-btn is-text"
-      onclick={copyStandaloneSvg}
+      onclick={copy_standalone_svg}
     >
       {copied ? labels.copied : labels.copySvg}
     </button>
@@ -383,12 +383,12 @@
   <div
     class={['bp-fs-viewport', { 'is-dragging': dragging }]}
     role="presentation"
-    onpointerdown={handlePointerDown}
-    onpointermove={handlePointerMove}
-    onpointerup={handlePointerUp}
-    onpointercancel={handlePointerUp}
-    onwheel={handleWheel}
-    onclick={handleViewportClick}
+    onpointerdown={handle_pointer_down}
+    onpointermove={handle_pointer_move}
+    onpointerup={handle_pointer_up}
+    onpointercancel={handle_pointer_up}
+    onwheel={handle_wheel}
+    onclick={handle_viewport_click}
   >
     <div
       bind:this={canvasEl}
@@ -407,9 +407,9 @@
         role="presentation"
         style:transform="translate3d({viewport.tx}px, {viewport.ty}px, 0)
         scale({viewport.scale})"
-        onpointerover={handleStagePointerOver}
+        onpointerover={handle_stage_pointer_over}
         onpointerleave={onClearHover}
-        onclick={handleStageClick}
+        onclick={handle_stage_click}
       >
         {@html svgHtml}
       </div>

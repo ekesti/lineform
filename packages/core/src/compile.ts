@@ -3,10 +3,9 @@
  * Route -> Multi-variant SVG.
  */
 
-import { analyzeBlueprint } from './analyze/index.ts'
-import { parseBlueprint } from './dsl/index.ts'
-import type { InteractionSnapshot } from './interact/index.ts'
-import { hasErrors } from './ir/diagnostics.ts'
+import { analyzeBlueprint } from './analyze'
+import { parseBlueprint } from './dsl'
+import type { InteractionSnapshot } from './interact'
 import type {
   AnalyzedBlueprint,
   BlueprintScene,
@@ -14,14 +13,15 @@ import type {
   ColorValue,
   Diagnostic,
   Variant,
-} from './ir/index.ts'
-import { layoutBlueprint } from './layout/index.ts'
-import { renderSvg } from './svg/index.ts'
+} from './ir'
+import { hasErrors } from './ir/diagnostics'
+import { layoutBlueprint } from './layout'
+import { renderSvg } from './svg'
 import type {
   BlueprintTheme,
   RenderSvgOptions,
   StyleVariantConfig,
-} from './svg/index.ts'
+} from './svg'
 
 /**
  * Options configuring {@link compileBlueprint} and
@@ -83,20 +83,20 @@ export interface CompileResult {
   readonly ok: boolean
 }
 
-function diagnosticKey(diag: Diagnostic): string {
+function diagnostic_key(diag: Diagnostic): string {
   const start = diag.span?.start.offset ?? -1
   const end = diag.span?.end.offset ?? -1
   return `${diag.code}|${diag.severity}|${start}:${end}|${diag.message}`
 }
 
-function dedupeDiagnostics(
+function dedupe_diagnostics(
   groups: readonly (readonly Diagnostic[])[],
 ): readonly Diagnostic[] {
   const seen = new Set<string>()
   const merged: Diagnostic[] = []
   for (const list of groups) {
     for (const diag of list) {
-      const key = diagnosticKey(diag)
+      const key = diagnostic_key(diag)
       if (!seen.has(key)) {
         seen.add(key)
         merged.push(diag)
@@ -106,7 +106,7 @@ function dedupeDiagnostics(
   return merged
 }
 
-function resolveSpecInput(input: string | BlueprintSpec): {
+function resolve_spec_input(input: string | BlueprintSpec): {
   readonly spec: BlueprintSpec
   readonly parseDiagnostics: readonly Diagnostic[]
 } {
@@ -117,14 +117,14 @@ function resolveSpecInput(input: string | BlueprintSpec): {
   return { spec: input, parseDiagnostics: [] }
 }
 
-function toRenderOptions(
+function to_render_options(
   options: CompileOptions | undefined,
 ): RenderSvgOptions {
   if (!options) return {}
   return options
 }
 
-function applyVariantOverride(
+function apply_variant_override(
   analyzed: AnalyzedBlueprint,
   options: CompileOptions | undefined,
 ): AnalyzedBlueprint {
@@ -150,7 +150,7 @@ function applyVariantOverride(
  * @returns Full compilation result including IR, scene, SVG, diagnostics,
  *   and error-free `ok` flag.
  */
-function customThemeNames(
+function custom_theme_names(
   options: CompileOptions | undefined,
 ): ReadonlySet<string> | undefined {
   if (!options?.customThemes) return undefined
@@ -161,13 +161,13 @@ export function compileBlueprint(
   input: string | BlueprintSpec,
   options?: CompileOptions,
 ): CompileResult {
-  const { spec, parseDiagnostics } = resolveSpecInput(input)
-  const analyzed = applyVariantOverride(
-    analyzeBlueprint(spec, parseDiagnostics, customThemeNames(options)),
+  const { spec, parseDiagnostics } = resolve_spec_input(input)
+  const analyzed = apply_variant_override(
+    analyzeBlueprint(spec, parseDiagnostics, custom_theme_names(options)),
     options,
   )
   const scene = layoutBlueprint(analyzed)
-  const diagnostics = dedupeDiagnostics([
+  const diagnostics = dedupe_diagnostics([
     parseDiagnostics,
     analyzed.diagnostics,
     scene.diagnostics,
@@ -176,7 +176,7 @@ export function compileBlueprint(
     diagnostics.length === scene.diagnostics.length
       ? scene
       : { ...scene, diagnostics }
-  const svg = renderSvg(finalScene, toRenderOptions(options))
+  const svg = renderSvg(finalScene, to_render_options(options))
 
   return {
     spec,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { BLUEPRINT_SVELTE_VERSION } from '#src/index.ts'
+import { BLUEPRINT_SVELTE_VERSION } from '#src'
 
 describe('@ekesti/blueprint-svelte', () => {
   test('re-exports version from core', () => {

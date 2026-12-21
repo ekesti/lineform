@@ -1,4 +1,4 @@
-import type { BlueprintTarget } from './dom.ts'
+import type { BlueprintTarget } from './dom'
 
 export type TimerHandle = ReturnType<typeof setTimeout>
 
@@ -45,13 +45,13 @@ export interface HoverScheduler {
   current(): BlueprintTarget | undefined
 }
 
-interface ResolvedTimings {
+interface _ResolvedTimings {
   readonly enterMs: number
   readonly switchMs: number
   readonly leaveMs: number
 }
 
-interface ResolvedTimers {
+interface _ResolvedTimers {
   readonly schedule: (fn: () => void, ms: number) => TimerHandle
   readonly clear: (handle: TimerHandle) => void
 }
@@ -60,31 +60,31 @@ const DEFAULT_ENTER_MS = 45
 const DEFAULT_SWITCH_MS = 30
 const DEFAULT_LEAVE_MS = 110
 
-function targetKey(target: BlueprintTarget | undefined): string {
+function target_key(target: BlueprintTarget | undefined): string {
   return target ? `${target.kind}:${target.id}` : ''
 }
 
-function resolveTimings({
+function resolve_timings({
   enterMs = DEFAULT_ENTER_MS,
   switchMs = DEFAULT_SWITCH_MS,
   leaveMs = DEFAULT_LEAVE_MS,
-}: HoverSchedulerOptions): ResolvedTimings {
+}: HoverSchedulerOptions): _ResolvedTimings {
   return { enterMs, switchMs, leaveMs }
 }
 
-function resolveTimers({
+function resolve_timers({
   schedule = (fn, ms) => setTimeout(fn, ms),
   clear = (handle) => {
     clearTimeout(handle)
   },
-}: HoverSchedulerOptions): ResolvedTimers {
+}: HoverSchedulerOptions): _ResolvedTimers {
   return { schedule, clear }
 }
 
-function pickDelay(
+function pick_delay(
   active: BlueprintTarget | undefined,
   next: BlueprintTarget | undefined,
-  timings: ResolvedTimings,
+  timings: _ResolvedTimings,
 ): number {
   if (next === undefined) return timings.leaveMs
   return active === undefined ? timings.enterMs : timings.switchMs
@@ -98,8 +98,8 @@ function pickDelay(
 export function createHoverScheduler(
   options: HoverSchedulerOptions,
 ): HoverScheduler {
-  const timings = resolveTimings(options)
-  const timers = resolveTimers(options)
+  const timings = resolve_timings(options)
+  const timers = resolve_timers(options)
   const { onChange } = options
 
   let active: BlueprintTarget | undefined
@@ -118,12 +118,12 @@ export function createHoverScheduler(
 
   function commit(next: BlueprintTarget | undefined): void {
     cancel()
-    if (targetKey(active) === targetKey(next)) return
+    if (target_key(active) === target_key(next)) return
     active = next
     onChange(active)
   }
 
-  function scheduleCommit(
+  function schedule_commit(
     next: BlueprintTarget | undefined,
     delay: number,
   ): void {
@@ -144,12 +144,12 @@ export function createHoverScheduler(
   }
 
   function hover(next: BlueprintTarget | undefined): void {
-    if (hasPending && targetKey(next) === targetKey(pending)) return
-    if (targetKey(next) === targetKey(active)) {
+    if (hasPending && target_key(next) === target_key(pending)) return
+    if (target_key(next) === target_key(active)) {
       cancel()
       return
     }
-    scheduleCommit(next, pickDelay(active, next, timings))
+    schedule_commit(next, pick_delay(active, next, timings))
   }
 
   function reset(): void {

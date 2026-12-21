@@ -20,11 +20,11 @@ import type {
   ShapeNodeSpec,
   StepSpec,
   WireSpec,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/
 
-function quoteString(text: string): string {
+function quote_string(text: string): string {
   const escaped = text
     .replaceAll('\\', '\\\\')
     .replaceAll('"', '\\"')
@@ -34,19 +34,19 @@ function quoteString(text: string): string {
   return `"${escaped}"`
 }
 
-function formatIdentOrString(text: string): string {
-  return IDENT_RE.test(text) ? text : quoteString(text)
+function format_ident_or_string(text: string): string {
+  return IDENT_RE.test(text) ? text : quote_string(text)
 }
 
-function formatPoint(pt: Point): string {
+function format_point(pt: Point): string {
   return `[${pt[0]}, ${pt[1]}]`
 }
 
-function formatTarget(target: string | Point): string {
-  return typeof target === 'string' ? target : formatPoint(target)
+function format_target(target: string | Point): string {
+  return typeof target === 'string' ? target : format_point(target)
 }
 
-function pushIf<T>(
+function push_if<T>(
   out: string[],
   value: T | undefined,
   render: (v: T) => string,
@@ -54,7 +54,7 @@ function pushIf<T>(
   if (value !== undefined) out.push(render(value))
 }
 
-function pushList<T>(
+function push_list<T>(
   out: string[],
   list: readonly T[] | undefined,
   render: (items: readonly T[]) => string,
@@ -62,7 +62,7 @@ function pushList<T>(
   if (list && list.length > 0) out.push(render(list))
 }
 
-function pushFlag(
+function push_flag(
   out: string[],
   flag: boolean | undefined,
   name: string,
@@ -70,123 +70,123 @@ function pushFlag(
   if (flag) out.push(name)
 }
 
-function formatPort(port: PortSpec): string {
-  if (typeof port === 'string') return formatIdentOrString(port)
-  const parts = [`id: ${quoteString(port.id)}`]
-  pushIf(parts, port.side, (v) => `side: ${v}`)
-  pushIf(parts, port.label, (v) => `label: ${quoteString(v)}`)
-  pushIf(parts, port.along, (v) => `along: ${v}`)
+function format_port(port: PortSpec): string {
+  if (typeof port === 'string') return format_ident_or_string(port)
+  const parts = [`id: ${quote_string(port.id)}`]
+  push_if(parts, port.side, (v) => `side: ${v}`)
+  push_if(parts, port.label, (v) => `label: ${quote_string(v)}`)
+  push_if(parts, port.along, (v) => `along: ${v}`)
   return `{ ${parts.join(', ')} }`
 }
 
-function formatAnchorAttrs(
+function format_anchor_attrs(
   anchor: RelativeAnchor | undefined,
   usePrefixedAlign: boolean,
   isContainer: boolean,
   out: string[],
 ): void {
   if (!anchor) return
-  pushIf(out, anchor.rightOf, (v) => `right_of=${v}`)
-  pushIf(out, anchor.leftOf, (v) => `left_of=${v}`)
-  pushIf(out, anchor.above, (v) => `above=${v}`)
-  pushIf(out, anchor.below, (v) => `below=${v}`)
-  pushIf(out, anchor.between, (v) => `between=[${v[0]}, ${v[1]}]`)
-  pushIf(
+  push_if(out, anchor.rightOf, (v) => `right_of=${v}`)
+  push_if(out, anchor.leftOf, (v) => `left_of=${v}`)
+  push_if(out, anchor.above, (v) => `above=${v}`)
+  push_if(out, anchor.below, (v) => `below=${v}`)
+  push_if(out, anchor.between, (v) => `between=[${v[0]}, ${v[1]}]`)
+  push_if(
     out,
     anchor.align,
     (v) => `${usePrefixedAlign ? 'anchor_align' : 'align'}=${v}`,
   )
-  pushIf(
+  push_if(
     out,
     anchor.gap,
     (v) => `${isContainer ? 'anchor_gap' : 'gap'}=${v}`,
   )
 }
 
-function collectCommonAttrs(
+function collect_common_attrs(
   node: NodeCommonSpec,
   isContainer: boolean,
   out: string[],
 ): void {
-  pushIf(out, node.at, (v) => `at=${formatPoint(v)}`)
-  pushIf(out, node.size, (v) => `size=${formatPoint(v)}`)
-  pushIf(out, node.nudge, (v) => `nudge=${formatPoint(v)}`)
-  pushIf(out, node.colSpan, (v) => `col_span=${v}`)
-  pushIf(out, node.rowSpan, (v) => `row_span=${v}`)
-  formatAnchorAttrs(
+  push_if(out, node.at, (v) => `at=${format_point(v)}`)
+  push_if(out, node.size, (v) => `size=${format_point(v)}`)
+  push_if(out, node.nudge, (v) => `nudge=${format_point(v)}`)
+  push_if(out, node.colSpan, (v) => `col_span=${v}`)
+  push_if(out, node.rowSpan, (v) => `row_span=${v}`)
+  format_anchor_attrs(
     node.anchor,
     isContainer || node.align !== undefined,
     isContainer,
     out,
   )
-  pushIf(out, node.fill, (v) => `fill=${v}`)
-  pushFlag(out, node.accent, 'accent')
-  pushIf(out, node.color, (v) => `color=${formatIdentOrString(v)}`)
-  pushIf(out, node.border, (v) => `border=${v}`)
-  pushIf(out, node.badge, (v) => `badge=${quoteString(v)}`)
-  if (!isContainer) pushIf(out, node.align, (v) => `align=${v}`)
-  pushIf(out, node.portLabels, (v) => `port_labels=${v}`)
-  pushList(
+  push_if(out, node.fill, (v) => `fill=${v}`)
+  push_flag(out, node.accent, 'accent')
+  push_if(out, node.color, (v) => `color=${format_ident_or_string(v)}`)
+  push_if(out, node.border, (v) => `border=${v}`)
+  push_if(out, node.badge, (v) => `badge=${quote_string(v)}`)
+  if (!isContainer) push_if(out, node.align, (v) => `align=${v}`)
+  push_if(out, node.portLabels, (v) => `port_labels=${v}`)
+  push_list(
     out,
     node.ports,
-    (ps) => `ports=[${ps.map(formatPort).join(', ')}]`,
+    (ps) => `ports=[${ps.map(format_port).join(', ')}]`,
   )
-  pushIf(out, node.note, (v) => `note=${quoteString(v)}`)
-  pushIf(out, node.detail, (v) => `detail=${quoteString(v)}`)
-  pushIf(out, node.href, (v) => `href=${quoteString(v)}`)
-  pushIf(out, node.layer, (v) => `layer=${formatIdentOrString(v)}`)
+  push_if(out, node.note, (v) => `note=${quote_string(v)}`)
+  push_if(out, node.detail, (v) => `detail=${quote_string(v)}`)
+  push_if(out, node.href, (v) => `href=${quote_string(v)}`)
+  push_if(out, node.layer, (v) => `layer=${format_ident_or_string(v)}`)
 }
 
-function collectShapeAttrs(node: ShapeNodeSpec): string[] {
+function collect_shape_attrs(node: ShapeNodeSpec): string[] {
   const out: string[] = []
-  pushIf(out, node.z, (v) => `z=${v}`)
-  pushIf(out, node.from, (v) => `from=${v}`)
-  pushIf(out, node.to, (v) => `to=${v}`)
-  pushIf(out, node.state, (v) => `state=${v}`)
-  pushList(
+  push_if(out, node.z, (v) => `z=${v}`)
+  push_if(out, node.from, (v) => `from=${v}`)
+  push_if(out, node.to, (v) => `to=${v}`)
+  push_if(out, node.state, (v) => `state=${v}`)
+  push_list(
     out,
     node.fields,
-    (fs) => `fields=[${fs.map(quoteString).join(', ')}]`,
+    (fs) => `fields=[${fs.map(quote_string).join(', ')}]`,
   )
-  collectCommonAttrs(node, false, out)
+  collect_common_attrs(node, false, out)
   return out
 }
 
-function collectContainerAttrs(node: ContainerNodeSpec): string[] {
+function collect_container_attrs(node: ContainerNodeSpec): string[] {
   const out: string[] = []
-  pushIf(out, node.gap, (v) => `gap=${v}`)
-  pushIf(out, node.padding, (v) => `padding=${v}`)
-  pushIf(out, node.align, (v) => `align=${v}`)
-  pushIf(out, node.justify, (v) => `justify=${v}`)
-  pushIf(out, node.cols, (v) => `cols=${v}`)
-  pushFlag(out, node.wrap, 'wrap')
-  pushIf(out, node.dir, (v) => `dir=${v}`)
-  pushIf(out, node.dz, (v) => `dz=${v}`)
-  pushList(
+  push_if(out, node.gap, (v) => `gap=${v}`)
+  push_if(out, node.padding, (v) => `padding=${v}`)
+  push_if(out, node.align, (v) => `align=${v}`)
+  push_if(out, node.justify, (v) => `justify=${v}`)
+  push_if(out, node.cols, (v) => `cols=${v}`)
+  push_flag(out, node.wrap, 'wrap')
+  push_if(out, node.dir, (v) => `dir=${v}`)
+  push_if(out, node.dz, (v) => `dz=${v}`)
+  push_list(
     out,
     node.ticks,
-    (ts) => `ticks=[${ts.map(quoteString).join(', ')}]`,
+    (ts) => `ticks=[${ts.map(quote_string).join(', ')}]`,
   )
-  collectCommonAttrs(node, true, out)
+  collect_common_attrs(node, true, out)
   return out
 }
 
-function formatBracketAttrs(attrs: readonly string[]): string {
+function format_bracket_attrs(attrs: readonly string[]): string {
   return attrs.length > 0 ? ` [${attrs.join(', ')}]` : ''
 }
 
-function formatNodeHeader(
+function format_node_header(
   keyword: string,
   node: NodeCommonSpec,
   attrs: readonly string[],
 ): string {
   const parts = [keyword]
-  pushIf(parts, node.id, (v) => v)
-  pushIf(parts, node.label, quoteString)
-  return `${parts.join(' ')}${formatBracketAttrs(attrs)}`
+  push_if(parts, node.id, (v) => v)
+  push_if(parts, node.label, quote_string)
+  return `${parts.join(' ')}${format_bracket_attrs(attrs)}`
 }
 
-function needsLabelDisambiguation(
+function needs_label_disambiguation(
   node: ShapeNodeSpec,
   topLevel: boolean,
   attrs: readonly string[],
@@ -195,14 +195,14 @@ function needsLabelDisambiguation(
   return node.id === undefined && attrs.length === 0
 }
 
-function formatShapeNode(
+function format_shape_node(
   node: ShapeNodeSpec,
   indent: string,
   topLevel: boolean,
 ): string {
-  const attrs = collectShapeAttrs(node)
-  const base = formatNodeHeader(node.shape, node, attrs)
-  const header = needsLabelDisambiguation(node, topLevel, attrs)
+  const attrs = collect_shape_attrs(node)
+  const base = format_node_header(node.shape, node, attrs)
+  const header = needs_label_disambiguation(node, topLevel, attrs)
     ? `${base} []`
     : base
 
@@ -210,60 +210,60 @@ function formatShapeNode(
     return `${indent}${header}`
   }
   const inner = node.children.map((child) =>
-    formatNode(child, `${indent}  `, false),
+    format_node(child, `${indent}  `, false),
   )
   return `${indent}${header} {\n${inner.join('\n')}\n${indent}}`
 }
 
-function formatSequenceFrame(
+function format_sequence_frame(
   frame: SequenceFrameSpec,
   indent: string,
 ): string {
   const label =
-    frame.label !== undefined ? ` ${quoteString(frame.label)}` : ''
+    frame.label !== undefined ? ` ${quote_string(frame.label)}` : ''
   const header = `${frame.kind}${label}`
   const childIndent = `${indent}  `
   const body = [
     ...(frame.wires ?? []).map(
-      (wire) => `${childIndent}${formatWire(wire)}`,
+      (wire) => `${childIndent}${format_wire(wire)}`,
     ),
     ...(frame.frames ?? []).map((child) =>
-      formatSequenceFrame(child, childIndent),
+      format_sequence_frame(child, childIndent),
     ),
   ]
   if (body.length === 0) return `${indent}${header} {}`
   return `${indent}${header} {\n${body.join('\n')}\n${indent}}`
 }
 
-function formatContainerNode(
+function format_container_node(
   node: ContainerNodeSpec,
   indent: string,
 ): string {
-  const attrs = collectContainerAttrs(node)
-  const header = formatNodeHeader(node.layout, node, attrs)
+  const attrs = collect_container_attrs(node)
+  const header = format_node_header(node.layout, node, attrs)
   const childIndent = `${indent}  `
   const bodyLines = [
-    ...node.children.map((child) => formatNode(child, childIndent, false)),
+    ...node.children.map((child) => format_node(child, childIndent, false)),
     ...(node.wires ?? []).map(
-      (wire) => `${childIndent}${formatWire(wire)}`,
+      (wire) => `${childIndent}${format_wire(wire)}`,
     ),
     ...(node.frames ?? []).map((frame) =>
-      formatSequenceFrame(frame, childIndent),
+      format_sequence_frame(frame, childIndent),
     ),
   ]
   if (bodyLines.length === 0) return `${indent}${header} {}`
   return `${indent}${header} {\n${bodyLines.join('\n')}\n${indent}}`
 }
 
-function formatNode(
+function format_node(
   node: NodeSpec,
   indent: string,
   topLevel: boolean,
 ): string {
   if (node.nodeType === 'shape') {
-    return formatShapeNode(node, indent, topLevel)
+    return format_shape_node(node, indent, topLevel)
   }
-  return formatContainerNode(node, indent)
+  return format_container_node(node, indent)
 }
 
 const KIND_TO_ARROW: Readonly<Record<ArrowKind, string>> = {
@@ -273,106 +273,106 @@ const KIND_TO_ARROW: Readonly<Record<ArrowKind, string>> = {
   none: '--',
 }
 
-function collectWireAttrs(wire: WireSpec): string[] {
+function collect_wire_attrs(wire: WireSpec): string[] {
   const out: string[] = []
-  pushIf(out, wire.id, (v) => `id=${formatIdentOrString(v)}`)
-  pushIf(out, wire.style, (v) => `style=${v}`)
-  pushIf(out, wire.curve, (v) => `curve=${v}`)
-  pushList(
+  push_if(out, wire.id, (v) => `id=${format_ident_or_string(v)}`)
+  push_if(out, wire.style, (v) => `style=${v}`)
+  push_if(out, wire.curve, (v) => `curve=${v}`)
+  push_list(
     out,
     wire.via,
-    (pts) => `via=[${pts.map(formatPoint).join(', ')}]`,
+    (pts) => `via=[${pts.map(format_point).join(', ')}]`,
   )
-  pushIf(out, wire.at, (v) => `at=${formatPoint(v)}`)
-  pushIf(out, wire.layer, (v) => `layer=${formatIdentOrString(v)}`)
-  pushFlag(out, wire.accent, 'accent')
-  pushIf(out, wire.color, (v) => `color=${formatIdentOrString(v)}`)
+  push_if(out, wire.at, (v) => `at=${format_point(v)}`)
+  push_if(out, wire.layer, (v) => `layer=${format_ident_or_string(v)}`)
+  push_flag(out, wire.accent, 'accent')
+  push_if(out, wire.color, (v) => `color=${format_ident_or_string(v)}`)
   return out
 }
 
-function formatWire(wire: WireSpec): string {
+function format_wire(wire: WireSpec): string {
   const arrow = KIND_TO_ARROW[wire.arrow ?? 'end']
   const label =
-    wire.label !== undefined ? ` ${quoteString(wire.label)}` : ''
-  const attrs = formatBracketAttrs(collectWireAttrs(wire))
+    wire.label !== undefined ? ` ${quote_string(wire.label)}` : ''
+  const attrs = format_bracket_attrs(collect_wire_attrs(wire))
   return `${wire.from} ${arrow} ${wire.to}${label}${attrs}`
 }
 
-function formatDim(dim: DimSpec): string {
-  const label = dim.label !== undefined ? ` ${quoteString(dim.label)}` : ''
+function format_dim(dim: DimSpec): string {
+  const label = dim.label !== undefined ? ` ${quote_string(dim.label)}` : ''
   const attrs: string[] = []
-  pushIf(attrs, dim.offset, (v) => `offset=${v}`)
-  pushFlag(attrs, dim.accent, 'accent')
-  pushIf(attrs, dim.color, (v) => `color=${formatIdentOrString(v)}`)
-  pushIf(attrs, dim.layer, (v) => `layer=${formatIdentOrString(v)}`)
-  return `dim ${formatTarget(dim.from)} .. ${formatTarget(dim.to)}${label}${formatBracketAttrs(attrs)}`
+  push_if(attrs, dim.offset, (v) => `offset=${v}`)
+  push_flag(attrs, dim.accent, 'accent')
+  push_if(attrs, dim.color, (v) => `color=${format_ident_or_string(v)}`)
+  push_if(attrs, dim.layer, (v) => `layer=${format_ident_or_string(v)}`)
+  return `dim ${format_target(dim.from)} .. ${format_target(dim.to)}${label}${format_bracket_attrs(attrs)}`
 }
 
-function formatNoteNum(n: number | string): string {
-  return typeof n === 'number' ? String(n) : quoteString(n)
+function format_note_num(n: number | string): string {
+  return typeof n === 'number' ? String(n) : quote_string(n)
 }
 
-function formatNote(note: NoteSpec): string {
+function format_note(note: NoteSpec): string {
   const attrs: string[] = []
-  pushIf(attrs, note.side, (v) => `side=${v}`)
-  pushIf(attrs, note.dist, (v) => `dist=${v}`)
-  pushIf(attrs, note.at, (v) => `at=${formatPoint(v)}`)
-  pushIf(attrs, note.n, (v) => `n=${formatNoteNum(v)}`)
-  pushIf(attrs, note.layer, (v) => `layer=${formatIdentOrString(v)}`)
-  return `note ${formatTarget(note.to)} ${quoteString(note.text)}${formatBracketAttrs(attrs)}`
+  push_if(attrs, note.side, (v) => `side=${v}`)
+  push_if(attrs, note.dist, (v) => `dist=${v}`)
+  push_if(attrs, note.at, (v) => `at=${format_point(v)}`)
+  push_if(attrs, note.n, (v) => `n=${format_note_num(v)}`)
+  push_if(attrs, note.layer, (v) => `layer=${format_ident_or_string(v)}`)
+  return `note ${format_target(note.to)} ${quote_string(note.text)}${format_bracket_attrs(attrs)}`
 }
 
-function formatMark(mark: MarkSpec): string {
+function format_mark(mark: MarkSpec): string {
   const attrs: string[] = []
-  pushIf(attrs, mark.r, (v) => `r=${v}`)
-  pushIf(attrs, mark.to, (v) => `to=${formatTarget(v)}`)
-  pushIf(attrs, mark.ticks, (v) => `ticks=${v}`)
-  pushList(
+  push_if(attrs, mark.r, (v) => `r=${v}`)
+  push_if(attrs, mark.to, (v) => `to=${format_target(v)}`)
+  push_if(attrs, mark.ticks, (v) => `ticks=${v}`)
+  push_list(
     attrs,
     mark.labels,
-    (ls) => `labels=[${ls.map(quoteString).join(', ')}]`,
+    (ls) => `labels=[${ls.map(quote_string).join(', ')}]`,
   )
-  pushFlag(attrs, mark.accent, 'accent')
-  pushIf(attrs, mark.color, (v) => `color=${formatIdentOrString(v)}`)
-  pushIf(attrs, mark.layer, (v) => `layer=${formatIdentOrString(v)}`)
-  return `mark ${mark.kind} ${formatTarget(mark.at)}${formatBracketAttrs(attrs)}`
+  push_flag(attrs, mark.accent, 'accent')
+  push_if(attrs, mark.color, (v) => `color=${format_ident_or_string(v)}`)
+  push_if(attrs, mark.layer, (v) => `layer=${format_ident_or_string(v)}`)
+  return `mark ${mark.kind} ${format_target(mark.at)}${format_bracket_attrs(attrs)}`
 }
 
-function formatStep(step: StepSpec): string {
+function format_step(step: StepSpec): string {
   const idPart = step.id !== undefined ? ` ${step.id}` : ''
   const attrs: string[] = []
-  pushList(attrs, step.focus, (fs) => `focus=[${fs.join(', ')}]`)
-  pushList(attrs, step.wires, (ws) => `wires=[${ws.join(', ')}]`)
-  pushList(attrs, step.layers, (ls) => `layers=[${ls.join(', ')}]`)
+  push_list(attrs, step.focus, (fs) => `focus=[${fs.join(', ')}]`)
+  push_list(attrs, step.wires, (ws) => `wires=[${ws.join(', ')}]`)
+  push_list(attrs, step.layers, (ls) => `layers=[${ls.join(', ')}]`)
   const caption =
-    step.caption !== undefined ? ` ${quoteString(step.caption)}` : ''
-  return `step${idPart} ${quoteString(step.title)}${formatBracketAttrs(attrs)}${caption}`
+    step.caption !== undefined ? ` ${quote_string(step.caption)}` : ''
+  return `step${idPart} ${quote_string(step.title)}${format_bracket_attrs(attrs)}${caption}`
 }
 
-function formatLayer(layer: LayerSpec): string {
+function format_layer(layer: LayerSpec): string {
   const label =
-    layer.label !== undefined ? ` ${quoteString(layer.label)}` : ''
+    layer.label !== undefined ? ` ${quote_string(layer.label)}` : ''
   const attrs: string[] = []
-  pushIf(attrs, layer.visible, (v) => `visible=${v}`)
-  return `layer ${formatIdentOrString(layer.id)}${label}${formatBracketAttrs(attrs)}`
+  push_if(attrs, layer.visible, (v) => `visible=${v}`)
+  return `layer ${format_ident_or_string(layer.id)}${label}${format_bracket_attrs(attrs)}`
 }
 
-function collectDirectives(spec: BlueprintSpec): string[] {
+function collect_directives(spec: BlueprintSpec): string[] {
   const lines: string[] = []
-  pushIf(lines, spec.title, (v) => `title ${quoteString(v)}`)
-  pushIf(lines, spec.label, (v) => `label ${quoteString(v)}`)
-  pushIf(lines, spec.variant, (v) => `variant ${v}`)
-  pushIf(lines, spec.theme, (v) => `theme ${formatIdentOrString(v)}`)
-  pushIf(lines, spec.accent, (v) => `accent ${formatIdentOrString(v)}`)
-  pushIf(lines, spec.projection, (v) => `projection ${v}`)
-  pushIf(lines, spec.grid, (v) => `grid ${formatPoint(v)}`)
-  pushIf(lines, spec.origin, (v) => `origin ${formatPoint(v)}`)
-  pushIf(lines, spec.seed, (v) => `seed ${v}`)
-  pushIf(lines, spec.portLabels, (v) => `port_labels ${v}`)
+  push_if(lines, spec.title, (v) => `title ${quote_string(v)}`)
+  push_if(lines, spec.label, (v) => `label ${quote_string(v)}`)
+  push_if(lines, spec.variant, (v) => `variant ${v}`)
+  push_if(lines, spec.theme, (v) => `theme ${format_ident_or_string(v)}`)
+  push_if(lines, spec.accent, (v) => `accent ${format_ident_or_string(v)}`)
+  push_if(lines, spec.projection, (v) => `projection ${v}`)
+  push_if(lines, spec.grid, (v) => `grid ${format_point(v)}`)
+  push_if(lines, spec.origin, (v) => `origin ${format_point(v)}`)
+  push_if(lines, spec.seed, (v) => `seed ${v}`)
+  push_if(lines, spec.portLabels, (v) => `port_labels ${v}`)
   return lines
 }
 
-function pushSection<T>(
+function push_section<T>(
   sections: string[],
   items: readonly T[] | undefined,
   render: (item: T) => string,
@@ -386,13 +386,13 @@ function pushSection<T>(
  */
 export function formatBlueprint(spec: BlueprintSpec): string {
   const sections: string[] = []
-  pushSection(sections, collectDirectives(spec), (line) => line)
-  pushSection(sections, spec.layers, formatLayer)
-  pushSection(sections, spec.nodes, (node) => formatNode(node, '', true))
-  pushSection(sections, spec.wires, formatWire)
-  pushSection(sections, spec.dims, formatDim)
-  pushSection(sections, spec.notes, formatNote)
-  pushSection(sections, spec.marks, formatMark)
-  pushSection(sections, spec.steps, formatStep)
+  push_section(sections, collect_directives(spec), (line) => line)
+  push_section(sections, spec.layers, format_layer)
+  push_section(sections, spec.nodes, (node) => format_node(node, '', true))
+  push_section(sections, spec.wires, format_wire)
+  push_section(sections, spec.dims, format_dim)
+  push_section(sections, spec.notes, format_note)
+  push_section(sections, spec.marks, format_mark)
+  push_section(sections, spec.steps, format_step)
   return sections.join('\n\n')
 }

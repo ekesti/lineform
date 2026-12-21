@@ -8,18 +8,18 @@ import type {
   ResolvedContainerNode,
   ResolvedNode,
   ResolvedShapeNode,
-} from '#src/ir/index.ts'
-import { UNIT, optional } from '#src/route/index.ts'
+} from '#src/ir'
+import { UNIT, optional } from '#src/route'
 
-import { estimateTextWidth, snapHalf } from './measure.ts'
+import { estimateTextWidth, snapHalf } from './measure'
 import type {
   LaneAxisSpec,
   LaneHeaderSpec,
   MeasureContext,
   MeasuredChild,
   MeasuredNode,
-} from './types.ts'
-import { buildLabeledPairGaps, pairGapBetween } from './wire-gap.ts'
+} from './types'
+import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
 
 const DEFAULT_LANE_GAP = 1
 const HEADER_GAP = 1
@@ -32,56 +32,58 @@ const SEAM_TOLERANCE = 1 / UNIT
 const SEAM_HALF_GAP = 1.5 / UNIT
 const MIN_BAR_SPAN = 0.4
 
-interface Scale {
+interface _Scale {
   readonly domainMin: number
   readonly span: number
   readonly trackX: number
   readonly trackW: number
 }
 
-function isSpanRegion(node: ResolvedShapeNode): boolean {
+function is_span_region(node: ResolvedShapeNode): boolean {
   return (
     node.shape === 'region' &&
     (node.from !== undefined || node.to !== undefined)
   )
 }
 
-function isTimelineSpanNode(node: ResolvedNode): node is ResolvedShapeNode {
+function is_timeline_span_node(
+  node: ResolvedNode,
+): node is ResolvedShapeNode {
   if (node.nodeType !== 'shape') return false
-  return node.shape === 'bar' || isSpanRegion(node)
+  return node.shape === 'bar' || is_span_region(node)
 }
 
-function parseLeadingNumber(text: string): number | undefined {
+function parse_leading_number(text: string): number | undefined {
   const match = /^\s*(-?\d+(?:\.\d+)?)/.exec(text)
   if (!match?.[1]) return undefined
   const value = Number(match[1])
   return Number.isFinite(value) ? value : undefined
 }
 
-function parseNumericTicks(
+function parse_numeric_ticks(
   ticks: readonly string[] | undefined,
 ): number[] | undefined {
   if (!ticks || ticks.length < 2) return undefined
   const nums: number[] = []
   for (const tick of ticks) {
-    const num = parseLeadingNumber(tick)
+    const num = parse_leading_number(tick)
     if (num === undefined) return undefined
     nums.push(num)
   }
   return nums
 }
 
-function collectBars(node: ResolvedNode, out: ResolvedShapeNode[]): void {
-  if (isTimelineSpanNode(node)) {
+function collect_bars(node: ResolvedNode, out: ResolvedShapeNode[]): void {
+  if (is_timeline_span_node(node)) {
     out.push(node)
     return
   }
   if (node.nodeType === 'container') {
-    for (const child of node.children) collectBars(child, out)
+    for (const child of node.children) collect_bars(child, out)
   }
 }
 
-function barExtent(bars: readonly ResolvedShapeNode[]): {
+function bar_extent(bars: readonly ResolvedShapeNode[]): {
   min: number
   max: number
   hasData: boolean
@@ -99,7 +101,7 @@ function barExtent(bars: readonly ResolvedShapeNode[]): {
   }
 }
 
-function numericTickDomain(
+function numeric_tick_domain(
   numTicks: readonly number[],
   ext: { min: number; max: number; hasData: boolean },
 ): { domainMin: number; domainMax: number } {
@@ -112,7 +114,7 @@ function numericTickDomain(
   }
 }
 
-function labelTickDomain(
+function label_tick_domain(
   count: number,
   ext: { min: number; max: number; hasData: boolean },
 ): { domainMin: number; domainMax: number } {
@@ -123,17 +125,17 @@ function labelTickDomain(
   }
 }
 
-function computeDomain(
+function compute_domain(
   ticks: readonly string[] | undefined,
   bars: readonly ResolvedShapeNode[],
 ): { domainMin: number; domainMax: number } {
-  const numTicks = parseNumericTicks(ticks)
-  const ext = barExtent(bars)
+  const numTicks = parse_numeric_ticks(ticks)
+  const ext = bar_extent(bars)
   if (numTicks && numTicks.length >= 2) {
-    return numericTickDomain(numTicks, ext)
+    return numeric_tick_domain(numTicks, ext)
   }
   if (ticks && ticks.length >= 2) {
-    return labelTickDomain(ticks.length, ext)
+    return label_tick_domain(ticks.length, ext)
   }
   return {
     domainMin: Math.min(0, ext.min),
@@ -141,7 +143,7 @@ function computeDomain(
   }
 }
 
-function measureHeaderWidth(children: readonly ResolvedNode[]): number {
+function measure_header_width(children: readonly ResolvedNode[]): number {
   let maxW = 0
   for (const child of children) {
     maxW = Math.max(maxW, estimateTextWidth(child.label) + 0.8)
@@ -149,7 +151,7 @@ function measureHeaderWidth(children: readonly ResolvedNode[]): number {
   return maxW > 0 ? snapHalf(Math.max(4, maxW)) : 0
 }
 
-function computeTrackWidth(
+function compute_track_width(
   node: ResolvedContainerNode,
   ticks: readonly string[] | undefined,
   headerW: number,
@@ -161,7 +163,7 @@ function computeTrackWidth(
   return Math.max(MIN_TRACK_WIDTH, Math.min(MAX_TRACK_WIDTH, byTicks))
 }
 
-interface PlacedBar {
+interface _PlacedBar {
   x: number
   w: number
   readonly h: number
@@ -170,9 +172,9 @@ interface PlacedBar {
   readonly measured: MeasuredNode
 }
 
-function mapBarHorizontal(
+function map_bar_horizontal(
   bar: ResolvedShapeNode,
-  scale: Scale,
+  scale: _Scale,
 ): { x: number; w: number } {
   const from = bar.from ?? scale.domainMin
   const to = bar.to ?? from + 1
@@ -184,7 +186,7 @@ function mapBarHorizontal(
   return { x, w: Math.max(0.5, rawW) }
 }
 
-function assignSubRow(rowEnds: number[], x: number, w: number): number {
+function assign_sub_row(rowEnds: number[], x: number, w: number): number {
   for (let r = 0; r < rowEnds.length; r += 1) {
     if ((rowEnds[r] ?? -Infinity) <= x + 0.01) {
       rowEnds[r] = x + w
@@ -195,7 +197,7 @@ function assignSubRow(rowEnds: number[], x: number, w: number): number {
   return rowEnds.length - 1
 }
 
-function separateRowSeams(rowItems: PlacedBar[]): void {
+function separate_row_seams(rowItems: _PlacedBar[]): void {
   rowItems.sort((a, b) => a.x - b.x)
   for (let i = 0; i < rowItems.length - 1; i += 1) {
     const prev = rowItems[i]!
@@ -211,10 +213,10 @@ function separateRowSeams(rowItems: PlacedBar[]): void {
   }
 }
 
-function groupSpansByRow(
-  placed: readonly PlacedBar[],
-): Map<number, PlacedBar[]> {
-  const byRow = new Map<number, PlacedBar[]>()
+function group_spans_by_row(
+  placed: readonly _PlacedBar[],
+): Map<number, _PlacedBar[]> {
+  const byRow = new Map<number, _PlacedBar[]>()
   for (const item of placed) {
     if (!item.isSpan) continue
     const list = byRow.get(item.row) ?? []
@@ -224,26 +226,28 @@ function groupSpansByRow(
   return byRow
 }
 
-function separateContiguousBarSeams(placed: readonly PlacedBar[]): void {
-  for (const rowItems of groupSpansByRow(placed).values()) {
-    if (rowItems.length > 1) separateRowSeams(rowItems)
+function separate_contiguous_bar_seams(
+  placed: readonly _PlacedBar[],
+): void {
+  for (const rowItems of group_spans_by_row(placed).values()) {
+    if (rowItems.length > 1) separate_row_seams(rowItems)
   }
 }
 
-function placeLaneChildren(
+function place_lane_children(
   lane: ResolvedContainerNode,
-  scale: Scale,
+  scale: _Scale,
   ctx: MeasureContext,
 ): { children: MeasuredChild[]; height: number } {
   const rowEnds: number[] = []
-  const placed: PlacedBar[] = []
+  const placed: _PlacedBar[] = []
   for (const child of lane.children) {
     const measured = ctx.measure(child, false)
-    const isSpan = isTimelineSpanNode(child)
+    const isSpan = is_timeline_span_node(child)
     const span = isSpan
-      ? mapBarHorizontal(child, scale)
+      ? map_bar_horizontal(child, scale)
       : { x: scale.trackX, w: measured.w }
-    const row = assignSubRow(rowEnds, span.x, span.w)
+    const row = assign_sub_row(rowEnds, span.x, span.w)
     placed.push({
       x: span.x,
       w: span.w,
@@ -253,12 +257,12 @@ function placeLaneChildren(
       measured,
     })
   }
-  separateContiguousBarSeams(placed)
-  return finalizeLaneRows(placed, rowEnds.length)
+  separate_contiguous_bar_seams(placed)
+  return finalize_lane_rows(placed, rowEnds.length)
 }
 
-function computeRowMetrics(
-  placed: readonly PlacedBar[],
+function compute_row_metrics(
+  placed: readonly _PlacedBar[],
   rowCount: number,
 ): { rowY: number[]; totalH: number } {
   const rowH = Array.from(
@@ -280,11 +284,11 @@ function computeRowMetrics(
   }
 }
 
-function finalizeLaneRows(
-  placed: readonly PlacedBar[],
+function finalize_lane_rows(
+  placed: readonly _PlacedBar[],
   rowCount: number,
 ): { children: MeasuredChild[]; height: number } {
-  const { rowY, totalH } = computeRowMetrics(placed, rowCount)
+  const { rowY, totalH } = compute_row_metrics(placed, rowCount)
   const children = placed.map((item): MeasuredChild => ({
     node: item.measured.node,
     x: item.x,
@@ -296,7 +300,7 @@ function finalizeLaneRows(
   return { children, height: totalH }
 }
 
-function buildLaneHeader(
+function build_lane_header(
   lane: ResolvedContainerNode,
   y: number,
   height: number,
@@ -315,9 +319,9 @@ function buildLaneHeader(
   }
 }
 
-function buildAxisSpec(
+function build_axis_spec(
   node: ResolvedContainerNode,
-  scale: Scale,
+  scale: _Scale,
   axisY: number,
 ): LaneAxisSpec | undefined {
   const labels = node.ticks ?? []
@@ -332,10 +336,10 @@ function buildAxisSpec(
   }
 }
 
-function measureLaneEntry(
+function measure_lane_entry(
   child: ResolvedNode,
   y: number,
-  scale: Scale,
+  scale: _Scale,
   headerW: number,
   ctx: MeasureContext,
 ): {
@@ -344,14 +348,14 @@ function measureLaneEntry(
   header?: LaneHeaderSpec
 } {
   if (child.nodeType === 'container' && child.layout === 'lane') {
-    const { children, height } = placeLaneChildren(child, scale, ctx)
+    const { children, height } = place_lane_children(child, scale, ctx)
     const measured: MeasuredNode = {
       node: child,
       w: scale.trackX + scale.trackW,
       h: height,
       children,
     }
-    const header = buildLaneHeader(child, y, height, headerW)
+    const header = build_lane_header(child, y, height, headerW)
     return {
       placed: { node: child, x: 0, y, measured },
       height,
@@ -365,9 +369,9 @@ function measureLaneEntry(
   }
 }
 
-function layoutLanesRows(
+function layout_lanes_rows(
   node: ResolvedContainerNode,
-  scale: Scale,
+  scale: _Scale,
   headerW: number,
   gap: number,
   pairGaps: ReadonlyMap<string, number>,
@@ -384,7 +388,7 @@ function layoutLanesRows(
   for (let i = 0; i < node.children.length; i += 1) {
     const child = node.children[i]
     if (!child) continue
-    const entry = measureLaneEntry(child, cursorY, scale, headerW, ctx)
+    const entry = measure_lane_entry(child, cursorY, scale, headerW, ctx)
     children.push(entry.placed)
     if (entry.header) headers.push(entry.header)
     endY = cursorY + entry.height
@@ -405,15 +409,15 @@ export function measureLanes(
 ): MeasuredNode {
   const gap = node.gap ?? DEFAULT_LANE_GAP
   const bars: ResolvedShapeNode[] = []
-  collectBars(node, bars)
-  const { domainMin, domainMax } = computeDomain(node.ticks, bars)
+  collect_bars(node, bars)
+  const { domainMin, domainMax } = compute_domain(node.ticks, bars)
   const span = Math.max(0.001, domainMax - domainMin)
-  const headerW = measureHeaderWidth(node.children)
+  const headerW = measure_header_width(node.children)
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = computeTrackWidth(node, node.ticks, headerW)
-  const scale: Scale = { domainMin, span, trackX, trackW }
+  const trackW = compute_track_width(node, node.ticks, headerW)
+  const scale: _Scale = { domainMin, span, trackX, trackW }
   const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, false)
-  const { children, headers, endY } = layoutLanesRows(
+  const { children, headers, endY } = layout_lanes_rows(
     node,
     scale,
     headerW,
@@ -423,7 +427,7 @@ export function measureLanes(
   )
   const axisY = endY > 0 ? endY + 0.75 : 0.75
   const totalH = axisY + AXIS_HEIGHT
-  const axisMark = buildAxisSpec(node, scale, axisY)
+  const axisMark = build_axis_spec(node, scale, axisY)
   return {
     node,
     w: trackX + trackW,
@@ -441,17 +445,17 @@ export function measureStandaloneLane(
   ctx: MeasureContext,
 ): MeasuredNode {
   const bars: ResolvedShapeNode[] = []
-  collectBars(node, bars)
-  const { domainMin, domainMax } = computeDomain(undefined, bars)
+  collect_bars(node, bars)
+  const { domainMin, domainMax } = compute_domain(undefined, bars)
   const span = Math.max(0.001, domainMax - domainMin)
   const headerW = node.label
     ? snapHalf(Math.max(4, estimateTextWidth(node.label) + 0.8))
     : 0
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = computeTrackWidth(node, undefined, headerW)
-  const scale: Scale = { domainMin, span, trackX, trackW }
-  const { children, height } = placeLaneChildren(node, scale, ctx)
-  const header = buildLaneHeader(node, 0, height, headerW)
+  const trackW = compute_track_width(node, undefined, headerW)
+  const scale: _Scale = { domainMin, span, trackX, trackW }
+  const { children, height } = place_lane_children(node, scale, ctx)
+  const header = build_lane_header(node, 0, height, headerW)
   return {
     node,
     w: trackX + trackW,

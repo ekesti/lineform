@@ -4,26 +4,22 @@
  * elevation while aligning their footprints cleanly in plane coordinates.
  */
 
-import type { ResolvedContainerNode, ResolvedNode } from '#src/ir/index.ts'
-import { SIN } from '#src/route/index.ts'
+import type { ResolvedContainerNode, ResolvedNode } from '#src/ir'
+import { SIN } from '#src/route'
 
-import type {
-  MeasureContext,
-  MeasuredChild,
-  MeasuredNode,
-} from './types.ts'
+import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 
 const MIN_AUTO_DZ = 6
 
-function autoClearDz(maxDepth: number): number {
+function auto_clear_dz(maxDepth: number): number {
   return Math.max(MIN_AUTO_DZ, Math.ceil(maxDepth * SIN * 1.45 + 3))
 }
 
-function explicitZ(node: ResolvedNode): number | undefined {
+function explicit_z(node: ResolvedNode): number | undefined {
   return node.nodeType === 'shape' ? node.z : undefined
 }
 
-function childOffset(
+function child_offset(
   node: ResolvedNode,
   measured: MeasuredNode,
   maxW: number,
@@ -33,7 +29,7 @@ function childOffset(
   return { x: (maxW - measured.w) / 2, y: (maxH - measured.h) / 2 }
 }
 
-function maxFootprint(items: readonly MeasuredNode[]): {
+function max_footprint(items: readonly MeasuredNode[]): {
   maxW: number
   maxH: number
 } {
@@ -57,12 +53,12 @@ export function measureStack(
   const measuredList = node.children.map((child) =>
     ctx.measure(child, false),
   )
-  const { maxW, maxH } = maxFootprint(measuredList)
-  const dz = node.dz ?? autoClearDz(maxH)
+  const { maxW, maxH } = max_footprint(measuredList)
+  const dz = node.dz ?? auto_clear_dz(maxH)
   const children: MeasuredChild[] = measuredList.map((measured, index) => {
     const child = measured.node
-    const z = explicitZ(child) ?? index * dz
-    const { x, y } = childOffset(child, measured, maxW, maxH)
+    const z = explicit_z(child) ?? index * dz
+    const { x, y } = child_offset(child, measured, maxW, maxH)
     return { node: child, x, y, z, measured }
   })
   return {

@@ -10,12 +10,12 @@ import {
 } from '@ekesti/blueprint-core'
 import { render } from 'svelte/server'
 
+import { resolveBlueprintInput, resolveLabels } from '#src'
 import ControlsBar from '#src/controls-bar.svelte'
-import type { BlueprintTarget } from '#src/dom.ts'
+import type { BlueprintTarget } from '#src/dom'
 import FullscreenModal from '#src/fullscreen-modal.svelte'
-import { createHoverScheduler } from '#src/hover.ts'
-import type { TimerHandle } from '#src/hover.ts'
-import { resolveBlueprintInput, resolveLabels } from '#src/index.ts'
+import { createHoverScheduler } from '#src/hover'
+import type { TimerHandle } from '#src/hover'
 import InspectorBar from '#src/inspector-bar.svelte'
 import {
   backdropFade,
@@ -26,19 +26,19 @@ import {
   readViewportMetrics,
   slideFade,
   wheelZoomFactor,
-} from '#src/motion.ts'
+} from '#src/motion'
 
-interface FakeClockTask {
+interface _FakeClockTask {
   readonly id: number
   readonly due: number
   readonly fn: () => void
   cancelled: boolean
 }
 
-function createFakeClock() {
+function create_fake_clock() {
   let now = 0
   let nextId = 1
-  const tasks: FakeClockTask[] = []
+  const tasks: _FakeClockTask[] = []
 
   function schedule(fn: () => void, ms: number): TimerHandle {
     const id = nextId
@@ -53,7 +53,7 @@ function createFakeClock() {
     if (found) found.cancelled = true
   }
 
-  function nextReadyTask(targetTime: number): FakeClockTask | undefined {
+  function next_ready_task(targetTime: number): _FakeClockTask | undefined {
     return tasks
       .filter((task) => !task.cancelled && task.due <= targetTime)
       .toSorted((a, b) => a.due - b.due)[0]
@@ -61,12 +61,12 @@ function createFakeClock() {
 
   function advance(ms: number): void {
     const targetTime = now + ms
-    let task = nextReadyTask(targetTime)
+    let task = next_ready_task(targetTime)
     while (task) {
       task.cancelled = true
       now = task.due
       task.fn()
-      task = nextReadyTask(targetTime)
+      task = next_ready_task(targetTime)
     }
     now = targetTime
   }
@@ -74,7 +74,7 @@ function createFakeClock() {
   return { schedule, clear, advance }
 }
 
-function withMatchMedia(reduced: boolean, run: () => void): void {
+function with_match_media(reduced: boolean, run: () => void): void {
   const host = globalThis as unknown as {
     matchMedia?: (query: string) => { matches: boolean }
   }
@@ -87,7 +87,7 @@ function withMatchMedia(reduced: boolean, run: () => void): void {
   }
 }
 
-function withWindowSize(
+function with_window_size(
   width: number,
   height: number,
   run: () => void,
@@ -110,7 +110,7 @@ function withWindowSize(
 
 describe('createHoverScheduler', () => {
   test('enter debounce ignores quick mouse sweeps across a diagram', () => {
-    const clock = createFakeClock()
+    const clock = create_fake_clock()
     const seen: (BlueprintTarget | undefined)[] = []
     const scheduler = createHoverScheduler({
       enterMs: 45,
@@ -131,7 +131,7 @@ describe('createHoverScheduler', () => {
   })
 
   test('enter debounce commits after enterMs without resetting on child elements', () => {
-    const clock = createFakeClock()
+    const clock = create_fake_clock()
     const seen: (BlueprintTarget | undefined)[] = []
     const scheduler = createHoverScheduler({
       enterMs: 45,
@@ -153,7 +153,7 @@ describe('createHoverScheduler', () => {
   })
 
   test('exit grace prevents flicker across small gaps and smooths target switches', () => {
-    const clock = createFakeClock()
+    const clock = create_fake_clock()
     const seen: (BlueprintTarget | undefined)[] = []
     const scheduler = createHoverScheduler({
       enterMs: 45,
@@ -200,7 +200,7 @@ describe('createHoverScheduler', () => {
   })
 
   test('cancel and flush abort pending hover timers immediately for snappy click/pin', () => {
-    const clock = createFakeClock()
+    const clock = create_fake_clock()
     const seen: (BlueprintTarget | undefined)[] = []
     const scheduler = createHoverScheduler({
       enterMs: 45,
@@ -232,7 +232,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
   test('expandAndRotate interpolates opacity, scale, and rotate simultaneously for 0deg and 90deg', () => {
     const dummy = {} as Element
 
-    function assertExpandFrames(
+    function assert_expand_frames(
       rotateDeg: number,
       expected: readonly [string, string, string],
     ): void {
@@ -245,13 +245,13 @@ describe('shared motion helpers & expandAndRotate transition', () => {
       expect(css!(1, 0)).toBe(expected[2])
     }
 
-    withMatchMedia(false, () => {
-      assertExpandFrames(0, [
+    with_match_media(false, () => {
+      assert_expand_frames(0, [
         'opacity: 0; transform: scale(0.9) rotate(0deg);',
         'opacity: 0.5; transform: scale(0.95) rotate(0deg);',
         'opacity: 1; transform: scale(1) rotate(0deg);',
       ])
-      assertExpandFrames(90, [
+      assert_expand_frames(90, [
         'opacity: 0; transform: scale(0.9) rotate(0deg);',
         'opacity: 0.5; transform: scale(0.95) rotate(45deg);',
         'opacity: 1; transform: scale(1) rotate(90deg);',
@@ -262,7 +262,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
   test('motion helpers respect prefers-reduced-motion with 0ms duration', () => {
     const dummy = {} as Element
 
-    withMatchMedia(true, () => {
+    with_match_media(true, () => {
       expect(motionDuration(240)).toBe(0)
       expect(expandAndRotate(dummy, { rotateDeg: 90 }).duration).toBe(0)
       expect(slideFade(dummy).duration).toBe(0)
@@ -271,7 +271,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
       expect(hudSlide(dummy).duration).toBe(0)
     })
 
-    withMatchMedia(false, () => {
+    with_match_media(false, () => {
       expect(motionDuration(240)).toBe(240)
       const swap = captionSwap(dummy, { duration: 200, y: 4 })
       expect(swap.duration).toBe(200)
@@ -284,7 +284,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
   test('hudSlide interpolates opacity, vertical slide, and scale cleanly for enter and exit', () => {
     const dummy = {} as Element
 
-    withMatchMedia(false, () => {
+    with_match_media(false, () => {
       const enter = hudSlide(dummy)
       expect(enter.duration).toBe(220)
       expect(enter.css?.(0, 1)).toBe(
@@ -304,7 +304,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
       )
     })
 
-    withMatchMedia(true, () => {
+    with_match_media(true, () => {
       expect(hudSlide(dummy, { duration: 220 }).duration).toBe(0)
       expect(hudSlide(dummy, { duration: 160 }).duration).toBe(0)
     })
@@ -342,7 +342,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
   })
 
   test('readViewportMetrics detects portrait vs landscape synchronously', () => {
-    withWindowSize(390, 844, () => {
+    with_window_size(390, 844, () => {
       expect(readViewportMetrics()).toEqual({
         width: 390,
         height: 844,
@@ -351,7 +351,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
       })
     })
 
-    withWindowSize(1440, 900, () => {
+    with_window_size(1440, 900, () => {
       expect(readViewportMetrics()).toEqual({
         width: 1440,
         height: 900,

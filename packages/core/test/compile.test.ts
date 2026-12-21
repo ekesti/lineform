@@ -11,22 +11,17 @@ import {
   nextStep,
   pinPart,
   setTraceMode,
-} from '../src/index.ts'
-import type {
-  BlueprintSpec,
-  Diagnostic,
-  PlannedPart,
-  Rect,
-} from '../src/index.ts'
-import { segmentIntersectsRect } from '../src/route/index.ts'
+} from '../src'
+import type { BlueprintSpec, Diagnostic, PlannedPart, Rect } from '../src'
+import { segmentIntersectsRect } from '../src/route'
 
-function findPart(parts: readonly PlannedPart[], id: string): PlannedPart {
+function find_part(parts: readonly PlannedPart[], id: string): PlannedPart {
   const part = parts.find((p) => p.scopedId === id || p.shortId === id)
   if (!part) throw new Error(`Missing part '${id}'`)
   return part
 }
 
-function shrinkRect(rect: Rect, pad: number): Rect {
+function shrink_rect(rect: Rect, pad: number): Rect {
   return {
     x: rect.x + pad,
     y: rect.y + pad,
@@ -35,7 +30,7 @@ function shrinkRect(rect: Rect, pad: number): Rect {
   }
 }
 
-function assertIdsInSvg(
+function assert_ids_in_svg(
   svg: string,
   parts: readonly PlannedPart[],
   wireIds: readonly string[],
@@ -48,11 +43,11 @@ function assertIdsInSvg(
   }
 }
 
-function assertWireAvoidsPart(
+function assert_wire_avoids_part(
   points: readonly (readonly [number, number])[],
   part: PlannedPart,
 ): void {
-  const inner = shrinkRect(part.rect, 2)
+  const inner = shrink_rect(part.rect, 2)
   for (let i = 0; i < points.length - 1; i += 1) {
     const p0 = points[i]!
     const p1 = points[i + 1]!
@@ -60,7 +55,7 @@ function assertWireAvoidsPart(
   }
 }
 
-function assertNoWireHitsUnrelatedParts(
+function assert_no_wire_hits_unrelated_parts(
   parts: readonly PlannedPart[],
   wires: readonly {
     readonly ends: readonly [string, string]
@@ -71,12 +66,12 @@ function assertNoWireHitsUnrelatedParts(
     const [fromId, toId] = wire.ends
     for (const part of parts) {
       if (part.scopedId === fromId || part.scopedId === toId) continue
-      assertWireAvoidsPart(wire.points, part)
+      assert_wire_avoids_part(wire.points, part)
     }
   }
 }
 
-function applyAllFixes(
+function apply_all_fixes(
   source: string,
   diagnostics: readonly Diagnostic[],
 ): string {
@@ -153,7 +148,7 @@ step "Persistence" focus=[api, db] wires=[api.db->db]
     expect(svg).not.toContain('id="req-arrow-accent"')
 
     // All parts & wires have data-bp-id / data-bp-wire
-    assertIdsInSvg(
+    assert_ids_in_svg(
       svg,
       scene.parts,
       scene.wires.map((w) => w.id),
@@ -235,9 +230,9 @@ mon -> host
     ).toHaveLength(0)
 
     const { scene } = result
-    const host = findPart(scene.parts, 'host')
-    const mon = findPart(scene.parts, 'mon')
-    const pool = findPart(scene.groups, 'pool')
+    const host = find_part(scene.parts, 'host')
+    const mon = find_part(scene.parts, 'mon')
+    const pool = find_part(scene.groups, 'pool')
 
     // pool sits cleanly to the right of host
     expect(pool.rect.x).toBeGreaterThan(host.rect.x + host.rect.w)
@@ -248,7 +243,7 @@ mon -> host
     expect(Math.abs(monCx - poolCx)).toBeLessThanOrEqual(20)
 
     // Wires do not intersect unrelated obstacle boxes
-    assertNoWireHitsUnrelatedParts(scene.parts, scene.wires)
+    assert_no_wire_hits_unrelated_parts(scene.parts, scene.wires)
   })
 
   test('3. isometric stack with nested row inside plate + vertical risers', () => {
@@ -285,10 +280,10 @@ top.jobs -> bottom.s3
     expect(scene.iso).toBe(true)
     expect(svg).toContain('is-iso')
 
-    const bottomPlate = findPart(scene.parts, 'bottom')
-    const topPlate = findPart(scene.parts, 'top')
-    const web = findPart(scene.parts, 'top.web')
-    const pg = findPart(scene.parts, 'bottom.pg')
+    const bottomPlate = find_part(scene.parts, 'bottom')
+    const topPlate = find_part(scene.parts, 'top')
+    const web = find_part(scene.parts, 'top.web')
+    const pg = find_part(scene.parts, 'bottom.pg')
 
     // Plates and nested children carry isometric plane transforms
     expect(bottomPlate.plane).toBeDefined()
@@ -358,9 +353,9 @@ lanes ticks=[0, 2, 4, 6, 8] {
     expect(svg).toContain('DNS')
     expect(svg).toContain('Execute')
 
-    const dns = findPart(scene.parts, 'dns')
-    const tls = findPart(scene.parts, 'tls')
-    const exec = findPart(scene.parts, 'exec')
+    const dns = find_part(scene.parts, 'dns')
+    const tls = find_part(scene.parts, 'tls')
+    const exec = find_part(scene.parts, 'exec')
     expect(tls.rect.x).toBeGreaterThan(dns.rect.x)
     expect(exec.rect.y).toBeGreaterThan(dns.rect.y)
   })
@@ -449,7 +444,7 @@ api.dbb -> db
       true,
     )
 
-    const healedDsl = applyAllFixes(brokenDsl, errors)
+    const healedDsl = apply_all_fixes(brokenDsl, errors)
     expect(healedDsl).toContain('client -> api.in')
     expect(healedDsl).toContain('api.db -> db')
 

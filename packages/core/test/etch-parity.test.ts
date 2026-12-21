@@ -5,14 +5,9 @@ import {
   colorClass,
   compileBlueprint,
   resolveColor,
-} from '#src/index.ts'
-import type {
-  BlueprintScene,
-  PlannedPart,
-  Point,
-  Rect,
-} from '#src/index.ts'
-import { segmentIntersectsRect } from '#src/route/geom.ts'
+} from '#src'
+import type { BlueprintScene, PlannedPart, Point, Rect } from '#src'
+import { segmentIntersectsRect } from '#src/route/geom'
 
 const ETCH_ISO_6TIER = `
 title "Etch 6-Tier Isometric Stack"
@@ -184,12 +179,12 @@ scene.draws -> stats.encode_ns "draw count"
 scene.instances -> stats.uploaded "staged bytes"
 `
 
-interface ParityFixture {
+interface _ParityFixture {
   readonly name: string
   readonly source: string
 }
 
-const FIXTURES: readonly ParityFixture[] = [
+const FIXTURES: readonly _ParityFixture[] = [
   { name: '1. Etch 6-Tier Isometric Stack', source: ETCH_ISO_6TIER },
   { name: '2. Etch 120Hz 3-Frame Timeline', source: ETCH_TIMELINE_120HZ },
   {
@@ -207,7 +202,7 @@ const FIXTURES: readonly ParityFixture[] = [
   },
 ]
 
-function pointInsideCanvas(pt: Point, scene: BlueprintScene): boolean {
+function point_inside_canvas(pt: Point, scene: BlueprintScene): boolean {
   return (
     pt[0] >= -0.5 &&
     pt[0] <= scene.width + 0.5 &&
@@ -216,7 +211,7 @@ function pointInsideCanvas(pt: Point, scene: BlueprintScene): boolean {
   )
 }
 
-function rectInsideCanvas(rect: Rect, scene: BlueprintScene): boolean {
+function rect_inside_canvas(rect: Rect, scene: BlueprintScene): boolean {
   return (
     rect.x >= -0.5 &&
     rect.y >= -0.5 &&
@@ -225,7 +220,7 @@ function rectInsideCanvas(rect: Rect, scene: BlueprintScene): boolean {
   )
 }
 
-function wireIntersectsOtherPart(
+function wire_intersects_other_part(
   points: readonly Point[],
   ends: readonly [string, string],
   parts: readonly PlannedPart[],
@@ -246,42 +241,48 @@ function wireIntersectsOtherPart(
   return undefined
 }
 
-function collectNonIsoWireIntersections(scene: BlueprintScene): string[] {
+function collect_non_iso_wire_intersections(
+  scene: BlueprintScene,
+): string[] {
   if (scene.iso) return []
   const hits: string[] = []
   for (const wire of scene.wires) {
     if (wire.curve === 'smooth') continue
-    const hit = wireIntersectsOtherPart(wire.points, wire.ends, scene.parts)
+    const hit = wire_intersects_other_part(
+      wire.points,
+      wire.ends,
+      scene.parts,
+    )
     if (hit) hits.push(`${wire.id} -> ${hit}`)
   }
   return hits
 }
 
-function collectPartClips(scene: BlueprintScene): string[] {
+function collect_part_clips(scene: BlueprintScene): string[] {
   return scene.parts
-    .filter((part) => !part.plane && !rectInsideCanvas(part.rect, scene))
+    .filter((part) => !part.plane && !rect_inside_canvas(part.rect, scene))
     .map((part) => `part:${part.scopedId}`)
 }
 
-function collectWireClips(scene: BlueprintScene): string[] {
+function collect_wire_clips(scene: BlueprintScene): string[] {
   return scene.wires
     .filter((wire) =>
-      wire.points.some((pt) => !pointInsideCanvas(pt, scene)),
+      wire.points.some((pt) => !point_inside_canvas(pt, scene)),
     )
     .map((wire) => `wire:${wire.id}`)
 }
 
-function collectFrameClips(scene: BlueprintScene): string[] {
+function collect_frame_clips(scene: BlueprintScene): string[] {
   return (scene.frames ?? [])
-    .filter((frame) => !rectInsideCanvas(frame.rect, scene))
+    .filter((frame) => !rect_inside_canvas(frame.rect, scene))
     .map((frame) => `frame:${frame.key}`)
 }
 
-function collectCanvasClips(scene: BlueprintScene): string[] {
+function collect_canvas_clips(scene: BlueprintScene): string[] {
   return [
-    ...collectPartClips(scene),
-    ...collectWireClips(scene),
-    ...collectFrameClips(scene),
+    ...collect_part_clips(scene),
+    ...collect_wire_clips(scene),
+    ...collect_frame_clips(scene),
   ]
 }
 
@@ -308,8 +309,8 @@ describe('Etch parity & geometric regression suite', () => {
       expect(errors).toHaveLength(0)
       expect(res.svg).toStartWith('<svg ')
       expect(res.svg).toEndWith('</svg>')
-      expect(collectNonIsoWireIntersections(res.scene)).toEqual([])
-      expect(collectCanvasClips(res.scene)).toEqual([])
+      expect(collect_non_iso_wire_intersections(res.scene)).toEqual([])
+      expect(collect_canvas_clips(res.scene)).toEqual([])
       expect(elapsedMs).toBeLessThan(10)
     })
   }

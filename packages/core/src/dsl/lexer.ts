@@ -3,10 +3,10 @@
  * `LineIndex` spans and error recovery.
  */
 
-import { LineIndex } from '#src/ir/index.ts'
-import type { Diagnostic } from '#src/ir/index.ts'
+import { LineIndex } from '#src/ir'
+import type { Diagnostic } from '#src/ir'
 
-import type { LexResult, Token, TokenKind } from './tokens.ts'
+import type { LexResult, Token, TokenKind } from './tokens'
 
 const CH_TAB = 9
 const CH_LF = 10
@@ -58,25 +58,25 @@ const ESCAPE_MAP: ReadonlyMap<number, string> = new Map([
   [CH_BSLASH, '\\'],
 ])
 
-function isDigit(code: number): boolean {
+function is_digit(code: number): boolean {
   return code >= CH_0 && code <= CH_9
 }
 
-function isAlpha(code: number): boolean {
+function is_alpha(code: number): boolean {
   const upper = code >= CH_A && code <= CH_Z
   const lower = code >= CH_LOWER_A && code <= CH_LOWER_Z
   return upper || lower || code === CH_UNDERSCORE
 }
 
-function isIdentChar(code: number): boolean {
-  return isAlpha(code) || isDigit(code)
+function is_ident_char(code: number): boolean {
+  return is_alpha(code) || is_digit(code)
 }
 
-function isHorizontalSpace(code: number): boolean {
+function is_horizontal_space(code: number): boolean {
   return code === CH_SPACE || code === CH_TAB || code === CH_CR
 }
 
-interface LexState {
+interface _LexState {
   readonly src: string
   readonly index: LineIndex
   readonly sourceName?: string
@@ -85,8 +85,8 @@ interface LexState {
   pos: number
 }
 
-function emitToken(
-  state: LexState,
+function emit_token(
+  state: _LexState,
   kind: TokenKind,
   value: string,
   start: number,
@@ -99,34 +99,34 @@ function emitToken(
   })
 }
 
-function skipComment(state: LexState): void {
+function skip_comment(state: _LexState): void {
   const { src } = state
   while (state.pos < src.length && src.charCodeAt(state.pos) !== CH_LF) {
     state.pos += 1
   }
 }
 
-function decodeEscape(code: number, raw: string): string {
+function decode_escape(code: number, raw: string): string {
   return ESCAPE_MAP.get(code) ?? raw
 }
 
-function readEscape(state: LexState): string {
+function read_escape(state: _LexState): string {
   state.pos += 1
   if (state.pos >= state.src.length) return '\\'
   const next = state.src.charCodeAt(state.pos)
   const raw = state.src[state.pos] ?? ''
   state.pos += 1
-  return decodeEscape(next, raw)
+  return decode_escape(next, raw)
 }
 
-function scanStringStep(state: LexState, ch: number): string {
-  if (ch === CH_BSLASH) return readEscape(state)
+function scan_string_step(state: _LexState, ch: number): string {
+  if (ch === CH_BSLASH) return read_escape(state)
   const char = state.src[state.pos] ?? ''
   state.pos += 1
   return char
 }
 
-function scanString(state: LexState, quote: number): void {
+function scan_string(state: _LexState, quote: number): void {
   const start = state.pos
   state.pos += 1
   let out = ''
@@ -135,18 +135,18 @@ function scanString(state: LexState, quote: number): void {
     const ch = state.src.charCodeAt(state.pos)
     if (ch === quote) {
       state.pos += 1
-      emitToken(state, 'string', out, start, state.pos)
+      emit_token(state, 'string', out, start, state.pos)
       return
     }
     if (ch === CH_LF) break
-    out += scanStringStep(state, ch)
+    out += scan_string_step(state, ch)
   }
 
-  emitUnterminatedString(state, quote, start, out)
+  emit_unterminated_string(state, quote, start, out)
 }
 
-function emitUnterminatedString(
-  state: LexState,
+function emit_unterminated_string(
+  state: _LexState,
   quote: number,
   start: number,
   out: string,
@@ -159,30 +159,30 @@ function emitUnterminatedString(
     span: state.index.span(start, state.pos, state.sourceName),
     hint: `close the string with ${quoteChar}`,
   })
-  emitToken(state, 'string', out, start, state.pos)
+  emit_token(state, 'string', out, start, state.pos)
 }
 
-function scanDigits(state: LexState): void {
+function scan_digits(state: _LexState): void {
   while (
     state.pos < state.src.length &&
-    isDigit(state.src.charCodeAt(state.pos))
+    is_digit(state.src.charCodeAt(state.pos))
   ) {
     state.pos += 1
   }
 }
 
-function scanNumber(state: LexState): void {
+function scan_number(state: _LexState): void {
   const start = state.pos
   if (state.src.charCodeAt(state.pos) === CH_MINUS) state.pos += 1
-  scanDigits(state)
+  scan_digits(state)
   const isFraction =
     state.src.charCodeAt(state.pos) === CH_DOT &&
-    isDigit(state.src.charCodeAt(state.pos + 1))
+    is_digit(state.src.charCodeAt(state.pos + 1))
   if (isFraction) {
     state.pos += 1
-    scanDigits(state)
+    scan_digits(state)
   }
-  emitToken(
+  emit_token(
     state,
     'number',
     state.src.slice(start, state.pos),
@@ -191,22 +191,22 @@ function scanNumber(state: LexState): void {
   )
 }
 
-function canContinueIdent(src: string, pos: number): boolean {
+function can_continue_ident(src: string, pos: number): boolean {
   const ch = src.charCodeAt(pos)
-  if (isIdentChar(ch)) return true
-  return ch === CH_MINUS && isIdentChar(src.charCodeAt(pos + 1))
+  if (is_ident_char(ch)) return true
+  return ch === CH_MINUS && is_ident_char(src.charCodeAt(pos + 1))
 }
 
-function scanIdent(state: LexState): void {
+function scan_ident(state: _LexState): void {
   const start = state.pos
   state.pos += 1
   while (
     state.pos < state.src.length &&
-    canContinueIdent(state.src, state.pos)
+    can_continue_ident(state.src, state.pos)
   ) {
     state.pos += 1
   }
-  emitToken(
+  emit_token(
     state,
     'ident',
     state.src.slice(start, state.pos),
@@ -215,57 +215,57 @@ function scanIdent(state: LexState): void {
   )
 }
 
-function scanMinus(state: LexState): void {
+function scan_minus(state: _LexState): void {
   const start = state.pos
   const next = state.src.charCodeAt(start + 1)
   if (next === CH_GT) {
     state.pos += 2
-    emitToken(state, 'arrow', '->', start, state.pos)
+    emit_token(state, 'arrow', '->', start, state.pos)
     return
   }
   if (next === CH_MINUS) {
     state.pos += 2
-    emitToken(state, 'arrow', '--', start, state.pos)
+    emit_token(state, 'arrow', '--', start, state.pos)
     return
   }
-  if (isDigit(next)) {
-    scanNumber(state)
+  if (is_digit(next)) {
+    scan_number(state)
     return
   }
-  reportUnexpected(state)
+  report_unexpected(state)
 }
 
-function scanLessThan(state: LexState): void {
+function scan_less_than(state: _LexState): void {
   const start = state.pos
   if (state.src.charCodeAt(start + 1) !== CH_MINUS) {
-    reportUnexpected(state)
+    report_unexpected(state)
     return
   }
   const isBoth = state.src.charCodeAt(start + 2) === CH_GT
   state.pos += isBoth ? 3 : 2
-  emitToken(state, 'arrow', isBoth ? '<->' : '<-', start, state.pos)
+  emit_token(state, 'arrow', isBoth ? '<->' : '<-', start, state.pos)
 }
 
-function scanDot(state: LexState): void {
+function scan_dot(state: _LexState): void {
   const start = state.pos
   if (state.src.charCodeAt(start + 1) === CH_DOT) {
     state.pos += 2
-    emitToken(state, 'range', '..', start, state.pos)
+    emit_token(state, 'range', '..', start, state.pos)
     return
   }
   state.pos += 1
-  emitToken(state, 'dot', '.', start, state.pos)
+  emit_token(state, 'dot', '.', start, state.pos)
 }
 
-function scanSlash(state: LexState): void {
+function scan_slash(state: _LexState): void {
   if (state.src.charCodeAt(state.pos + 1) === CH_SLASH) {
-    skipComment(state)
+    skip_comment(state)
     return
   }
-  reportUnexpected(state)
+  report_unexpected(state)
 }
 
-function reportUnexpected(state: LexState): void {
+function report_unexpected(state: _LexState): void {
   const start = state.pos
   const ch = state.src[start] ?? ''
   state.pos += 1
@@ -278,60 +278,60 @@ function reportUnexpected(state: LexState): void {
   })
 }
 
-function scanComplexToken(state: LexState, ch: number): void {
+function scan_complex_token(state: _LexState, ch: number): void {
   if (ch === CH_DQUOTE || ch === CH_SQUOTE) {
-    scanString(state, ch)
+    scan_string(state, ch)
     return
   }
   if (ch === CH_MINUS) {
-    scanMinus(state)
+    scan_minus(state)
     return
   }
   if (ch === CH_LT) {
-    scanLessThan(state)
+    scan_less_than(state)
     return
   }
-  scanRestToken(state, ch)
+  scan_rest_token(state, ch)
 }
 
-function scanRestToken(state: LexState, ch: number): void {
+function scan_rest_token(state: _LexState, ch: number): void {
   if (ch === CH_DOT) {
-    scanDot(state)
+    scan_dot(state)
     return
   }
   if (ch === CH_SLASH) {
-    scanSlash(state)
+    scan_slash(state)
     return
   }
-  if (isDigit(ch)) {
-    scanNumber(state)
+  if (is_digit(ch)) {
+    scan_number(state)
     return
   }
-  if (isAlpha(ch)) {
-    scanIdent(state)
+  if (is_alpha(ch)) {
+    scan_ident(state)
     return
   }
-  reportUnexpected(state)
+  report_unexpected(state)
 }
 
-function scanNext(state: LexState): void {
+function scan_next(state: _LexState): void {
   const ch = state.src.charCodeAt(state.pos)
-  if (isHorizontalSpace(ch)) {
+  if (is_horizontal_space(ch)) {
     state.pos += 1
     return
   }
   if (ch === CH_HASH) {
-    skipComment(state)
+    skip_comment(state)
     return
   }
   const simple = SINGLE_CHAR_TOKENS.get(ch)
   if (simple) {
     const start = state.pos
     state.pos += 1
-    emitToken(state, simple, state.src[start] ?? '', start, state.pos)
+    emit_token(state, simple, state.src[start] ?? '', start, state.pos)
     return
   }
-  scanComplexToken(state, ch)
+  scan_complex_token(state, ch)
 }
 
 /**
@@ -342,7 +342,7 @@ export function lexBlueprint(
   source: string,
   sourceName?: string,
 ): LexResult {
-  const state: LexState = {
+  const state: _LexState = {
     src: source,
     index: new LineIndex(source),
     sourceName,
@@ -352,9 +352,9 @@ export function lexBlueprint(
   }
 
   while (state.pos < source.length) {
-    scanNext(state)
+    scan_next(state)
   }
 
-  emitToken(state, 'eof', '', source.length, source.length)
+  emit_token(state, 'eof', '', source.length, source.length)
   return { tokens: state.tokens, diagnostics: state.diagnostics }
 }

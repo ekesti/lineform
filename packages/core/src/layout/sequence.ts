@@ -11,8 +11,8 @@ import type {
   ResolvedNode,
   ResolvedSequenceFrame,
   ResolvedWire,
-} from '#src/ir/index.ts'
-import { UNIT, optional } from '#src/route/index.ts'
+} from '#src/ir'
+import { UNIT, optional } from '#src/route'
 
 import type {
   MeasureContext,
@@ -21,8 +21,8 @@ import type {
   SequenceFrameLayoutSpec,
   SequenceLifelineSpec,
   SequenceWireLayoutSpec,
-} from './types.ts'
-import { wirePillWidthPx } from './wire-gap.ts'
+} from './types'
+import { wirePillWidthPx } from './wire-gap'
 
 const DEFAULT_PARTICIPANT_GAP = 3
 const FIRST_MSG_GAP = 1.5
@@ -36,7 +36,7 @@ const FRAME_BOTTOM_PAD = 0.75
 const FRAME_PAD_X = 1.2
 const LIFELINE_TAIL = 1
 
-interface ParticipantInfo {
+interface _ParticipantInfo {
   readonly index: number
   readonly node: ResolvedNode
   readonly measured: MeasuredNode
@@ -46,21 +46,21 @@ interface ParticipantInfo {
   readonly bottomY: number
 }
 
-interface FrameBranch {
+interface _FrameBranch {
   readonly frame: ResolvedSequenceFrame
   readonly label?: string
   readonly allWireIds: ReadonlySet<string>
-  readonly nested: readonly CombinedFrame[]
+  readonly nested: readonly _CombinedFrame[]
 }
 
-interface CombinedFrame {
+interface _CombinedFrame {
   readonly primary: ResolvedSequenceFrame
-  readonly branches: readonly FrameBranch[]
+  readonly branches: readonly _FrameBranch[]
   readonly allWireIds: ReadonlySet<string>
   readonly depth: number
 }
 
-function buildParticipantMap(
+function build_participant_map(
   children: readonly ResolvedNode[],
 ): Map<string, number> {
   const map = new Map<string, number>()
@@ -71,7 +71,7 @@ function buildParticipantMap(
   return map
 }
 
-function filterSequenceWires(
+function filter_sequence_wires(
   wires: readonly ResolvedWire[],
   partIndex: ReadonlyMap<string, number>,
 ): ResolvedWire[] {
@@ -80,7 +80,7 @@ function filterSequenceWires(
   )
 }
 
-function pairHalfWidth(
+function pair_half_width(
   measured: readonly MeasuredNode[],
   fromIdx: number,
   toIdx: number,
@@ -90,7 +90,7 @@ function pairHalfWidth(
   return (left + right) / 2
 }
 
-function wireRequiredGap(
+function wire_required_gap(
   wire: ResolvedWire,
   fromIdx: number,
   toIdx: number,
@@ -100,10 +100,10 @@ function wireRequiredGap(
   if (fromIdx === toIdx) {
     return SELF_LOOP_W + (wire.label ? pillU * 0.75 : 1)
   }
-  return Math.max(0, pillU - pairHalfWidth(measured, fromIdx, toIdx))
+  return Math.max(0, pillU - pair_half_width(measured, fromIdx, toIdx))
 }
 
-function bumpGapAt(
+function bump_gap_at(
   gaps: number[],
   slot: number,
   req: number,
@@ -112,7 +112,7 @@ function bumpGapAt(
   gaps[slot] = Math.max(gaps[slot] ?? baseGap, req)
 }
 
-function recordWireGapSlot(
+function record_wire_gap_slot(
   u: number,
   v: number,
   req: number,
@@ -121,14 +121,14 @@ function recordWireGapSlot(
 ): number {
   if (u === v) {
     if (u >= gaps.length) return req
-    bumpGapAt(gaps, u, req, baseGap)
+    bump_gap_at(gaps, u, req, baseGap)
     return 0
   }
-  if (Math.abs(u - v) === 1) bumpGapAt(gaps, Math.min(u, v), req, baseGap)
+  if (Math.abs(u - v) === 1) bump_gap_at(gaps, Math.min(u, v), req, baseGap)
   return 0
 }
 
-function computeParticipantGaps(
+function compute_participant_gaps(
   measured: readonly MeasuredNode[],
   wires: readonly ResolvedWire[],
   partIndex: ReadonlyMap<string, number>,
@@ -141,22 +141,22 @@ function computeParticipantGaps(
     const u = partIndex.get(wire.from.nodeId)
     const v = partIndex.get(wire.to.nodeId)
     if (u === undefined || v === undefined) continue
-    const req = wireRequiredGap(wire, u, v, measured)
+    const req = wire_required_gap(wire, u, v, measured)
     tailExtra = Math.max(
       tailExtra,
-      recordWireGapSlot(u, v, req, baseGap, gaps),
+      record_wire_gap_slot(u, v, req, baseGap, gaps),
     )
   }
   return { gaps, tailExtra }
 }
 
-function placeParticipants(
+function place_participants(
   measured: readonly MeasuredNode[],
   gaps: readonly number[],
-): { participants: ParticipantInfo[]; headerH: number; totalW: number } {
+): { participants: _ParticipantInfo[]; headerH: number; totalW: number } {
   let headerH = 0
   for (const m of measured) headerH = Math.max(headerH, m.h)
-  const participants: ParticipantInfo[] = []
+  const participants: _ParticipantInfo[] = []
   let cursorX = 0
   for (let i = 0; i < measured.length; i += 1) {
     const m = measured[i]
@@ -176,29 +176,29 @@ function placeParticipants(
   return { participants, headerH, totalW: cursorX }
 }
 
-function collectFrameWireIds(
+function collect_frame_wire_ids(
   frame: ResolvedSequenceFrame,
   out: Set<string>,
 ): void {
   for (const id of frame.wireIds) out.add(id)
-  for (const child of frame.frames) collectFrameWireIds(child, out)
+  for (const child of frame.frames) collect_frame_wire_ids(child, out)
 }
 
-function buildFrameBranch(
+function build_frame_branch(
   frame: ResolvedSequenceFrame,
   depth: number,
-): FrameBranch {
+): _FrameBranch {
   const allWireIds = new Set<string>()
-  collectFrameWireIds(frame, allWireIds)
+  collect_frame_wire_ids(frame, allWireIds)
   return {
     frame,
     ...optional('label', frame.label),
     allWireIds,
-    nested: groupFrames(frame.frames, depth + 1),
+    nested: group_frames(frame.frames, depth + 1),
   }
 }
 
-function mergeWireSets(branches: readonly FrameBranch[]): Set<string> {
+function merge_wire_sets(branches: readonly _FrameBranch[]): Set<string> {
   const out = new Set<string>()
   for (const br of branches) {
     for (const id of br.allWireIds) out.add(id)
@@ -206,19 +206,19 @@ function mergeWireSets(branches: readonly FrameBranch[]): Set<string> {
   return out
 }
 
-function appendGroupedFrame(
-  result: CombinedFrame[],
+function append_grouped_frame(
+  result: _CombinedFrame[],
   frame: ResolvedSequenceFrame,
   depth: number,
 ): void {
-  const branch = buildFrameBranch(frame, depth)
+  const branch = build_frame_branch(frame, depth)
   const prev = result.at(-1)
   if (frame.kind === 'else' && prev?.primary.kind === 'alt') {
     const branches = [...prev.branches, branch]
     result[result.length - 1] = {
       ...prev,
       branches,
-      allWireIds: mergeWireSets(branches),
+      allWireIds: merge_wire_sets(branches),
     }
     return
   }
@@ -230,18 +230,18 @@ function appendGroupedFrame(
   })
 }
 
-function groupFrames(
+function group_frames(
   frames: readonly ResolvedSequenceFrame[] | undefined,
   depth: number,
-): CombinedFrame[] {
-  const result: CombinedFrame[] = []
+): _CombinedFrame[] {
+  const result: _CombinedFrame[] = []
   for (const frame of frames ?? []) {
-    appendGroupedFrame(result, frame, depth)
+    append_grouped_frame(result, frame, depth)
   }
   return result
 }
 
-function indexWireOrder(
+function index_wire_order(
   wires: readonly ResolvedWire[],
 ): Map<string, number> {
   const map = new Map<string, number>()
@@ -252,7 +252,7 @@ function indexWireOrder(
   return map
 }
 
-function wireRangeForSet(
+function wire_range_for_set(
   ids: ReadonlySet<string>,
   order: ReadonlyMap<string, number>,
 ): { first: number; last: number } | undefined {
@@ -267,8 +267,8 @@ function wireRangeForSet(
   return last >= first ? { first, last } : undefined
 }
 
-interface FrameLayoutBounds {
-  readonly frame: CombinedFrame
+interface _FrameLayoutBounds {
+  readonly frame: _CombinedFrame
   readonly firstWire: number
   readonly lastWire: number
   readonly dividerWireIndices: readonly number[]
@@ -278,8 +278,8 @@ interface FrameLayoutBounds {
   dividerYs: number[]
 }
 
-function collectBranchDividers(
-  branches: readonly FrameBranch[],
+function collect_branch_dividers(
+  branches: readonly _FrameBranch[],
   order: ReadonlyMap<string, number>,
 ): { indices: number[]; labels: string[] } {
   const indices: number[] = []
@@ -287,7 +287,7 @@ function collectBranchDividers(
   for (let i = 1; i < branches.length; i += 1) {
     const br = branches[i]
     if (!br) continue
-    const range = wireRangeForSet(br.allWireIds, order)
+    const range = wire_range_for_set(br.allWireIds, order)
     if (range) {
       indices.push(range.first)
       labels.push(br.label ?? '')
@@ -296,15 +296,15 @@ function collectBranchDividers(
   return { indices, labels }
 }
 
-function flattenFrames(
-  combined: readonly CombinedFrame[],
+function flatten_frames(
+  combined: readonly _CombinedFrame[],
   order: ReadonlyMap<string, number>,
-  out: FrameLayoutBounds[],
+  out: _FrameLayoutBounds[],
 ): void {
   for (const item of combined) {
-    const range = wireRangeForSet(item.allWireIds, order)
+    const range = wire_range_for_set(item.allWireIds, order)
     if (range) {
-      const divs = collectBranchDividers(item.branches, order)
+      const divs = collect_branch_dividers(item.branches, order)
       out.push({
         frame: item,
         firstWire: range.first,
@@ -317,14 +317,14 @@ function flattenFrames(
       })
     }
     for (const br of item.branches) {
-      flattenFrames(br.nested, order, out)
+      flatten_frames(br.nested, order, out)
     }
   }
 }
 
-function openFramesAt(
+function open_frames_at(
   wireIdx: number,
-  frames: readonly FrameLayoutBounds[],
+  frames: readonly _FrameLayoutBounds[],
   cursorY: number,
 ): number {
   let y = cursorY
@@ -337,9 +337,9 @@ function openFramesAt(
   return y
 }
 
-function applyDividersAt(
+function apply_dividers_at(
   wireIdx: number,
-  frames: readonly FrameLayoutBounds[],
+  frames: readonly _FrameLayoutBounds[],
   cursorY: number,
 ): number {
   let y = cursorY
@@ -354,9 +354,9 @@ function applyDividersAt(
   return y
 }
 
-function closeFramesAt(
+function close_frames_at(
   wireIdx: number,
-  frames: readonly FrameLayoutBounds[],
+  frames: readonly _FrameLayoutBounds[],
   cursorY: number,
 ): number {
   let y = cursorY
@@ -370,9 +370,9 @@ function closeFramesAt(
   return y
 }
 
-function buildRowSpec(
+function build_row_spec(
   wire: ResolvedWire,
-  participants: readonly ParticipantInfo[],
+  participants: readonly _ParticipantInfo[],
   partIndex: ReadonlyMap<string, number>,
   y: number,
 ): SequenceWireLayoutSpec | undefined {
@@ -388,31 +388,31 @@ function buildRowSpec(
   }
 }
 
-function stepMessageRow(
+function step_message_row(
   wire: ResolvedWire,
   index: number,
-  participants: readonly ParticipantInfo[],
+  participants: readonly _ParticipantInfo[],
   partIndex: ReadonlyMap<string, number>,
-  frames: readonly FrameLayoutBounds[],
+  frames: readonly _FrameLayoutBounds[],
   cursorY: number,
   rows: SequenceWireLayoutSpec[],
 ): number {
-  const y = applyDividersAt(
+  const y = apply_dividers_at(
     index,
     frames,
-    openFramesAt(index, frames, cursorY),
+    open_frames_at(index, frames, cursorY),
   )
-  const row = buildRowSpec(wire, participants, partIndex, y)
+  const row = build_row_spec(wire, participants, partIndex, y)
   if (row) rows.push(row)
   const nextY = y + (row?.isSelf ? SELF_ROW_STEP : MSG_ROW_STEP)
-  return closeFramesAt(index, frames, nextY)
+  return close_frames_at(index, frames, nextY)
 }
 
-function assignMessageRows(
+function assign_message_rows(
   wires: readonly ResolvedWire[],
-  participants: readonly ParticipantInfo[],
+  participants: readonly _ParticipantInfo[],
   partIndex: ReadonlyMap<string, number>,
-  frames: readonly FrameLayoutBounds[],
+  frames: readonly _FrameLayoutBounds[],
   startY: number,
 ): { rows: SequenceWireLayoutSpec[]; endY: number } {
   const rows: SequenceWireLayoutSpec[] = []
@@ -420,7 +420,7 @@ function assignMessageRows(
   for (let i = 0; i < wires.length; i += 1) {
     const wire = wires[i]
     if (wire) {
-      cursorY = stepMessageRow(
+      cursorY = step_message_row(
         wire,
         i,
         participants,
@@ -434,7 +434,7 @@ function assignMessageRows(
   return { rows, endY: cursorY }
 }
 
-function extendSpanX(
+function extend_span_x(
   span: { minX: number; maxX: number },
   x: number,
   extraMax = 0,
@@ -443,37 +443,37 @@ function extendSpanX(
   span.maxX = Math.max(span.maxX, x + extraMax)
 }
 
-function lookupParticipant(
+function lookup_participant(
   nodeId: string,
-  participants: readonly ParticipantInfo[],
+  participants: readonly _ParticipantInfo[],
   partIndex: ReadonlyMap<string, number>,
-): ParticipantInfo | undefined {
+): _ParticipantInfo | undefined {
   const idx = partIndex.get(nodeId)
   return idx === undefined ? undefined : participants[idx]
 }
 
-function updateSpanWithWire(
+function update_span_with_wire(
   w: ResolvedWire,
-  participants: readonly ParticipantInfo[],
+  participants: readonly _ParticipantInfo[],
   partIndex: ReadonlyMap<string, number>,
   span: { minX: number; maxX: number },
 ): void {
-  const u = lookupParticipant(w.from.nodeId, participants, partIndex)
-  const v = lookupParticipant(w.to.nodeId, participants, partIndex)
-  if (u) extendSpanX(span, u.cx, u === v ? SELF_LOOP_W : 0)
-  if (v) extendSpanX(span, v.cx)
+  const u = lookup_participant(w.from.nodeId, participants, partIndex)
+  const v = lookup_participant(w.to.nodeId, participants, partIndex)
+  if (u) extend_span_x(span, u.cx, u === v ? SELF_LOOP_W : 0)
+  if (v) extend_span_x(span, v.cx)
 }
 
-function frameHorizontalSpan(
-  fb: FrameLayoutBounds,
+function frame_horizontal_span(
+  fb: _FrameLayoutBounds,
   wires: readonly ResolvedWire[],
-  participants: readonly ParticipantInfo[],
+  participants: readonly _ParticipantInfo[],
   partIndex: ReadonlyMap<string, number>,
 ): { minX: number; maxX: number } {
   const span = { minX: Infinity, maxX: -Infinity }
   for (const w of wires) {
     if (fb.frame.allWireIds.has(w.id)) {
-      updateSpanWithWire(w, participants, partIndex, span)
+      update_span_with_wire(w, participants, partIndex, span)
     }
   }
   const pad = FRAME_PAD_X + Math.max(0, 2 - fb.frame.depth) * 0.3
@@ -482,15 +482,15 @@ function frameHorizontalSpan(
   return { minX: left, maxX: right }
 }
 
-function buildPlannedFrames(
-  frames: readonly FrameLayoutBounds[],
+function build_planned_frames(
+  frames: readonly _FrameLayoutBounds[],
   wires: readonly ResolvedWire[],
-  participants: readonly ParticipantInfo[],
+  participants: readonly _ParticipantInfo[],
   partIndex: ReadonlyMap<string, number>,
   node: ResolvedContainerNode,
 ): SequenceFrameLayoutSpec[] {
   return frames.map((fb) => {
-    const { minX, maxX } = frameHorizontalSpan(
+    const { minX, maxX } = frame_horizontal_span(
       fb,
       wires,
       participants,
@@ -519,8 +519,8 @@ function buildPlannedFrames(
   })
 }
 
-function buildLifelines(
-  participants: readonly ParticipantInfo[],
+function build_lifelines(
+  participants: readonly _ParticipantInfo[],
   endY: number,
 ): SequenceLifelineSpec[] {
   return participants.map((p) => ({
@@ -533,7 +533,7 @@ function buildLifelines(
   }))
 }
 
-function computeTotalWidth(
+function compute_total_width(
   baseW: number,
   tailExtra: number,
   frames: readonly SequenceFrameLayoutSpec[],
@@ -559,24 +559,24 @@ export function measureSequence(
   if (measured.length === 0) {
     return { node, w: 0, h: 0, children: [] }
   }
-  const partIndex = buildParticipantMap(node.children)
-  const seqWires = filterSequenceWires(ctx.wires, partIndex)
+  const partIndex = build_participant_map(node.children)
+  const seqWires = filter_sequence_wires(ctx.wires, partIndex)
   const baseGap = node.gap ?? DEFAULT_PARTICIPANT_GAP
-  const { gaps, tailExtra } = computeParticipantGaps(
+  const { gaps, tailExtra } = compute_participant_gaps(
     measured,
     seqWires,
     partIndex,
     baseGap,
   )
-  const { participants, headerH, totalW } = placeParticipants(
+  const { participants, headerH, totalW } = place_participants(
     measured,
     gaps,
   )
-  const order = indexWireOrder(seqWires)
-  const combined = groupFrames(node.frames, 0)
-  const frameBounds: FrameLayoutBounds[] = []
-  flattenFrames(combined, order, frameBounds)
-  const { rows, endY } = assignMessageRows(
+  const order = index_wire_order(seqWires)
+  const combined = group_frames(node.frames, 0)
+  const frameBounds: _FrameLayoutBounds[] = []
+  flatten_frames(combined, order, frameBounds)
+  const { rows, endY } = assign_message_rows(
     seqWires,
     participants,
     partIndex,
@@ -584,8 +584,8 @@ export function measureSequence(
     headerH + FIRST_MSG_GAP,
   )
   const lifelineEndY = Math.max(headerH + 3, endY + LIFELINE_TAIL)
-  const lifelines = buildLifelines(participants, lifelineEndY)
-  const frames = buildPlannedFrames(
+  const lifelines = build_lifelines(participants, lifelineEndY)
+  const frames = build_planned_frames(
     frameBounds,
     seqWires,
     participants,
@@ -598,7 +598,7 @@ export function measureSequence(
     y: p.y,
     measured: p.measured,
   }))
-  const w = computeTotalWidth(totalW, tailExtra, frames)
+  const w = compute_total_width(totalW, tailExtra, frames)
   const h = node.size ? Math.max(node.size[1], lifelineEndY) : lifelineEndY
   return {
     node,

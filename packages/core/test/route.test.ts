@@ -13,8 +13,8 @@ import type {
   ResolvedShapeNode,
   ResolvedWire,
   ShapeKind,
-} from '#src/ir/index.ts'
-import { layoutBlueprint } from '#src/layout/index.ts'
+} from '#src/ir'
+import { layoutBlueprint } from '#src/layout'
 import {
   ISO_STORE_LIFT,
   MARGIN,
@@ -29,8 +29,8 @@ import {
   segmentRidesRectBorder,
   sidePoint,
   wirePillRect,
-} from '#src/route/index.ts'
-import { computeStraightOverlapAlong } from '#src/route/ports.ts'
+} from '#src/route'
+import { computeStraightOverlapAlong } from '#src/route/ports'
 
 const BASE_ANALYSIS: BlueprintAnalysis = {
   staticOnly: true,
@@ -107,13 +107,13 @@ function wire(
   }
 }
 
-function indexTree(
+function index_tree(
   nodes: readonly ResolvedNode[],
   map: Map<string, ResolvedNode>,
 ): void {
   for (const node of nodes) {
     map.set(node.scopedId, node)
-    indexTree(node.children, map)
+    index_tree(node.children, map)
   }
 }
 
@@ -122,7 +122,7 @@ function must<T>(value: T | undefined, label: string): T {
   return value
 }
 
-function makeAnalyzed(
+function make_analyzed(
   nodes: readonly ResolvedNode[],
   extra: {
     projection?: 'plan' | 'iso'
@@ -133,7 +133,7 @@ function makeAnalyzed(
   } = {},
 ): AnalyzedBlueprint {
   const nodeIndex = new Map<string, ResolvedNode>()
-  indexTree(nodes, nodeIndex)
+  index_tree(nodes, nodeIndex)
   const full = {
     projection: 'plan' as const,
     wires: [] as readonly ResolvedWire[],
@@ -166,7 +166,7 @@ function makeAnalyzed(
   }
 }
 
-function assertNoObstacleIntersections(
+function assert_no_obstacle_intersections(
   points: readonly Point[],
   obstacles: readonly Rect[],
 ): void {
@@ -212,7 +212,7 @@ describe('obstacle-aware orthogonal routing', () => {
       shape('b', 'box', { at: [14, 2], size: [4, 2] }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [wire('w1', 'a', 'b', { label: 'Bypass' })],
       }),
     )
@@ -223,7 +223,7 @@ describe('obstacle-aware orthogonal routing', () => {
       scene.parts.find((p) => p.scopedId === 'blocker'),
       'blocker',
     )
-    assertNoObstacleIntersections(w1.points, [blocker.rect])
+    assert_no_obstacle_intersections(w1.points, [blocker.rect])
     expect(w1.labelAt).toBeDefined()
   })
 
@@ -240,7 +240,7 @@ describe('obstacle-aware orthogonal routing', () => {
       obstacles,
     })
     expect(pts.length).toBeGreaterThan(2)
-    assertNoObstacleIntersections(pts, obstacles)
+    assert_no_obstacle_intersections(pts, obstacles)
   })
 
   test('avoids non-ancestor group frames while allowing internal group wires', () => {
@@ -257,7 +257,7 @@ describe('obstacle-aware orthogonal routing', () => {
       shape('dest', 'box', { at: [24, 2], size: [4, 2] }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('internal', 'gA.x', 'gA.y'),
           wire('around', 'gA.y', 'dest'),
@@ -277,7 +277,7 @@ describe('obstacle-aware orthogonal routing', () => {
       'gMid',
     )
     expect(internal.points).toHaveLength(2)
-    assertNoObstacleIntersections(around.points, [gMid.rect])
+    assert_no_obstacle_intersections(around.points, [gMid.rect])
   })
 
   test('wraps around source and target boxes for reverse-facing sides', () => {
@@ -286,7 +286,7 @@ describe('obstacle-aware orthogonal routing', () => {
       shape('b', 'box', { at: [10, 2], size: [4, 2] }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           {
             id: 'wrap',
@@ -302,7 +302,7 @@ describe('obstacle-aware orthogonal routing', () => {
     const [rawWrap] = scene.wires
     const wrap = must(rawWrap, 'wrap')
     expect(wrap.points.length).toBeGreaterThan(3)
-    assertNoObstacleIntersections(
+    assert_no_obstacle_intersections(
       wrap.points,
       scene.parts.map((p) => p.rect),
     )
@@ -314,7 +314,7 @@ describe('obstacle-aware orthogonal routing', () => {
       shape('b', 'box', { at: [10, 0], size: [4, 2] }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('w1', 'a', 'b', {
             via: [
@@ -340,7 +340,7 @@ describe('port positioning and automatic fan-out', () => {
       shape('t3', 'box', { at: [10, 10], size: [4, 2] }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('w1', 'hub', 't1'),
           wire('w2', 'hub', 't2'),
@@ -369,7 +369,7 @@ describe('port positioning and automatic fan-out', () => {
       }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           {
             id: 'w1',
@@ -418,7 +418,7 @@ describe('isometric risers', () => {
       { dz: 4 },
     )
     const scene = layoutBlueprint(
-      makeAnalyzed([stack], {
+      make_analyzed([stack], {
         projection: 'iso',
         wires: [wire('r1', 'high', 'low', { at: [3, 3], label: 'PCIe' })],
       }),
@@ -449,7 +449,7 @@ describe('isometric risers', () => {
       ],
     })
     const scene = layoutBlueprint(
-      makeAnalyzed([plate], {
+      make_analyzed([plate], {
         projection: 'iso',
         wires: [wire('bus', 'cpu', 'mem', { style: 'signal' })],
       }),
@@ -512,7 +512,7 @@ describe('semantic attachments (dim, note, mark)', () => {
     ]
 
     const scene = layoutBlueprint(
-      makeAnalyzed([root], { dims, notes, marks }),
+      make_analyzed([root], { dims, notes, marks }),
     )
     expect(scene.dims).toHaveLength(2)
     const [d1, d2] = scene.dims
@@ -562,7 +562,7 @@ describe('semantic attachments (dim, note, mark)', () => {
         accent: false,
       },
     ]
-    const scene = layoutBlueprint(makeAnalyzed([root], { dims }))
+    const scene = layoutBlueprint(make_analyzed([root], { dims }))
     const dim = must(scene.dims[0], 'dim')
     const edgeGroup = must(
       scene.groups.find((g) => g.scopedId === 'edge'),
@@ -595,7 +595,7 @@ describe('semantic attachments (dim, note, mark)', () => {
         n: '1',
       },
     ]
-    const scene = layoutBlueprint(makeAnalyzed([root], { notes }))
+    const scene = layoutBlueprint(make_analyzed([root], { notes }))
     const api = must(
       scene.parts.find((p) => p.scopedId === 'api'),
       'api',
@@ -613,7 +613,7 @@ describe('semantic attachments (dim, note, mark)', () => {
   })
 })
 
-function parseIsoPlaneProjector(
+function parse_iso_plane_projector(
   plane: string | undefined,
 ): (u: number, v: number) => Point {
   const src = must(plane, 'plane')
@@ -660,7 +660,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('w-dispatch', 'host', 'pool.w1', { label: 'dispatch' }),
           wire('w-health', 'monitor', 'host', { label: 'health' }),
@@ -723,7 +723,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('otlp', 'svc', 'db', { label: 'OTLP' }),
           wire('scrape', 'db', 'agent', { label: 'scrape' }),
@@ -742,7 +742,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       shape('dp', 'box', { at: [10, 3], size: [4, 2], label: 'Proxy' }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           {
             id: 'xds',
@@ -775,7 +775,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       shape('retry', 'box', { at: [4, 4], size: [4, 2], label: 'Retry' }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [wire('self', 'retry', 'retry', { label: 'backoff' })],
       }),
     )
@@ -797,7 +797,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       }),
     ])
     const orthoScene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('ab', 'a', 'b', { label: 'fault' }),
           wire('ba', 'b', 'a', { label: 'recover' }),
@@ -815,7 +815,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
     expect(Math.abs(o1Start[1] - o2Start[1])).toBeGreaterThan(10)
 
     const smoothScene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('s1', 'a', 'b', { label: 'fault', curve: 'smooth' }),
           wire('s2', 'b', 'a', { label: 'recover', curve: 'smooth' }),
@@ -836,7 +836,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       shape('a', 'box', { at: [2, 2], size: [8, 2] }),
     ])
     const dimScene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         dims: [
           {
             id: 'd-zero',
@@ -860,7 +860,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       shape('p2', 'box', { size: [8, 4], z: 8, label: 'Top' }),
     ])
     const isoScene = layoutBlueprint(
-      makeAnalyzed([isoStack], {
+      make_analyzed([isoStack], {
         projection: 'iso',
         notes: [
           {
@@ -909,7 +909,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
     })
     const st = container('st', 'stack', [lower, upper], { dz: 5 })
     const scene = layoutBlueprint(
-      makeAnalyzed([st], {
+      make_analyzed([st], {
         projection: 'iso',
         wires: [wire('r', 'api', 'pg', { style: 'signal' })],
       }),
@@ -979,7 +979,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       }),
     ])
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('q-w1', 'pool.q', 'pool.w1'),
           wire('q-w2', 'pool.q', 'pool.w2'),
@@ -1076,7 +1076,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       { gap: 2, align: 'center' },
     )
     const scene = layoutBlueprint(
-      makeAnalyzed([root], {
+      make_analyzed([root], {
         wires: [
           wire('w1', 'edge.waf', 'edge.cdn'),
           wire('w2', 'edge.cdn', 'edge.auth'),
@@ -1181,7 +1181,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
     })
     const st = container('st', 'stack', [bottom, top])
     const scene = layoutBlueprint(
-      makeAnalyzed([st], {
+      make_analyzed([st], {
         projection: 'iso',
         wires: [
           wire('w-pg', 'top.web', 'bottom.pg'),
@@ -1207,7 +1207,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       expect(p0[0]).toBeCloseTo(p1[0], 2)
       expect(p1[1]).toBeGreaterThan(p0[1])
       // Invert lifted top-face projection: [p1[0], p1[1] + liftPx] lies on store's plane inside store.rect
-      const project = parseIsoPlaneProjector(store.plane)
+      const project = parse_iso_plane_projector(store.plane)
       const [ox, oy] = project(0, 0)
       const [ax, ay] = project(1, 0)
       const [bx, by] = project(0, 1)

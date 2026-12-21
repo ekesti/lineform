@@ -9,7 +9,7 @@ import {
   COLOR_ALIASES,
   COLOR_NAMES,
   isValidColorValue,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 import type {
   ColorValue,
   Diagnostic,
@@ -19,9 +19,9 @@ import type {
   Span,
   StateKind,
   WireCurve,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
-import { findClosest } from './levenshtein.ts'
+import { findClosest } from './levenshtein'
 
 const VALID_CURVES: ReadonlySet<WireCurve> = new Set(['ortho', 'smooth'])
 
@@ -30,7 +30,7 @@ const VALID_STATES: ReadonlySet<StateKind> = new Set([
   'terminal',
 ])
 
-function buildEnumFix(
+function build_enum_fix(
   raw: string,
   suggestion: string | undefined,
   span: Span | undefined,
@@ -43,7 +43,7 @@ function buildEnumFix(
   }
 }
 
-function validateEnum<T extends string>(
+function validate_enum<T extends string>(
   raw: string | undefined,
   allowed: ReadonlySet<T>,
   label: string,
@@ -63,12 +63,12 @@ function validateEnum<T extends string>(
     message: `invalid ${label} '${raw}'`,
     span,
     hint,
-    fix: buildEnumFix(raw, suggestion, span),
+    fix: build_enum_fix(raw, suggestion, span),
   })
   return undefined
 }
 
-function suggestColor(raw: string): string | undefined {
+function suggest_color(raw: string): string | undefined {
   const lower = raw.trim().toLowerCase()
   return COLOR_ALIASES[lower] ?? findClosest(lower, COLOR_NAMES)
 }
@@ -85,7 +85,7 @@ export function validateColorValue(
 ): ColorValue | undefined {
   if (rawColor === undefined) return undefined
   if (isValidColorValue(rawColor)) return rawColor.trim()
-  const suggestion = suggestColor(rawColor)
+  const suggestion = suggest_color(rawColor)
   const hint = suggestion
     ? `did you mean '${suggestion}'?`
     : 'expected an ANSI color (black, red, green, yellow, blue, magenta, cyan, white), \'accent\', or a safe CSS color literal (e.g. "#e06c75")'
@@ -95,7 +95,7 @@ export function validateColorValue(
     message: `invalid ${label} '${rawColor}'`,
     span,
     hint,
-    fix: buildEnumFix(rawColor, suggestion, span),
+    fix: build_enum_fix(rawColor, suggestion, span),
   })
   return undefined
 }
@@ -121,7 +121,7 @@ export function resolveColorAndAccent(
   return color !== undefined ? { color, accent } : { accent }
 }
 
-function buildAllowedThemes(
+function build_allowed_themes(
   customThemeNames: ReadonlySet<string> | undefined,
 ): ReadonlySet<string> {
   if (!customThemeNames) return BUILTIN_THEME_SET as ReadonlySet<string>
@@ -139,8 +139,8 @@ export function validateThemeName(
   span?: Span,
 ): string | undefined {
   if (rawTheme === undefined) return undefined
-  const allowed = buildAllowedThemes(customThemeNames)
-  return validateEnum(rawTheme, allowed, 'theme', diagnostics, span)
+  const allowed = build_allowed_themes(customThemeNames)
+  return validate_enum(rawTheme, allowed, 'theme', diagnostics, span)
 }
 
 /**
@@ -151,7 +151,7 @@ export function resolveWireCurve(
   diagnostics: Diagnostic[],
   span?: Span,
 ): WireCurve | undefined {
-  return validateEnum(
+  return validate_enum(
     rawCurve,
     VALID_CURVES,
     'wire curve',
@@ -168,10 +168,10 @@ export function resolveStateKind(
   diagnostics: Diagnostic[],
   span?: Span,
 ): StateKind | undefined {
-  return validateEnum(rawState, VALID_STATES, 'state', diagnostics, span)
+  return validate_enum(rawState, VALID_STATES, 'state', diagnostics, span)
 }
 
-function splitFieldEntry(
+function split_field_entry(
   raw: string,
 ): readonly [string, string | undefined] {
   const idx = raw.indexOf(':')
@@ -179,12 +179,12 @@ function splitFieldEntry(
   return [raw.slice(0, idx).trim(), raw.slice(idx + 1).trim()]
 }
 
-function parseRecordField(
+function parse_record_field(
   raw: string,
   diagnostics: Diagnostic[],
   span?: Span,
 ): FieldEntry | undefined {
-  const [name, type] = splitFieldEntry(raw)
+  const [name, type] = split_field_entry(raw)
   if (!name) {
     diagnostics.push({
       code: 'BP2009',
@@ -198,19 +198,19 @@ function parseRecordField(
   return type ? { name, type } : { name }
 }
 
-function parsePositiveBits(raw: string | undefined): number | undefined {
+function parse_positive_bits(raw: string | undefined): number | undefined {
   if (!raw) return undefined
   const bits = Number(raw)
   return Number.isInteger(bits) && bits > 0 ? bits : undefined
 }
 
-function parsePacketField(
+function parse_packet_field(
   raw: string,
   diagnostics: Diagnostic[],
   span?: Span,
 ): FieldEntry | undefined {
-  const [name, bitsRaw] = splitFieldEntry(raw)
-  const bits = parsePositiveBits(bitsRaw)
+  const [name, bitsRaw] = split_field_entry(raw)
+  const bits = parse_positive_bits(bitsRaw)
   if (!name || bits === undefined) {
     diagnostics.push({
       code: 'BP2009',
@@ -235,13 +235,13 @@ export function parseShapeFields(
 ): readonly FieldEntry[] | undefined {
   if (!spec.fields?.length) return undefined
   const parser =
-    spec.shape === 'packet' ? parsePacketField : parseRecordField
+    spec.shape === 'packet' ? parse_packet_field : parse_record_field
   return spec.fields
     .map((raw) => parser(raw, diagnostics, span))
     .filter((entry): entry is FieldEntry => entry !== undefined)
 }
 
-function appendMissingFieldPorts(
+function append_missing_field_ports(
   fields: readonly FieldEntry[],
   headerRows: number,
   existing: Set<string>,
@@ -269,7 +269,7 @@ export function mergeRecordFieldPorts(
   if (spec.shape !== 'record' || !parsedFields?.length) return basePorts
   const existing = new Set(basePorts.map((port) => port.id))
   const out = [...basePorts]
-  appendMissingFieldPorts(
+  append_missing_field_ports(
     parsedFields,
     spec.label ? 1.25 : 0,
     existing,

@@ -14,7 +14,9 @@
   "type": "module",
   "sideEffects": false,
   "imports": {
-    "#src/*": "./src/*"
+    "#src": "./src/index.ts",
+    "#src/*.svelte": "./src/*.svelte",
+    "#src/*": "./src/*.ts"
   },
   "exports": {
     ".": "./src/index.ts",

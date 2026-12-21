@@ -3,9 +3,9 @@
  * (`BlueprintAnalysis`), and laid-out/routed scene (`BlueprintScene`).
  */
 
-import type { ColorValue } from './color.ts'
-import type { Diagnostic } from './diagnostics.ts'
-import type { Span } from './span.ts'
+import type { ColorValue } from './color'
+import type { Diagnostic } from './diagnostics'
+import type { Span } from './span'
 import type {
   Align,
   ArrowKind,
@@ -28,7 +28,7 @@ import type {
   Variant,
   WireCurve,
   WireStyle,
-} from './spec.ts'
+} from './spec'
 
 /**
  * Axis-aligned rectangle in SVG pixel coordinates.

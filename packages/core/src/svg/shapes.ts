@@ -8,26 +8,26 @@ import {
   colorStyleDeclaration,
   joinStyleDecls,
   withColorClasses,
-} from '../ir/index.ts'
-import type { PlannedPart, PlannedPort } from '../ir/index.ts'
+} from '../ir'
+import type { PlannedPart, PlannedPort } from '../ir'
 import {
   classNames,
   escapeXml,
   fmt,
   formatAttrs,
   sanitizeHref,
-} from './escape.ts'
-import { renderShapeBody } from './geometry.ts'
-import { isoPartLiftPx, renderIsoSlab, wrapIsoPlane } from './iso.ts'
-import { hashSeed, mulberry32 } from './sketch.ts'
+} from './escape'
+import { renderShapeBody } from './geometry'
+import { isoPartLiftPx, renderIsoSlab, wrapIsoPlane } from './iso'
+import { hashSeed, mulberry32 } from './sketch'
 import {
   renderGlyphText,
   renderLinkCue,
   renderNodeBadge,
   renderPartWords,
   resolveLabelPartAlign,
-} from './text.ts'
-import type { StyleVariantConfig } from './variants.ts'
+} from './text'
+import type { StyleVariantConfig } from './variants'
 
 /**
  * Contextual parameters passed to shape renderers.
@@ -49,7 +49,7 @@ export interface ShapeRenderContext {
 
 const MAX_AUTO_PORT_LABEL_LEN = 14
 
-function resolvePortLabelText(
+function resolve_port_label_text(
   port: PlannedPort,
   showLabels: boolean,
 ): string | undefined {
@@ -60,7 +60,7 @@ function resolvePortLabelText(
     : undefined
 }
 
-function portLabelOffset(port: PlannedPort): {
+function port_label_offset(port: PlannedPort): {
   readonly x: number
   readonly y: number
   readonly anchor: 'start' | 'end'
@@ -72,12 +72,15 @@ function portLabelOffset(port: PlannedPort): {
   return { x: px + 5, y: py + 7, anchor: 'start' }
 }
 
-function renderSinglePort(port: PlannedPort, showLabels: boolean): string {
+function render_single_port(
+  port: PlannedPort,
+  showLabels: boolean,
+): string {
   const [px, py] = port.at
   const pin = `<circle class="bp-port-pin" cx="${fmt(px)}" cy="${fmt(py)}" r="2.6" data-bp-port="${escapeXml(port.id)}" />`
-  const text = resolvePortLabelText(port, showLabels)
+  const text = resolve_port_label_text(port, showLabels)
   if (!text) return pin
-  const pos = portLabelOffset(port)
+  const pos = port_label_offset(port)
   const lbl = renderGlyphText({
     text,
     x: pos.x,
@@ -88,18 +91,18 @@ function renderSinglePort(port: PlannedPort, showLabels: boolean): string {
   return `<g class="bp-port">${pin}${lbl}</g>`
 }
 
-function renderPorts(part: PlannedPart, ctx: ShapeRenderContext): string {
+function render_ports(part: PlannedPart, ctx: ShapeRenderContext): string {
   if (part.ports.length === 0) return ''
   const showLabels =
     ctx.portLabels !== false &&
     part.portLabels !== false &&
     part.shape !== 'record'
   return part.ports
-    .map((port) => renderSinglePort(port, showLabels))
+    .map((port) => render_single_port(port, showLabels))
     .join('')
 }
 
-function regionBorderFlags(
+function region_border_flags(
   part: PlannedPart,
 ): readonly (readonly [string, boolean])[] {
   if (part.shape !== 'region') return []
@@ -111,14 +114,14 @@ function regionBorderFlags(
   ]
 }
 
-function partClasses(part: PlannedPart, ctx: ShapeRenderContext): string {
+function part_classes(part: PlannedPart, ctx: ShapeRenderContext): string {
   const base = withColorClasses(
     ['bp-part', `is-${part.shape}`, `fill-${part.fill}`],
     part.color,
     part.accent,
   )
   return classNames(base, [
-    ...regionBorderFlags(part),
+    ...region_border_flags(part),
     ['is-state-initial', part.state === 'initial'],
     ['is-state-terminal', part.state === 'terminal'],
     ['is-lit', ctx.lit],
@@ -129,7 +132,7 @@ function partClasses(part: PlannedPart, ctx: ShapeRenderContext): string {
   ])
 }
 
-function partStyleAttr(
+function part_style_attr(
   part: PlannedPart,
   ctx: ShapeRenderContext,
 ): string | undefined {
@@ -140,12 +143,12 @@ function partStyleAttr(
   )
 }
 
-function partAriaLabel(part: PlannedPart): string {
+function part_aria_label(part: PlannedPart): string {
   const name = part.label ?? part.shortId ?? part.scopedId
   return part.note ? `${name} — ${part.note}` : name
 }
 
-function labelAnchorX(
+function label_anchor_x(
   part: PlannedPart,
   anchor: 'start' | 'middle' | 'end',
 ): number {
@@ -154,21 +157,21 @@ function labelAnchorX(
   return part.rect.x
 }
 
-function renderLabelPart(
+function render_label_part(
   part: PlannedPart,
   ctx: ShapeRenderContext,
 ): string {
   const attrs = formatAttrs({
-    'class': partClasses(part, ctx),
+    'class': part_classes(part, ctx),
     'data-bp-id': part.scopedId,
     'data-bp-shape': part.shape,
     'data-bp-layer': part.layer,
-    'style': partStyleAttr(part, ctx),
+    'style': part_style_attr(part, ctx),
   })
   const anchor = resolveLabelPartAlign(part)
   const body = renderGlyphText({
     text: part.label ?? '',
-    x: labelAnchorX(part, anchor),
+    x: label_anchor_x(part, anchor),
     y: part.rect.y + part.rect.h / 2,
     className: 'bp-lane',
     anchor,
@@ -176,13 +179,13 @@ function renderLabelPart(
   return `<g${attrs}>${wrapIsoPlane(body, part.plane)}</g>`
 }
 
-function wrapHref(body: string, safeHref: string | undefined): string {
+function wrap_href(body: string, safeHref: string | undefined): string {
   return safeHref
     ? `<a class="bp-href" href="${escapeXml(safeHref)}">${body}</a>`
     : body
 }
 
-function renderPartInner(
+function render_part_inner(
   part: PlannedPart,
   ctx: ShapeRenderContext,
   safeHref: string | undefined,
@@ -192,7 +195,7 @@ function renderPartInner(
     prefix: ctx.prefix,
     variant: ctx.variant,
   }
-  const ports = renderPorts(part, ctx)
+  const ports = render_ports(part, ctx)
   const cue = safeHref ? renderLinkCue(part.rect, Boolean(part.badge)) : ''
   const badge = renderNodeBadge(part)
   const planeContent = `${renderShapeBody(part, geomCtx, rand)}${renderPartWords(part)}${cue}${badge}${ports}`
@@ -201,7 +204,7 @@ function renderPartInner(
     part.plane,
     isoPartLiftPx(part),
   )
-  return wrapHref(`${renderIsoSlab(part)}${faceGroup}`, safeHref)
+  return wrap_href(`${renderIsoSlab(part)}${faceGroup}`, safeHref)
 }
 
 /**
@@ -212,19 +215,19 @@ export function renderPart(
   part: PlannedPart,
   ctx: ShapeRenderContext,
 ): string {
-  if (part.shape === 'label') return renderLabelPart(part, ctx)
+  if (part.shape === 'label') return render_label_part(part, ctx)
   const rand = mulberry32(hashSeed(ctx.seed, part.key))
   const safeHref = sanitizeHref(part.href)
-  const inner = renderPartInner(part, ctx, safeHref, rand)
+  const inner = render_part_inner(part, ctx, safeHref, rand)
   const attrs = formatAttrs({
-    'class': partClasses(part, ctx),
+    'class': part_classes(part, ctx),
     'data-bp-id': part.scopedId,
     'data-bp-shape': part.shape,
     'data-bp-layer': part.layer,
     'tabindex': 0,
     'role': safeHref ? 'link' : 'group',
-    'aria-label': partAriaLabel(part),
-    'style': partStyleAttr(part, ctx),
+    'aria-label': part_aria_label(part),
+    'style': part_style_attr(part, ctx),
   })
   return `<g${attrs}>${inner}</g>`
 }

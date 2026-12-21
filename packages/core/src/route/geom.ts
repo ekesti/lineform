@@ -3,7 +3,7 @@
  * shared by the Blueprint layout engine and orthogonal/isometric router.
  */
 
-import type { Point, Rect, Side } from '#src/ir/index.ts'
+import type { Point, Rect, Side } from '#src/ir'
 
 /**
  * One grid unit, in SVG pixels.
@@ -104,10 +104,10 @@ export function isoScreenRect(
     isoPoint([x0, y1], z, origin),
     isoPoint([x1, y1], z, origin),
   ]
-  return pointsBoundingRect(corners, dropPx, liftPx)
+  return points_bounding_rect(corners, dropPx, liftPx)
 }
 
-function pointsBoundingRect(
+function points_bounding_rect(
   points: readonly Point[],
   dropPx: number,
   liftPx: number,
@@ -210,20 +210,24 @@ export function formatPoint(point: Point): string {
   return `${round(point[0])} ${round(point[1])}`
 }
 
-function moveToward(from: Point, to: Point, length: number): Point {
+function move_toward(from: Point, to: Point, length: number): Point {
   const total = distance(from, to)
   const t = total === 0 ? 0 : Math.min(1, length / total)
   return lerp(from, to, t)
 }
 
-function cornerSegment(before: Point, corner: Point, after: Point): string {
+function corner_segment(
+  before: Point,
+  corner: Point,
+  after: Point,
+): string {
   const radius = Math.min(
     CORNER,
     distance(before, corner) / 2,
     distance(corner, after) / 2,
   )
-  const p1 = formatPoint(moveToward(corner, before, radius))
-  const p2 = formatPoint(moveToward(corner, after, radius))
+  const p1 = formatPoint(move_toward(corner, before, radius))
+  const p2 = formatPoint(move_toward(corner, after, radius))
   return `L ${p1} Q ${formatPoint(corner)} ${p2}`
 }
 
@@ -240,13 +244,16 @@ export function optional<Key extends string, Value>(
     : ({ [key]: value } as Record<Key, Value>)
 }
 
-function roundedSegments(points: readonly Point[], first: Point): string[] {
+function rounded_segments(
+  points: readonly Point[],
+  first: Point,
+): string[] {
   const out: string[] = []
   for (let i = 1; i < points.length - 1; i += 1) {
     const before = points[i - 1] ?? first
     const corner = points[i] ?? first
     const after = points[i + 1] ?? corner
-    out.push(cornerSegment(before, corner, after))
+    out.push(corner_segment(before, corner, after))
   }
   return out
 }
@@ -259,7 +266,7 @@ export function roundedPath(points: readonly Point[]): string {
   if (!first) return ''
   if (points.length === 1) return `M ${formatPoint(first)}`
   const last = points.at(-1) ?? first
-  const middle = roundedSegments(points, first)
+  const middle = rounded_segments(points, first)
   return [
     `M ${formatPoint(first)}`,
     ...middle,
@@ -287,7 +294,7 @@ export function pointInRect(point: Point, rect: Rect, pad = 0): boolean {
   return inX && inY
 }
 
-function rangesOverlap(
+function ranges_overlap(
   a0: number,
   a1: number,
   b0: number,
@@ -299,7 +306,7 @@ function rangesOverlap(
   return hi > b0 + eps && lo < b1 - eps
 }
 
-function horizontalHitsRect(
+function horizontal_hits_rect(
   a: Point,
   b: Point,
   rect: Rect,
@@ -307,10 +314,10 @@ function horizontalHitsRect(
 ): boolean {
   const [, y] = a
   if (y <= rect.y + eps || y >= rect.y + rect.h - eps) return false
-  return rangesOverlap(a[0], b[0], rect.x, rect.x + rect.w, eps)
+  return ranges_overlap(a[0], b[0], rect.x, rect.x + rect.w, eps)
 }
 
-function verticalHitsRect(
+function vertical_hits_rect(
   a: Point,
   b: Point,
   rect: Rect,
@@ -318,7 +325,7 @@ function verticalHitsRect(
 ): boolean {
   const [x] = a
   if (x <= rect.x + eps || x >= rect.x + rect.w - eps) return false
-  return rangesOverlap(a[1], b[1], rect.y, rect.y + rect.h, eps)
+  return ranges_overlap(a[1], b[1], rect.y, rect.y + rect.h, eps)
 }
 
 /**
@@ -332,15 +339,15 @@ export function segmentIntersectsRect(
   eps = 0.5,
 ): boolean {
   if (Math.abs(a[1] - b[1]) <= 0.01) {
-    return horizontalHitsRect(a, b, rect, eps)
+    return horizontal_hits_rect(a, b, rect, eps)
   }
   if (Math.abs(a[0] - b[0]) <= 0.01) {
-    return verticalHitsRect(a, b, rect, eps)
+    return vertical_hits_rect(a, b, rect, eps)
   }
-  return diagonalHitsRect(a, b, rect, eps)
+  return diagonal_hits_rect(a, b, rect, eps)
 }
 
-function clipSlab(
+function clip_slab(
   p0: number,
   delta: number,
   minB: number,
@@ -357,7 +364,7 @@ function clipSlab(
   return bounds[0] < bounds[1]
 }
 
-function diagonalHitsRect(
+function diagonal_hits_rect(
   a: Point,
   b: Point,
   rect: Rect,
@@ -366,7 +373,7 @@ function diagonalHitsRect(
   const bounds: [number, number] = [0, 1]
   const dx = b[0] - a[0]
   const dy = b[1] - a[1]
-  const okX = clipSlab(
+  const okX = clip_slab(
     a[0],
     dx,
     rect.x + eps,
@@ -374,7 +381,7 @@ function diagonalHitsRect(
     bounds,
   )
   if (!okX) return false
-  return clipSlab(a[1], dy, rect.y + eps, rect.y + rect.h - eps, bounds)
+  return clip_slab(a[1], dy, rect.y + eps, rect.y + rect.h - eps, bounds)
 }
 
 /**
@@ -397,7 +404,7 @@ const CHAR_WIDTH_FACTOR: Readonly<Record<string, number>> =
   ])
 const UPPERCASE_CHAR_RE = /^[A-Z]$/
 
-function proportionalCharFactor(ch: string): number {
+function proportional_char_factor(ch: string): number {
   const mapped = CHAR_WIDTH_FACTOR[ch]
   if (mapped !== undefined) return mapped
   return UPPERCASE_CHAR_RE.test(ch) ? 0.69 : 0.57
@@ -417,7 +424,7 @@ export function estimateTextWidthPx(
   if (mono) return text.length * fontSize * 0.62
   let units = 0
   for (const ch of text) {
-    units += proportionalCharFactor(ch)
+    units += proportional_char_factor(ch)
   }
   return units * fontSize
 }
@@ -465,7 +472,7 @@ export function segmentNearRectBorder(
   return segmentIntersectsRect(a, b, inflateRect(rect, clearance), 0.1)
 }
 
-function isNearEitherEdge(
+function is_near_either_edge(
   coord: number,
   lo: number,
   hi: number,
@@ -476,16 +483,16 @@ function isNearEitherEdge(
   )
 }
 
-function verticalRidesRectBorder(
+function vertical_rides_rect_border(
   a: Point,
   b: Point,
   rect: Rect,
   clearance: number,
 ): boolean {
-  if (!isNearEitherEdge(a[0], rect.x, rect.x + rect.w, clearance)) {
+  if (!is_near_either_edge(a[0], rect.x, rect.x + rect.w, clearance)) {
     return false
   }
-  return rangesOverlap(
+  return ranges_overlap(
     a[1],
     b[1],
     rect.y - clearance,
@@ -494,16 +501,16 @@ function verticalRidesRectBorder(
   )
 }
 
-function horizontalRidesRectBorder(
+function horizontal_rides_rect_border(
   a: Point,
   b: Point,
   rect: Rect,
   clearance: number,
 ): boolean {
-  if (!isNearEitherEdge(a[1], rect.y, rect.y + rect.h, clearance)) {
+  if (!is_near_either_edge(a[1], rect.y, rect.y + rect.h, clearance)) {
     return false
   }
-  return rangesOverlap(
+  return ranges_overlap(
     a[0],
     b[0],
     rect.x - clearance,
@@ -524,19 +531,19 @@ export function segmentRidesRectBorder(
   clearance = 14,
 ): boolean {
   if (Math.abs(a[0] - b[0]) <= 0.5) {
-    return verticalRidesRectBorder(a, b, rect, clearance)
+    return vertical_rides_rect_border(a, b, rect, clearance)
   }
   if (Math.abs(a[1] - b[1]) <= 0.5) {
-    return horizontalRidesRectBorder(a, b, rect, clearance)
+    return horizontal_rides_rect_border(a, b, rect, clearance)
   }
   return false
 }
 
-function orient2d(a: Point, b: Point, c: Point): number {
+function orient_2d(a: Point, b: Point, c: Point): number {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
 
-function sharesEndpoint(
+function shares_endpoint(
   a1: Point,
   a2: Point,
   b1: Point,
@@ -550,32 +557,32 @@ function sharesEndpoint(
   )
 }
 
-function sameCoord(a: number, b: number, c: number, d: number): boolean {
+function same_coord(a: number, b: number, c: number, d: number): boolean {
   return Math.abs(a - c) < 1 && Math.abs(b - d) < 1
 }
 
-function collinearSegmentsOverlap(
+function collinear_segments_overlap(
   a1: Point,
   a2: Point,
   b1: Point,
   b2: Point,
 ): boolean {
-  const sameX = sameCoord(a1[0], a2[0], b1[0], b2[0])
-  if (sameX) return rangesOverlap(a1[1], a2[1], b1[1], b2[1], 0.5)
-  const sameY = sameCoord(a1[1], a2[1], b1[1], b2[1])
-  return sameY && rangesOverlap(a1[0], a2[0], b1[0], b2[0], 0.5)
+  const sameX = same_coord(a1[0], a2[0], b1[0], b2[0])
+  if (sameX) return ranges_overlap(a1[1], a2[1], b1[1], b2[1], 0.5)
+  const sameY = same_coord(a1[1], a2[1], b1[1], b2[1])
+  return sameY && ranges_overlap(a1[0], a2[0], b1[0], b2[0], 0.5)
 }
 
-function strictSegmentsCross(
+function strict_segments_cross(
   a1: Point,
   a2: Point,
   b1: Point,
   b2: Point,
 ): boolean {
-  const o1 = orient2d(a1, a2, b1)
-  const o2 = orient2d(a1, a2, b2)
-  const o3 = orient2d(b1, b2, a1)
-  const o4 = orient2d(b1, b2, a2)
+  const o1 = orient_2d(a1, a2, b1)
+  const o2 = orient_2d(a1, a2, b2)
+  const o3 = orient_2d(b1, b2, a1)
+  const o4 = orient_2d(b1, b2, a2)
   return o1 * o2 < -0.5 && o3 * o4 < -0.5
 }
 
@@ -589,11 +596,12 @@ export function segmentsCross(
   b1: Point,
   b2: Point,
 ): boolean {
-  if (sharesEndpoint(a1, a2, b1, b2)) return false
-  if (strictSegmentsCross(a1, a2, b1, b2)) return true
+  if (shares_endpoint(a1, a2, b1, b2)) return false
+  if (strict_segments_cross(a1, a2, b1, b2)) return true
   const collinear =
-    Math.abs(orient2d(a1, a2, b1)) < 1 && Math.abs(orient2d(a1, a2, b2)) < 1
-  return collinear && collinearSegmentsOverlap(a1, a2, b1, b2)
+    Math.abs(orient_2d(a1, a2, b1)) < 1 &&
+    Math.abs(orient_2d(a1, a2, b2)) < 1
+  return collinear && collinear_segments_overlap(a1, a2, b1, b2)
 }
 
 /**
@@ -602,11 +610,11 @@ export function segmentsCross(
  */
 export function simplifyPolyline(points: readonly Point[]): Point[] {
   if (points.length <= 2) return [...points]
-  const deduped = dedupePoints(points)
-  return dropCollinear(deduped)
+  const deduped = dedupe_points(points)
+  return drop_collinear(deduped)
 }
 
-function dedupePoints(points: readonly Point[]): Point[] {
+function dedupe_points(points: readonly Point[]): Point[] {
   const out: Point[] = []
   for (const pt of points) {
     const prev = out.at(-1)
@@ -617,38 +625,38 @@ function dedupePoints(points: readonly Point[]): Point[] {
   return out
 }
 
-function isCollinear(a: Point, b: Point, c: Point): boolean {
+function is_collinear(a: Point, b: Point, c: Point): boolean {
   const sameX = Math.abs(a[0] - b[0]) < 0.01 && Math.abs(b[0] - c[0]) < 0.01
   const sameY = Math.abs(a[1] - b[1]) < 0.01 && Math.abs(b[1] - c[1]) < 0.01
   return sameX || sameY
 }
 
-function pushIfCorner(
+function push_if_corner(
   out: Point[],
   curr: Point | undefined,
   next: Point | undefined,
 ): void {
   const prev = out.at(-1)
-  if (prev && curr && next && !isCollinear(prev, curr, next)) {
+  if (prev && curr && next && !is_collinear(prev, curr, next)) {
     out.push(curr)
   }
 }
 
-function collectNonCollinear(
+function collect_non_collinear(
   points: readonly Point[],
   first: Point,
 ): Point[] {
   const out: Point[] = [first]
   for (let i = 1; i < points.length - 1; i += 1) {
-    pushIfCorner(out, points[i], points[i + 1])
+    push_if_corner(out, points[i], points[i + 1])
   }
   return out
 }
 
-function dropCollinear(points: readonly Point[]): Point[] {
+function drop_collinear(points: readonly Point[]): Point[] {
   const [first] = points
   if (!first || points.length <= 2) return [...points]
-  const out = collectNonCollinear(points, first)
+  const out = collect_non_collinear(points, first)
   const last = points.at(-1)
   if (last) out.push(last)
   return out

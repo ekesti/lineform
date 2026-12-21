@@ -3,37 +3,29 @@
  * and optional `wrap`.
  */
 
-import type {
-  Align,
-  Justify,
-  ResolvedContainerNode,
-} from '#src/ir/index.ts'
+import type { Align, Justify, ResolvedContainerNode } from '#src/ir'
 
-import type {
-  MeasureContext,
-  MeasuredChild,
-  MeasuredNode,
-} from './types.ts'
-import { buildLabeledPairGaps, pairGapBetween } from './wire-gap.ts'
+import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
+import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
 
 const DEFAULT_GAP = 2
 const DEFAULT_WRAP_LIMIT = 24
 
-interface LineItem {
+interface _LineItem {
   readonly index: number
   readonly measured: MeasuredNode
   readonly main: number
   readonly cross: number
 }
 
-interface Line {
-  readonly items: readonly LineItem[]
+interface _Line {
+  readonly items: readonly _LineItem[]
   readonly gaps: readonly number[]
   readonly mainSum: number
   readonly crossMax: number
 }
 
-function dimsFor(
+function dims_for(
   measured: MeasuredNode,
   isRow: boolean,
 ): { main: number; cross: number } {
@@ -42,13 +34,13 @@ function dimsFor(
     : { main: measured.h, cross: measured.w }
 }
 
-function wrapLimit(node: ResolvedContainerNode, isRow: boolean): number {
+function wrap_limit(node: ResolvedContainerNode, isRow: boolean): number {
   if (node.size) return isRow ? node.size[0] : node.size[1]
   return node.cols ? node.cols * 6 : DEFAULT_WRAP_LIMIT
 }
 
-function computeLineGaps(
-  items: readonly LineItem[],
+function compute_line_gaps(
+  items: readonly _LineItem[],
   gap: number,
   pairGaps: ReadonlyMap<string, number>,
 ): number[] {
@@ -61,12 +53,12 @@ function computeLineGaps(
   return gaps
 }
 
-function flushLine(
-  items: LineItem[],
+function flush_line(
+  items: _LineItem[],
   gap: number,
   pairGaps: ReadonlyMap<string, number>,
-): Line {
-  const gaps = computeLineGaps(items, gap, pairGaps)
+): _Line {
+  const gaps = compute_line_gaps(items, gap, pairGaps)
   let mainSum = 0
   let crossMax = 0
   for (const item of items) {
@@ -77,7 +69,7 @@ function flushLine(
   return { items, gaps, mainSum, crossMax }
 }
 
-function canFitInLine(
+function can_fit_in_line(
   currLen: number,
   currMain: number,
   itemMain: number,
@@ -88,9 +80,9 @@ function canFitInLine(
   return currMain + nextGap + itemMain <= limit
 }
 
-function nextBucketGap(
-  bucket: readonly LineItem[],
-  item: LineItem,
+function next_bucket_gap(
+  bucket: readonly _LineItem[],
+  item: _LineItem,
   gap: number,
   pairGaps: ReadonlyMap<string, number>,
 ): number {
@@ -99,43 +91,45 @@ function nextBucketGap(
   return pairGapBetween(prev.index, item.index, gap, pairGaps)
 }
 
-function buildWrappedLines(
-  items: readonly LineItem[],
+function build_wrapped_lines(
+  items: readonly _LineItem[],
   gap: number,
   limit: number,
   pairGaps: ReadonlyMap<string, number>,
-): Line[] {
-  const lines: Line[] = []
-  let bucket: LineItem[] = []
+): _Line[] {
+  const lines: _Line[] = []
+  let bucket: _LineItem[] = []
   let currMain = 0
   for (const item of items) {
-    const stepGap = nextBucketGap(bucket, item, gap, pairGaps)
-    if (!canFitInLine(bucket.length, currMain, item.main, stepGap, limit)) {
-      lines.push(flushLine(bucket, gap, pairGaps))
+    const stepGap = next_bucket_gap(bucket, item, gap, pairGaps)
+    if (
+      !can_fit_in_line(bucket.length, currMain, item.main, stepGap, limit)
+    ) {
+      lines.push(flush_line(bucket, gap, pairGaps))
       bucket = []
       currMain = 0
     }
-    const addedGap = nextBucketGap(bucket, item, gap, pairGaps)
+    const addedGap = next_bucket_gap(bucket, item, gap, pairGaps)
     currMain += addedGap + item.main
     bucket.push(item)
   }
-  if (bucket.length > 0) lines.push(flushLine(bucket, gap, pairGaps))
+  if (bucket.length > 0) lines.push(flush_line(bucket, gap, pairGaps))
   return lines
 }
 
-function buildLines(
+function build_lines(
   node: ResolvedContainerNode,
-  items: readonly LineItem[],
+  items: readonly _LineItem[],
   isRow: boolean,
   gap: number,
   pairGaps: ReadonlyMap<string, number>,
-): Line[] {
+): _Line[] {
   if (items.length === 0) return []
-  if (!node.wrap) return [flushLine([...items], gap, pairGaps)]
-  return buildWrappedLines(items, gap, wrapLimit(node, isRow), pairGaps)
+  if (!node.wrap) return [flush_line([...items], gap, pairGaps)]
+  return build_wrapped_lines(items, gap, wrap_limit(node, isRow), pairGaps)
 }
 
-function alignOffset(
+function align_offset(
   align: Align,
   lineCross: number,
   itemCross: number,
@@ -145,10 +139,10 @@ function alignOffset(
   return 0
 }
 
-function justifyParams(
+function justify_params(
   justify: Justify,
   containerMain: number,
-  line: Line,
+  line: _Line,
 ): { start: number; extraGap: number } {
   const extra = Math.max(0, containerMain - line.mainSum)
   if (justify === 'center') return { start: extra / 2, extraGap: 0 }
@@ -159,8 +153,8 @@ function justifyParams(
   return { start: 0, extraGap: 0 }
 }
 
-function makeChildPlacement(
-  item: LineItem,
+function make_child_placement(
+  item: _LineItem,
   mainPos: number,
   crossPos: number,
   lineCross: number,
@@ -179,7 +173,7 @@ function makeChildPlacement(
   return isRow ? { ...base, h: lineCross } : { ...base, w: lineCross }
 }
 
-interface PlaceLineConfig {
+interface _PlaceLineConfig {
   readonly isRow: boolean
   readonly align: Align
   readonly justify: Justify
@@ -187,12 +181,12 @@ interface PlaceLineConfig {
   readonly gap: number
 }
 
-function placeLine(
-  line: Line,
+function place_line(
+  line: _Line,
   crossOffset: number,
-  cfg: PlaceLineConfig,
+  cfg: _PlaceLineConfig,
 ): MeasuredChild[] {
-  const { start, extraGap } = justifyParams(
+  const { start, extraGap } = justify_params(
     cfg.justify,
     cfg.containerMain,
     line,
@@ -204,9 +198,9 @@ function placeLine(
     const item = line.items[i]
     if (!item) continue
     const cross =
-      crossOffset + alignOffset(cfg.align, line.crossMax, item.cross)
+      crossOffset + align_offset(cfg.align, line.crossMax, item.cross)
     out.push(
-      makeChildPlacement(
+      make_child_placement(
         item,
         cursor,
         cross,
@@ -221,19 +215,19 @@ function placeLine(
   return out
 }
 
-function measureItems(
+function measure_items(
   node: ResolvedContainerNode,
   isRow: boolean,
   ctx: MeasureContext,
-): LineItem[] {
+): _LineItem[] {
   return node.children.map((child, index) => {
     const measured = ctx.measure(child, false)
-    const { main, cross } = dimsFor(measured, isRow)
+    const { main, cross } = dims_for(measured, isRow)
     return { index, measured, main, cross }
   })
 }
 
-function explicitAxisDims(
+function explicit_axis_dims(
   explicitSize: readonly [number, number] | undefined,
   isRow: boolean,
 ): { expMain: number; expCross: number } {
@@ -243,8 +237,8 @@ function explicitAxisDims(
     : { expMain: explicitSize[1], expCross: explicitSize[0] }
 }
 
-function computeTotals(
-  lines: readonly Line[],
+function compute_totals(
+  lines: readonly _Line[],
   gap: number,
   explicitSize: readonly [number, number] | undefined,
   isRow: boolean,
@@ -256,27 +250,27 @@ function computeTotals(
     sumCross += line.crossMax
   }
   const naturalCross = sumCross + gap * Math.max(0, lines.length - 1)
-  const { expMain, expCross } = explicitAxisDims(explicitSize, isRow)
+  const { expMain, expCross } = explicit_axis_dims(explicitSize, isRow)
   return {
     totalMain: Math.max(maxMain, expMain),
     totalCross: Math.max(naturalCross, expCross),
   }
 }
 
-function placeAllLines(
-  lines: readonly Line[],
-  cfg: PlaceLineConfig,
+function place_all_lines(
+  lines: readonly _Line[],
+  cfg: _PlaceLineConfig,
 ): MeasuredChild[] {
   const children: MeasuredChild[] = []
   let crossCursor = 0
   for (const line of lines) {
-    children.push(...placeLine(line, crossCursor, cfg))
+    children.push(...place_line(line, crossCursor, cfg))
     crossCursor += line.crossMax + cfg.gap
   }
   return children
 }
 
-function linearBounds(
+function linear_bounds(
   totalMain: number,
   totalCross: number,
   isRow: boolean,
@@ -296,20 +290,20 @@ export function measureLinear(
   const isRow = node.layout === 'row'
   const gap = node.gap ?? DEFAULT_GAP
   const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, isRow)
-  const items = measureItems(node, isRow, ctx)
-  const lines = buildLines(node, items, isRow, gap, pairGaps)
-  const { totalMain, totalCross } = computeTotals(
+  const items = measure_items(node, isRow, ctx)
+  const lines = build_lines(node, items, isRow, gap, pairGaps)
+  const { totalMain, totalCross } = compute_totals(
     lines,
     gap,
     node.size,
     isRow,
   )
-  const children = placeAllLines(lines, {
+  const children = place_all_lines(lines, {
     isRow,
     align: node.align ?? 'center',
     justify: node.justify ?? 'start',
     containerMain: totalMain,
     gap,
   })
-  return { node, ...linearBounds(totalMain, totalCross, isRow), children }
+  return { node, ...linear_bounds(totalMain, totalCross, isRow), children }
 }

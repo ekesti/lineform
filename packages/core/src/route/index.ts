@@ -3,7 +3,7 @@
  * and semantic attachment planners for Blueprint.
  */
 
-import { routeAStar, segmentKey } from './astar.ts'
+import { routeAStar, segmentKey } from './astar'
 import {
   partScreenRect,
   planDim,
@@ -11,8 +11,8 @@ import {
   planNote,
   planNotes,
   resolveAttachmentPoint,
-} from './attachments.ts'
-import { buildSelfLoop, buildSmoothCurve } from './curves.ts'
+} from './attachments'
+import { buildSelfLoop, buildSmoothCurve } from './curves'
 import {
   CORNER,
   COS,
@@ -49,18 +49,13 @@ import {
   toPx,
   wirePillRect,
   wirePillWidthPx,
-} from './geom.ts'
+} from './geom'
 import {
   computePorts,
   computeStraightOverlapAlong,
   recordFieldAlong,
-} from './ports.ts'
-import {
-  pickLabelPoint,
-  planRiser,
-  planWires,
-  routeWire,
-} from './router.ts'
+} from './ports'
+import { pickLabelPoint, planRiser, planWires, routeWire } from './router'
 
 export const ROUTE_ENGINE_VERSION = 1 as const
 
@@ -118,17 +113,17 @@ export {
   wirePillWidthPx,
 }
 
-export type { AStarRouteInput } from './astar.ts'
-export type { AttachmentContext } from './attachments.ts'
-export type { SmoothCurveResult } from './curves.ts'
+export type { AStarRouteInput } from './astar'
+export type { AttachmentContext } from './attachments'
+export type { SmoothCurveResult } from './curves'
 export type {
   EndpointPosition,
   PortLayoutResult,
   ResolvedWireEnds,
-} from './ports.ts'
+} from './ports'
 export type {
   PlanWiresContext,
   RouteWireInput,
   SequenceWireRoute,
-} from './router.ts'
+} from './router'
 export { resolveAttachmentPoint }

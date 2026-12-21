@@ -29,19 +29,19 @@ export function getFocusableElements(
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)]
 }
 
-function trapEdge(
+function trap_edge(
   items: readonly HTMLElement[],
   shift: boolean,
 ): readonly [HTMLElement | undefined, HTMLElement | undefined] {
   return shift ? [items[0], items.at(-1)] : [items.at(-1), items[0]]
 }
 
-function focusNextInDialog(
+function focus_next_in_dialog(
   dialogEl: HTMLElement,
   items: readonly HTMLElement[],
   event: KeyboardEvent,
 ): void {
-  const [edge, wrap] = trapEdge(items, event.shiftKey)
+  const [edge, wrap] = trap_edge(items, event.shiftKey)
   const active = document.activeElement
   const next =
     !dialogEl.contains(active) || active === edge ? wrap : undefined
@@ -64,7 +64,7 @@ export function trapFocusInDialog(
     dialogEl.focus()
     return
   }
-  focusNextInDialog(dialogEl, items, event)
+  focus_next_in_dialog(dialogEl, items, event)
 }
 
 /**

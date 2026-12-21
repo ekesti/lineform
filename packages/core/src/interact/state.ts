@@ -13,15 +13,11 @@ import type {
   PlannedStep,
   ShapeKind,
   StateKind,
-} from '../ir/index.ts'
-import {
-  buildAdjacencyGraph,
-  traceFromPart,
-  traceFromWire,
-} from './graph.ts'
-import type { AdjacencyGraph, TraceMode, TraceResult } from './graph.ts'
-import { createViewport } from './viewport.ts'
-import type { ViewportOptions, ViewportState } from './viewport.ts'
+} from '../ir'
+import { buildAdjacencyGraph, traceFromPart, traceFromWire } from './graph'
+import type { AdjacencyGraph, TraceMode, TraceResult } from './graph'
+import { createViewport } from './viewport'
+import type { ViewportOptions, ViewportState } from './viewport'
 
 /**
  * Connected neighbor summary displayed in a part inspector.
@@ -86,7 +82,7 @@ export interface InteractionSnapshot {
   readonly viewport: ViewportState
 }
 
-function defaultHiddenLayers(scene: BlueprintScene): ReadonlySet<string> {
+function default_hidden_layers(scene: BlueprintScene): ReadonlySet<string> {
   const hidden = new Set<string>()
   for (const layer of scene.layers) {
     if (!layer.visible) hidden.add(layer.id)
@@ -106,7 +102,7 @@ export function createInteractionState(
     graph: buildAdjacencyGraph(scene),
     traceMode: 'direct',
     activeStepIndex: -1,
-    hiddenLayers: defaultHiddenLayers(scene),
+    hiddenLayers: default_hidden_layers(scene),
     viewport: createViewport(viewport),
   }
 }
@@ -269,7 +265,7 @@ export function setLayerVisible(
  * Restores all layers to their default visibility declared in the scene.
  */
 export function resetLayers(state: InteractionState): InteractionState {
-  return { ...state, hiddenLayers: defaultHiddenLayers(state.scene) }
+  return { ...state, hiddenLayers: default_hidden_layers(state.scene) }
 }
 
 /**
@@ -282,7 +278,7 @@ export function setViewport(
   return { ...state, viewport }
 }
 
-function findPartById(
+function find_part_by_id(
   scene: BlueprintScene,
   partId: string,
 ): PlannedPart | undefined {
@@ -296,13 +292,13 @@ function findPartById(
   )
 }
 
-function labelForPart(scene: BlueprintScene, partId: string): string {
-  const found = findPartById(scene, partId)
+function label_for_part(scene: BlueprintScene, partId: string): string {
+  const found = find_part_by_id(scene, partId)
   if (!found) return partId
   return found.label ?? found.shortId ?? found.scopedId
 }
 
-function makeConnection(
+function make_connection(
   scene: BlueprintScene,
   partId: string,
   wireId: string,
@@ -310,13 +306,13 @@ function makeConnection(
 ): InspectorConnection {
   const base: InspectorConnection = {
     partId,
-    label: labelForPart(scene, partId),
+    label: label_for_part(scene, partId),
     wireId,
   }
   return wireLabel === undefined ? base : { ...base, wireLabel }
 }
 
-function collectConnections(
+function collect_connections(
   scene: BlueprintScene,
   partId: string,
 ): {
@@ -329,36 +325,36 @@ function collectConnections(
   for (const wire of scene.wires) {
     const [from, to] = wire.ends
     if (to === partId) {
-      incoming.push(makeConnection(scene, from, wire.id, wire.label))
+      incoming.push(make_connection(scene, from, wire.id, wire.label))
     }
     if (from === partId) {
-      outgoing.push(makeConnection(scene, to, wire.id, wire.label))
+      outgoing.push(make_connection(scene, to, wire.id, wire.label))
     }
   }
 
   return { incoming, outgoing }
 }
 
-function optionalEntry<K extends string, V>(
+function optional_entry<K extends string, V>(
   key: K,
   value: V | undefined,
 ): Partial<Record<K, V>> {
   return value === undefined ? {} : ({ [key]: value } as Record<K, V>)
 }
 
-function optionalPartMeta(
+function optional_part_meta(
   part: PlannedPart,
 ): Pick<InspectorInfo, 'color' | 'badge' | 'state' | 'fields'> {
   const color = part.color ?? (part.accent ? 'accent' : undefined)
   return {
-    ...optionalEntry('color', color),
-    ...optionalEntry('badge', part.badge),
-    ...optionalEntry('state', part.state),
-    ...optionalEntry('fields', part.parsedFields),
+    ...optional_entry('color', color),
+    ...optional_entry('badge', part.badge),
+    ...optional_entry('state', part.state),
+    ...optional_entry('fields', part.parsedFields),
   }
 }
 
-function optionalPartFields(
+function optional_part_fields(
   part: PlannedPart,
 ): Pick<InspectorInfo, 'note' | 'detail' | 'layer' | 'href'> {
   const out: {
@@ -383,14 +379,14 @@ export function getInspectorInfo(
   scene: BlueprintScene,
   partId: string,
 ): InspectorInfo | undefined {
-  const part = findPartById(scene, partId)
+  const part = find_part_by_id(scene, partId)
   if (!part) return undefined
-  const { incoming, outgoing } = collectConnections(scene, part.scopedId)
+  const { incoming, outgoing } = collect_connections(scene, part.scopedId)
   return {
     id: part.scopedId,
     label: part.label ?? part.shortId ?? part.scopedId,
-    ...optionalPartFields(part),
-    ...optionalPartMeta(part),
+    ...optional_part_fields(part),
+    ...optional_part_meta(part),
     shape: part.shape,
     ports: part.ports,
     incoming,
@@ -398,14 +394,14 @@ export function getInspectorInfo(
   }
 }
 
-function resolveActiveStep(
+function resolve_active_step(
   state: InteractionState,
 ): PlannedStep | undefined {
   if (state.activeStepIndex < 0) return undefined
   return state.scene.steps[state.activeStepIndex]
 }
 
-function resolveStepTrace(step: PlannedStep | undefined): TraceResult {
+function resolve_step_trace(step: PlannedStep | undefined): TraceResult {
   if (!step) {
     return { parts: new Set<string>(), wires: new Set<string>() }
   }
@@ -415,7 +411,7 @@ function resolveStepTrace(step: PlannedStep | undefined): TraceResult {
   }
 }
 
-function resolveHighlight(
+function resolve_highlight(
   state: InteractionState,
   activeStep: PlannedStep | undefined,
 ): TraceResult {
@@ -428,10 +424,10 @@ function resolveHighlight(
   if (state.hoveredWire !== undefined) {
     return traceFromWire(state.graph, state.hoveredWire)
   }
-  return resolveStepTrace(activeStep)
+  return resolve_step_trace(activeStep)
 }
 
-function resolveEffectiveHiddenLayers(
+function resolve_effective_hidden_layers(
   state: InteractionState,
   activeStep: PlannedStep | undefined,
 ): ReadonlySet<string> {
@@ -448,7 +444,7 @@ function resolveEffectiveHiddenLayers(
   return hidden
 }
 
-function snapshotPointers(
+function snapshot_pointers(
   state: InteractionState,
 ): Pick<InteractionSnapshot, 'pinnedPart' | 'hoveredPart' | 'hoveredWire'> {
   const out: {
@@ -462,7 +458,7 @@ function snapshotPointers(
   return out
 }
 
-function resolveInspectedPart(
+function resolve_inspected_part(
   state: InteractionState,
 ): InspectorInfo | undefined {
   const id = state.pinnedPart ?? state.hoveredPart
@@ -475,9 +471,9 @@ function resolveInspectedPart(
 export function getInteractionSnapshot(
   state: InteractionState,
 ): InteractionSnapshot {
-  const activeStep = resolveActiveStep(state)
-  const trace = resolveHighlight(state, activeStep)
-  const inspectedPart = resolveInspectedPart(state)
+  const activeStep = resolve_active_step(state)
+  const trace = resolve_highlight(state, activeStep)
+  const inspectedPart = resolve_inspected_part(state)
   const extras: {
     activeStep?: PlannedStep
     inspectedPart?: InspectorInfo
@@ -488,9 +484,9 @@ export function getInteractionSnapshot(
   return {
     activeParts: trace.parts,
     activeWires: trace.wires,
-    hiddenLayers: resolveEffectiveHiddenLayers(state, activeStep),
+    hiddenLayers: resolve_effective_hidden_layers(state, activeStep),
     dimmed: trace.parts.size > 0 || trace.wires.size > 0,
-    ...snapshotPointers(state),
+    ...snapshot_pointers(state),
     traceMode: state.traceMode,
     activeStepIndex: state.activeStepIndex,
     ...extras,

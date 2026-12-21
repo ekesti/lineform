@@ -22,9 +22,9 @@ import type {
   ResolvedWire,
   RoutingComplexity,
   ShapeKind,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
-interface WalkStats {
+interface _WalkStats {
   nodeCount: number
   groupCount: number
   hasIso: boolean
@@ -36,79 +36,82 @@ interface WalkStats {
   readonly usedColors: Set<ColorValue>
 }
 
-function visitShape(node: ResolvedShapeNode, stats: WalkStats): void {
+function visit_shape(node: ResolvedShapeNode, stats: _WalkStats): void {
   stats.nodeCount += 1
   stats.usedShapes.add(node.shape)
   if (node.shape === 'plate' || node.z !== undefined) stats.hasIso = true
 }
 
-function visitContainer(
+function visit_container(
   node: ResolvedContainerNode,
-  stats: WalkStats,
+  stats: _WalkStats,
 ): void {
   if (node.layout === 'group') stats.groupCount += 1
   if (node.layout === 'stack' || node.dz !== undefined) stats.hasIso = true
   if (node.layout === 'sequence') stats.hasSequence = true
 }
 
-function visitCommonStats(node: ResolvedNode, stats: WalkStats): void {
+function visit_common_stats(node: ResolvedNode, stats: _WalkStats): void {
   if (node.href !== undefined) stats.hasLinks = true
   if (node.detail !== undefined) stats.hasDetails = true
   if (node.fill !== 'none') stats.usedPatterns.add(node.fill)
   if (node.color !== undefined) stats.usedColors.add(node.color)
 }
 
-function collectNodeStats(
+function collect_node_stats(
   nodes: readonly ResolvedNode[],
-  stats: WalkStats,
+  stats: _WalkStats,
 ): void {
   for (const node of nodes) {
-    visitCommonStats(node, stats)
-    if (node.nodeType === 'shape') visitShape(node, stats)
-    else visitContainer(node, stats)
-    collectNodeStats(node.children, stats)
+    visit_common_stats(node, stats)
+    if (node.nodeType === 'shape') visit_shape(node, stats)
+    else visit_container(node, stats)
+    collect_node_stats(node.children, stats)
   }
 }
 
-function isAccentOnlyWire(wire: ResolvedWire): boolean {
+function is_accent_only_wire(wire: ResolvedWire): boolean {
   return (
     wire.color === 'accent' || (wire.accent && wire.color === undefined)
   )
 }
 
-function addWireMarker(wire: ResolvedWire, markers: Set<MarkerKind>): void {
+function add_wire_marker(
+  wire: ResolvedWire,
+  markers: Set<MarkerKind>,
+): void {
   if (wire.arrow === 'none') return
-  if (isAccentOnlyWire(wire)) {
+  if (is_accent_only_wire(wire)) {
     markers.add('arrow-accent')
     return
   }
   if (wire.color === undefined) markers.add('arrow')
 }
 
-function computeUsedMarkers(
+function compute_used_markers(
   wires: readonly ResolvedWire[],
   notes: readonly ResolvedNote[],
   hasSignals: boolean,
 ): MarkerKind[] {
   const markers = new Set<MarkerKind>()
   for (const wire of wires) {
-    addWireMarker(wire, markers)
+    add_wire_marker(wire, markers)
   }
   if (notes.length > 0 || hasSignals) markers.add('dot')
   return [...markers]
 }
 
-function isDenseGraph(wireCount: number, nodeCount: number): boolean {
+function is_dense_graph(wireCount: number, nodeCount: number): boolean {
   if (wireCount > 16) return true
   return wireCount > 8 && nodeCount > 0 && wireCount / nodeCount > 1.5
 }
 
-function computeRoutingComplexity(
+function compute_routing_complexity(
   wireCount: number,
   nodeCount: number,
 ): RoutingComplexity {
   if (wireCount <= 4) return 'trivial'
-  return isDenseGraph(wireCount, nodeCount) ? 'dense' : 'moderate'
+  return is_dense_graph(wireCount, nodeCount) ? 'dense' : 'moderate'
 }
 
 export interface AnalysisInput {
@@ -122,7 +125,7 @@ export interface AnalysisInput {
   readonly layers: readonly ResolvedLayer[]
 }
 
-function collectColors(
+function collect_colors(
   items: readonly { readonly color?: ColorValue }[] | undefined,
   out: Set<ColorValue>,
 ): void {
@@ -132,8 +135,8 @@ function collectColors(
   }
 }
 
-function isStaticOnly(
-  stats: WalkStats,
+function is_static_only(
+  stats: _WalkStats,
   hasSteps: boolean,
   hasLayers: boolean,
   hasAnimations: boolean,
@@ -154,7 +157,7 @@ function isStaticOnly(
 export function computeBlueprintAnalysis(
   input: AnalysisInput,
 ): BlueprintAnalysis {
-  const stats: WalkStats = {
+  const stats: _WalkStats = {
     nodeCount: 0,
     groupCount: 0,
     hasIso: input.projection === 'iso',
@@ -165,10 +168,10 @@ export function computeBlueprintAnalysis(
     usedShapes: new Set(),
     usedColors: new Set(),
   }
-  collectNodeStats(input.nodes, stats)
-  collectColors(input.wires, stats.usedColors)
-  collectColors(input.dims, stats.usedColors)
-  collectColors(input.marks, stats.usedColors)
+  collect_node_stats(input.nodes, stats)
+  collect_colors(input.wires, stats.usedColors)
+  collect_colors(input.dims, stats.usedColors)
+  collect_colors(input.marks, stats.usedColors)
 
   const hasSignals = input.wires.some((w) => w.style === 'signal')
   const hasSmoothCurves = input.wires.some((w) => w.curve === 'smooth')
@@ -176,7 +179,7 @@ export function computeBlueprintAnalysis(
   const hasLayers = input.layers.length > 0
 
   return {
-    staticOnly: isStaticOnly(stats, hasSteps, hasLayers, hasSignals),
+    staticOnly: is_static_only(stats, hasSteps, hasLayers, hasSignals),
     hasAnimations: hasSignals,
     hasSignals,
     hasIso: stats.hasIso,
@@ -185,7 +188,7 @@ export function computeBlueprintAnalysis(
     hasLinks: stats.hasLinks,
     hasDetails: stats.hasDetails,
     usedPatterns: [...stats.usedPatterns],
-    usedMarkers: computeUsedMarkers(input.wires, input.notes, hasSignals),
+    usedMarkers: compute_used_markers(input.wires, input.notes, hasSignals),
     usedShapes: [...stats.usedShapes],
     usedColors: [...stats.usedColors],
     hasSequence: stats.hasSequence,
@@ -193,18 +196,18 @@ export function computeBlueprintAnalysis(
     nodeCount: stats.nodeCount,
     wireCount: input.wires.length,
     groupCount: stats.groupCount,
-    routingComplexity: computeRoutingComplexity(
+    routingComplexity: compute_routing_complexity(
       input.wires.length,
       stats.nodeCount,
     ),
   }
 }
 
-function endpointKey(ep: EndpointRef): string {
+function endpoint_key(ep: EndpointRef): string {
   return `${ep.nodeId}|${ep.portId ?? ''}|${ep.side ?? ''}|${ep.along ?? ''}`
 }
 
-function markAncestors(
+function mark_ancestors(
   nodeId: string,
   nodeIndex: ReadonlyMap<string, ResolvedNode>,
   connected: Set<string>,
@@ -222,18 +225,18 @@ const NON_WIREABLE_SHAPES: ReadonlySet<ShapeKind> = new Set([
   'region',
 ])
 
-function isWireableLeafShape(node: ResolvedNode): boolean {
+function is_wireable_leaf_shape(node: ResolvedNode): boolean {
   if (node.nodeType !== 'shape' || node.children.length > 0) return false
   return !NON_WIREABLE_SHAPES.has(node.shape)
 }
 
-function checkDisconnectedNodes(
+function check_disconnected_nodes(
   nodes: readonly ResolvedNode[],
   connected: ReadonlySet<string>,
   diagnostics: Diagnostic[],
 ): void {
   for (const node of nodes) {
-    if (isWireableLeafShape(node) && !connected.has(node.scopedId)) {
+    if (is_wireable_leaf_shape(node) && !connected.has(node.scopedId)) {
       diagnostics.push({
         code: 'BP3001',
         severity: 'warning',
@@ -242,11 +245,11 @@ function checkDisconnectedNodes(
         hint: 'connect this node with a wire or remove it if unused',
       })
     }
-    checkDisconnectedNodes(node.children, connected, diagnostics)
+    check_disconnected_nodes(node.children, connected, diagnostics)
   }
 }
 
-function checkEmptyContainers(
+function check_empty_containers(
   nodes: readonly ResolvedNode[],
   diagnostics: Diagnostic[],
 ): void {
@@ -260,11 +263,11 @@ function checkEmptyContainers(
         hint: 'add child nodes or remove the empty container',
       })
     }
-    checkEmptyContainers(node.children, diagnostics)
+    check_empty_containers(node.children, diagnostics)
   }
 }
 
-function checkUnusedLayers(
+function check_unused_layers(
   layers: readonly ResolvedLayer[],
   usedLayers: ReadonlySet<string>,
   diagnostics: Diagnostic[],
@@ -282,7 +285,7 @@ function checkUnusedLayers(
   }
 }
 
-function reportDuplicateWire(
+function report_duplicate_wire(
   wire: ResolvedWire,
   prev: ResolvedWire,
   diagnostics: Diagnostic[],
@@ -298,18 +301,18 @@ function reportDuplicateWire(
   })
 }
 
-function recordOrReportWire(
+function record_or_report_wire(
   wire: ResolvedWire,
   seen: Map<string, ResolvedWire>,
   diagnostics: Diagnostic[],
 ): void {
-  const key = `${endpointKey(wire.from)}->${endpointKey(wire.to)}#${wire.layer ?? ''}`
+  const key = `${endpoint_key(wire.from)}->${endpoint_key(wire.to)}#${wire.layer ?? ''}`
   const prev = seen.get(key)
-  if (prev) reportDuplicateWire(wire, prev, diagnostics)
+  if (prev) report_duplicate_wire(wire, prev, diagnostics)
   else seen.set(key, wire)
 }
 
-function checkDuplicateWires(
+function check_duplicate_wires(
   wires: readonly ResolvedWire[],
   diagnostics: Diagnostic[],
   sequenceWireIds?: ReadonlySet<string>,
@@ -317,7 +320,7 @@ function checkDuplicateWires(
   const seen = new Map<string, ResolvedWire>()
   for (const wire of wires) {
     if (!sequenceWireIds?.has(wire.id)) {
-      recordOrReportWire(wire, seen, diagnostics)
+      record_or_report_wire(wire, seen, diagnostics)
     }
   }
 }
@@ -335,15 +338,15 @@ export function emitLintWarnings(
   diagnostics: Diagnostic[],
   sequenceWireIds?: ReadonlySet<string>,
 ): void {
-  checkEmptyContainers(nodes, diagnostics)
-  checkUnusedLayers(layers, usedLayers, diagnostics)
-  checkDuplicateWires(wires, diagnostics, sequenceWireIds)
+  check_empty_containers(nodes, diagnostics)
+  check_unused_layers(layers, usedLayers, diagnostics)
+  check_duplicate_wires(wires, diagnostics, sequenceWireIds)
   if (wires.length === 0) return
 
   const connected = new Set<string>()
   for (const wire of wires) {
-    markAncestors(wire.from.nodeId, nodeIndex, connected)
-    markAncestors(wire.to.nodeId, nodeIndex, connected)
+    mark_ancestors(wire.from.nodeId, nodeIndex, connected)
+    mark_ancestors(wire.to.nodeId, nodeIndex, connected)
   }
-  checkDisconnectedNodes(nodes, connected, diagnostics)
+  check_disconnected_nodes(nodes, connected, diagnostics)
 }

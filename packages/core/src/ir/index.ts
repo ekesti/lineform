@@ -16,9 +16,9 @@ import {
   joinStyleDecls,
   resolveColor,
   withColorClasses,
-} from './color.ts'
-import { applyFix, formatDiagnostic, hasErrors } from './diagnostics.ts'
-import { LineIndex, mergeSpans } from './span.ts'
+} from './color'
+import { applyFix, formatDiagnostic, hasErrors } from './diagnostics'
+import { LineIndex, mergeSpans } from './span'
 
 export const IR_SCHEMA_VERSION = 1 as const
 
@@ -52,15 +52,15 @@ export type {
   BuiltinThemeName,
   ColorName,
   ColorValue,
-} from './color.ts'
+} from './color'
 
-export type { Position, Span } from './span.ts'
+export type { Position, Span } from './span'
 export type {
   Diagnostic,
   FixSuggestion,
   RelatedInfo,
   Severity,
-} from './diagnostics.ts'
+} from './diagnostics'
 export type {
   Align,
   ArrowKind,
@@ -96,7 +96,7 @@ export type {
   WireCurve,
   WireSpec,
   WireStyle,
-} from './spec.ts'
+} from './spec'
 export type {
   AnalyzedBlueprint,
   BlueprintAnalysis,
@@ -128,4 +128,4 @@ export type {
   ResolvedStep,
   ResolvedWire,
   RoutingComplexity,
-} from './scene.ts'
+} from './scene'

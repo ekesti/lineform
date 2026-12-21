@@ -3,7 +3,7 @@
  * spec objects without mutating or polluting the canonical IR schema.
  */
 
-import type { Span } from '#src/ir/index.ts'
+import type { Span } from '#src/ir'
 
 const subSpanMap = new WeakMap<object, Map<string, Span>>()
 

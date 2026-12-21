@@ -36,15 +36,15 @@
     resolveFigureThemeStyle,
     resolveLabels,
     syncSvgClasses,
-  } from './dom.ts'
-  import type { BlueprintTarget } from './dom.ts'
-  import { prefersReducedMotion } from './focus-trap.ts'
+  } from './dom'
+  import type { BlueprintTarget } from './dom'
+  import { prefersReducedMotion } from './focus-trap'
   import FullscreenModal from './fullscreen-modal.svelte'
-  import { createHoverScheduler } from './hover.ts'
+  import { createHoverScheduler } from './hover'
   import InspectorBar from './inspector-bar.svelte'
-  import { readViewportMetrics } from './motion.ts'
-  import type { ViewportMetrics } from './motion.ts'
-  import type { BlueprintProps } from './types.ts'
+  import { readViewportMetrics } from './motion'
+  import type { ViewportMetrics } from './motion'
+  import type { BlueprintProps } from './types'
 
   let {
     source,
@@ -191,7 +191,7 @@
       : '',
   )
 
-  function applyHoverTarget(target: BlueprintTarget | undefined): void {
+  function apply_hover_target(target: BlueprintTarget | undefined): void {
     if (!target) {
       interaction = clearHover(interaction)
       return
@@ -206,30 +206,30 @@
     enterMs: 45,
     switchMs: 30,
     leaveMs: 110,
-    onChange: applyHoverTarget,
+    onChange: apply_hover_target,
   })
 
-  function emitStep(nextIndex: number): void {
+  function emit_step(nextIndex: number): void {
     onStepChange?.(nextIndex >= 0 ? nextIndex : undefined)
   }
 
-  function handleHoverPart(partId: string | undefined): void {
+  function handle_hover_part(partId: string | undefined): void {
     hoverScheduler.hover(
       partId === undefined ? undefined : { kind: 'part', id: partId },
     )
   }
 
-  function handleHoverWire(wireId: string | undefined): void {
+  function handle_hover_wire(wireId: string | undefined): void {
     hoverScheduler.hover(
       wireId === undefined ? undefined : { kind: 'wire', id: wireId },
     )
   }
 
-  function handleClearHover(): void {
+  function handle_clear_hover(): void {
     hoverScheduler.leave()
   }
 
-  function handleTogglePin(partId: string): void {
+  function handle_toggle_pin(partId: string): void {
     hoverScheduler.cancel()
     const wasPinned = interaction.pinnedPart === partId
     interaction = togglePinPart(interaction, partId)
@@ -240,68 +240,68 @@
     onSelect?.(interaction.pinnedPart)
   }
 
-  function handleJumpPart(partId: string): void {
+  function handle_jump_part(partId: string): void {
     hoverScheduler.cancel()
     interaction = pinPart(interaction, partId)
     onSelect?.(interaction.pinnedPart)
   }
 
-  function handleClearPin(): void {
+  function handle_clear_pin(): void {
     hoverScheduler.reset()
     interaction = clearHover(clearPin(interaction))
     keyboardFocusId = undefined
     onSelect?.(undefined)
   }
 
-  function handleTraceMode(mode: TraceMode): void {
+  function handle_trace_mode(mode: TraceMode): void {
     interaction = setTraceMode(interaction, mode)
   }
 
-  function handlePrevStep(): void {
+  function handle_prev_step(): void {
     interaction = prevStep(interaction)
-    emitStep(interaction.activeStepIndex)
+    emit_step(interaction.activeStepIndex)
   }
 
-  function handleNextStep(): void {
+  function handle_next_step(): void {
     interaction = nextStep(interaction)
-    emitStep(interaction.activeStepIndex)
+    emit_step(interaction.activeStepIndex)
   }
 
-  function handleGoToStep(index: number): void {
+  function handle_go_to_step(index: number): void {
     interaction = goToStep(interaction, index)
-    emitStep(interaction.activeStepIndex)
+    emit_step(interaction.activeStepIndex)
   }
 
-  function handleResetStep(): void {
+  function handle_reset_step(): void {
     interaction = clearStep(interaction)
-    emitStep(interaction.activeStepIndex)
+    emit_step(interaction.activeStepIndex)
   }
 
-  function handleToggleLayer(layerId: string): void {
+  function handle_toggle_layer(layerId: string): void {
     interaction = toggleLayer(interaction, layerId)
   }
 
-  function handleStagePointerOver(event: PointerEvent): void {
+  function handle_stage_pointer_over(event: PointerEvent): void {
     if (!interactive) return
     hoverScheduler.hover(findBlueprintTarget(event.target))
   }
 
-  function handleStageClick(event: MouseEvent): void {
+  function handle_stage_click(event: MouseEvent): void {
     if (!interactive) return
     const partId = findClickablePartId(event.target)
     if (partId !== undefined) {
-      handleTogglePin(partId)
+      handle_toggle_pin(partId)
     } else if (interaction.pinnedPart !== undefined) {
-      handleClearPin()
+      handle_clear_pin()
     }
   }
 
-  function handleStageDblClick(event: MouseEvent): void {
+  function handle_stage_dbl_click(event: MouseEvent): void {
     if (!interactive || findBlueprintTarget(event.target)) return
-    openFullscreen()
+    open_fullscreen()
   }
 
-  function handleStageFocusIn(event: FocusEvent): void {
+  function handle_stage_focus_in(event: FocusEvent): void {
     if (!interactive) return
     const found = findBlueprintTarget(event.target)
     if (found?.kind === 'part') {
@@ -310,7 +310,7 @@
     }
   }
 
-  function handleStageFocusOut(event: FocusEvent): void {
+  function handle_stage_focus_out(event: FocusEvent): void {
     if (!interactive) return
     const next = event.relatedTarget as Node | null
     if (stageEl && next && stageEl.contains(next)) return
@@ -318,45 +318,45 @@
     hoverScheduler.flush(undefined)
   }
 
-  function handlePartKeyActivation(event: KeyboardEvent): void {
+  function handle_part_key_activation(event: KeyboardEvent): void {
     if (event.key !== 'Enter' && event.key !== ' ') return
     const partId = findClickablePartId(event.target)
     if (partId === undefined) return
     event.preventDefault()
-    handleTogglePin(partId)
+    handle_toggle_pin(partId)
   }
 
-  function handleStepKey(event: KeyboardEvent): boolean {
+  function handle_step_key(event: KeyboardEvent): boolean {
     if (compiled.scene.steps.length === 0) return false
     if (event.key === 'ArrowRight') {
       event.preventDefault()
-      handleNextStep()
+      handle_next_step()
       return true
     }
     if (event.key === 'ArrowLeft') {
       event.preventDefault()
-      handlePrevStep()
+      handle_prev_step()
       return true
     }
     return false
   }
 
-  function handleEscapeKey(event: KeyboardEvent): boolean {
+  function handle_escape_key(event: KeyboardEvent): boolean {
     if (event.key !== 'Escape') return false
     hoverScheduler.cancel()
     if (interaction.pinnedPart === undefined) return false
     event.preventDefault()
-    handleClearPin()
+    handle_clear_pin()
     return true
   }
 
-  function handleFigureKeydown(event: KeyboardEvent): void {
+  function handle_figure_keydown(event: KeyboardEvent): void {
     if (!interactive || expanded) return
-    if (handleEscapeKey(event) || handleStepKey(event)) return
-    handlePartKeyActivation(event)
+    if (handle_escape_key(event) || handle_step_key(event)) return
+    handle_part_key_activation(event)
   }
 
-  function openFullscreen(): void {
+  function open_fullscreen(): void {
     hoverScheduler.cancel()
     previouslyFocused =
       typeof document !== 'undefined' &&
@@ -367,14 +367,14 @@
     expanded = true
   }
 
-  function closeFullscreen(): void {
+  function close_fullscreen(): void {
     expanded = false
     if (triggerBtn) triggerBtn.focus()
     else previouslyFocused?.focus()
     previouslyFocused = null
   }
 
-  const observeVisibility: Attachment<HTMLElement> = (node) => {
+  const observe_visibility: Attachment<HTMLElement> = (node) => {
     if (
       prefersReducedMotion() ||
       typeof IntersectionObserver === 'undefined'
@@ -419,7 +419,7 @@
   ]}
   style={figureThemeStyle}
   data-wide=""
-  onkeydown={handleFigureKeydown}
+  onkeydown={handle_figure_keydown}
 >
   {#if !compiled.ok}
     <DiagnosticPanel diagnostics={compiled.diagnostics} {source} />
@@ -431,13 +431,13 @@
         bind:this={stageEl}
         class="bp-stage-host"
         role="presentation"
-        {@attach observeVisibility}
-        onpointerover={handleStagePointerOver}
-        onpointerleave={handleClearHover}
-        onfocusin={handleStageFocusIn}
-        onfocusout={handleStageFocusOut}
-        onclick={handleStageClick}
-        ondblclick={handleStageDblClick}
+        {@attach observe_visibility}
+        onpointerover={handle_stage_pointer_over}
+        onpointerleave={handle_clear_hover}
+        onfocusin={handle_stage_focus_in}
+        onfocusout={handle_stage_focus_out}
+        onclick={handle_stage_click}
+        ondblclick={handle_stage_dbl_click}
       >
         {@html svgHtml}
       </div>
@@ -450,7 +450,7 @@
           aria-label={accessibleTitle
             ? `${uiLabels.expand}: ${accessibleTitle}`
             : uiLabels.expand}
-          onclick={openFullscreen}
+          onclick={open_fullscreen}
         >
           <span class="bp-expand-chip" aria-hidden="true">
             <svg
@@ -483,11 +483,11 @@
       activeStep={snapshot.activeStep}
       hiddenLayers={snapshot.hiddenLayers}
       labels={uiLabels}
-      onPrevStep={handlePrevStep}
-      onNextStep={handleNextStep}
-      onGoToStep={handleGoToStep}
-      onResetStep={handleResetStep}
-      onToggleLayer={handleToggleLayer}
+      onPrevStep={handle_prev_step}
+      onNextStep={handle_next_step}
+      onGoToStep={handle_go_to_step}
+      onResetStep={handle_reset_step}
+      onToggleLayer={handle_toggle_layer}
     />
   {/if}
 
@@ -497,9 +497,9 @@
       pinned={snapshot.pinnedPart === inspectorInfo.id}
       traceMode={snapshot.traceMode}
       labels={uiLabels}
-      onTraceMode={handleTraceMode}
-      onJumpPart={handleJumpPart}
-      onClearPin={handleClearPin}
+      onTraceMode={handle_trace_mode}
+      onJumpPart={handle_jump_part}
+      onClearPin={handle_clear_pin}
     />
   {/if}
 </figure>
@@ -519,11 +519,11 @@
     rotateDeg={expandViewport.rotateDeg}
     initialWidth={expandViewport.width}
     initialHeight={expandViewport.height}
-    onClose={closeFullscreen}
-    onHoverPart={handleHoverPart}
-    onHoverWire={handleHoverWire}
-    onClearHover={handleClearHover}
-    onTogglePin={handleTogglePin}
+    onClose={close_fullscreen}
+    onHoverPart={handle_hover_part}
+    onHoverWire={handle_hover_wire}
+    onClearHover={handle_clear_hover}
+    onTogglePin={handle_toggle_pin}
   />
 {/if}
 

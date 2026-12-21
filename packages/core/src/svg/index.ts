@@ -10,7 +10,7 @@ import {
   formatAttrs,
   sanitizeHref,
   sanitizeIdPrefix,
-} from './escape.ts'
+} from './escape'
 import {
   ISO_SLAB_RADIUS,
   ISO_STORE_LIFT_PX,
@@ -21,9 +21,9 @@ import {
   renderIsoExtrusion,
   renderIsoSlab,
   wrapIsoPlane,
-} from './iso.ts'
-import { renderSvg } from './render.ts'
-import { renderPart } from './shapes.ts'
+} from './iso'
+import { renderSvg } from './render'
+import { renderPart } from './shapes'
 import {
   hashSeed,
   mulberry32,
@@ -32,21 +32,17 @@ import {
   sketchLine,
   sketchPolyline,
   sketchRect,
-} from './sketch.ts'
-import { BLUEPRINT_CSS } from './styles.ts'
-import { renderGlyphText } from './text.ts'
+} from './sketch'
+import { BLUEPRINT_CSS } from './styles'
+import { renderGlyphText } from './text'
 import {
   BLUEPRINT_THEMES,
   BUILTIN_THEMES_CSS,
   createTheme,
   renderThemeCss,
   resolveTheme,
-} from './themes.ts'
-import {
-  STYLE_VARIANTS,
-  createVariant,
-  resolveVariant,
-} from './variants.ts'
+} from './themes'
+import { STYLE_VARIANTS, createVariant, resolveVariant } from './variants'
 
 export const SVG_MODULE_READY = true as const
 
@@ -86,15 +82,15 @@ export {
   wrapIsoPlane,
 }
 
-export type { IsoExtrusionSpec } from './iso.ts'
+export type { IsoExtrusionSpec } from './iso'
 
-export type { RenderSvgOptions } from './render.ts'
-export type { ShapeRenderContext } from './shapes.ts'
-export type { SketchOptions } from './sketch.ts'
-export type { GlyphTextOptions } from './text.ts'
+export type { RenderSvgOptions } from './render'
+export type { ShapeRenderContext } from './shapes'
+export type { SketchOptions } from './sketch'
+export type { GlyphTextOptions } from './text'
 export type {
   BlueprintTheme,
   CreateThemeOverrides,
   ThemePalette,
-} from './themes.ts'
-export type { StyleVariantConfig } from './variants.ts'
+} from './themes'
+export type { StyleVariantConfig } from './variants'

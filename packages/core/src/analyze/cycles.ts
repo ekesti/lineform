@@ -3,11 +3,11 @@
  * detection (`BP2006`).
  */
 
-import type { RelativeAnchor, ResolvedNode, Span } from '#src/ir/index.ts'
+import type { RelativeAnchor, ResolvedNode, Span } from '#src/ir'
 
-import { resolveNodeRef } from './endpoints.ts'
-import type { LookupContext } from './endpoints.ts'
-import { getSubSpan } from './spans.ts'
+import { resolveNodeRef } from './endpoints'
+import type { LookupContext } from './endpoints'
+import { getSubSpan } from './spans'
 
 export interface AnchorRecord {
   readonly node: ResolvedNode
@@ -16,12 +16,12 @@ export interface AnchorRecord {
   readonly anchor: RelativeAnchor
 }
 
-interface AnchorDeps {
+interface _AnchorDeps {
   readonly resolved: RelativeAnchor
   readonly targets: readonly string[]
 }
 
-function resolveAnchorTarget(
+function resolve_anchor_target(
   ctx: LookupContext,
   rec: AnchorRecord,
   raw: string,
@@ -33,7 +33,7 @@ function resolveAnchorTarget(
   return id ?? raw
 }
 
-function resolveOptionalDir(
+function resolve_optional_dir(
   ctx: LookupContext,
   rec: AnchorRecord,
   field: 'rightOf' | 'leftOf' | 'above' | 'below',
@@ -42,10 +42,10 @@ function resolveOptionalDir(
   const raw = rec.anchor[field]
   if (raw === undefined) return undefined
   const span = getSubSpan(rec.specObj, `anchor.${field}`, rec.node.span)
-  return resolveAnchorTarget(ctx, rec, raw, span, targets)
+  return resolve_anchor_target(ctx, rec, raw, span, targets)
 }
 
-function resolveBetweenRef(
+function resolve_between_ref(
   ctx: LookupContext,
   rec: AnchorRecord,
   targets: string[],
@@ -53,12 +53,12 @@ function resolveBetweenRef(
   const pair = rec.anchor.between
   if (!pair) return undefined
   const span = getSubSpan(rec.specObj, 'anchor.between', rec.node.span)
-  const a = resolveAnchorTarget(ctx, rec, pair[0], span, targets)
-  const b = resolveAnchorTarget(ctx, rec, pair[1], span, targets)
+  const a = resolve_anchor_target(ctx, rec, pair[0], span, targets)
+  const b = resolve_anchor_target(ctx, rec, pair[1], span, targets)
   return [a, b]
 }
 
-function compactAnchor(raw: Record<string, unknown>): RelativeAnchor {
+function compact_anchor(raw: Record<string, unknown>): RelativeAnchor {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(raw)) {
     if (v !== undefined) out[k] = v
@@ -66,24 +66,24 @@ function compactAnchor(raw: Record<string, unknown>): RelativeAnchor {
   return out as RelativeAnchor
 }
 
-function resolveAnchorRecord(
+function resolve_anchor_record(
   ctx: LookupContext,
   rec: AnchorRecord,
-): AnchorDeps {
+): _AnchorDeps {
   const targets: string[] = []
-  const resolved = compactAnchor({
-    rightOf: resolveOptionalDir(ctx, rec, 'rightOf', targets),
-    leftOf: resolveOptionalDir(ctx, rec, 'leftOf', targets),
-    above: resolveOptionalDir(ctx, rec, 'above', targets),
-    below: resolveOptionalDir(ctx, rec, 'below', targets),
-    between: resolveBetweenRef(ctx, rec, targets),
+  const resolved = compact_anchor({
+    rightOf: resolve_optional_dir(ctx, rec, 'rightOf', targets),
+    leftOf: resolve_optional_dir(ctx, rec, 'leftOf', targets),
+    above: resolve_optional_dir(ctx, rec, 'above', targets),
+    below: resolve_optional_dir(ctx, rec, 'below', targets),
+    between: resolve_between_ref(ctx, rec, targets),
     align: rec.anchor.align,
     gap: rec.anchor.gap,
   })
   return { resolved, targets }
 }
 
-interface CycleState {
+interface _CycleState {
   readonly graph: ReadonlyMap<string, readonly string[]>
   readonly spans: ReadonlyMap<string, Span | undefined>
   readonly color: Map<string, number>
@@ -91,7 +91,7 @@ interface CycleState {
   readonly reported: Set<string>
 }
 
-function formatCyclePath(
+function format_cycle_path(
   stack: readonly string[],
   startId: string,
 ): string {
@@ -101,9 +101,9 @@ function formatCyclePath(
   return cycle.join(' -> ')
 }
 
-function reportCycleEdge(
+function report_cycle_edge(
   ctx: LookupContext,
-  state: CycleState,
+  state: _CycleState,
   nodeId: string,
   dep: string,
 ): void {
@@ -113,37 +113,37 @@ function reportCycleEdge(
   ctx.diagnostics.push({
     code: 'BP2006',
     severity: 'error',
-    message: `relative-anchor dependency cycle detected: ${formatCyclePath(state.stack, dep)}`,
+    message: `relative-anchor dependency cycle detected: ${format_cycle_path(state.stack, dep)}`,
     span: state.spans.get(nodeId),
     hint: 'remove or invert one relative anchor to break the cycle',
   })
 }
 
-function visitDepEdge(
+function visit_dep_edge(
   ctx: LookupContext,
-  state: CycleState,
+  state: _CycleState,
   nodeId: string,
   dep: string,
 ): void {
   const depColor = state.color.get(dep) ?? 0
   if (depColor === 1) {
-    reportCycleEdge(ctx, state, nodeId, dep)
+    report_cycle_edge(ctx, state, nodeId, dep)
     return
   }
   if (depColor === 0 && state.graph.has(dep)) {
-    dfsVisit(ctx, state, dep)
+    dfs_visit(ctx, state, dep)
   }
 }
 
-function dfsVisit(
+function dfs_visit(
   ctx: LookupContext,
-  state: CycleState,
+  state: _CycleState,
   nodeId: string,
 ): void {
   state.color.set(nodeId, 1)
   state.stack.push(nodeId)
   for (const dep of state.graph.get(nodeId) ?? []) {
-    visitDepEdge(ctx, state, nodeId, dep)
+    visit_dep_edge(ctx, state, nodeId, dep)
   }
   state.stack.pop()
   state.color.set(nodeId, 2)
@@ -162,13 +162,13 @@ export function validateAnchors(
   const spans = new Map<string, Span | undefined>()
 
   for (const rec of records) {
-    const { resolved, targets } = resolveAnchorRecord(ctx, rec)
+    const { resolved, targets } = resolve_anchor_record(ctx, rec)
     resolvedAnchors.set(rec.node.scopedId, resolved)
     graph.set(rec.node.scopedId, targets)
     spans.set(rec.node.scopedId, rec.node.span)
   }
 
-  const state: CycleState = {
+  const state: _CycleState = {
     graph,
     spans,
     color: new Map(),
@@ -176,7 +176,7 @@ export function validateAnchors(
     reported: new Set(),
   }
   for (const id of graph.keys()) {
-    if ((state.color.get(id) ?? 0) === 0) dfsVisit(ctx, state, id)
+    if ((state.color.get(id) ?? 0) === 0) dfs_visit(ctx, state, id)
   }
 
   return resolvedAnchors

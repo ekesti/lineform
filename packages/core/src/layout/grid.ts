@@ -3,18 +3,14 @@
  * `colSpan`/`rowSpan`, and automatic track sizing.
  */
 
-import type { Align, ResolvedContainerNode } from '#src/ir/index.ts'
+import type { Align, ResolvedContainerNode } from '#src/ir'
 
-import type {
-  MeasureContext,
-  MeasuredChild,
-  MeasuredNode,
-} from './types.ts'
+import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 
 const DEFAULT_COLS = 2
 const DEFAULT_GAP = 2
 
-interface GridCell {
+interface _GridCell {
   readonly measured: MeasuredNode
   readonly row: number
   readonly col: number
@@ -22,16 +18,16 @@ interface GridCell {
   readonly colSpan: number
 }
 
-function clampSpan(value: number | undefined, max: number): number {
+function clamp_span(value: number | undefined, max: number): number {
   const raw = Math.max(1, Math.floor(value ?? 1))
   return Math.min(raw, max)
 }
 
-function cellKey(row: number, col: number): string {
+function cell_key(row: number, col: number): string {
   return `${row}:${col}`
 }
 
-function blockFits(
+function block_fits(
   occupied: ReadonlySet<string>,
   row: number,
   col: number,
@@ -40,13 +36,13 @@ function blockFits(
 ): boolean {
   for (let dr = 0; dr < rowSpan; dr += 1) {
     for (let dc = 0; dc < colSpan; dc += 1) {
-      if (occupied.has(cellKey(row + dr, col + dc))) return false
+      if (occupied.has(cell_key(row + dr, col + dc))) return false
     }
   }
   return true
 }
 
-function markOccupied(
+function mark_occupied(
   occupied: Set<string>,
   row: number,
   col: number,
@@ -55,12 +51,12 @@ function markOccupied(
 ): void {
   for (let dr = 0; dr < rowSpan; dr += 1) {
     for (let dc = 0; dc < colSpan; dc += 1) {
-      occupied.add(cellKey(row + dr, col + dc))
+      occupied.add(cell_key(row + dr, col + dc))
     }
   }
 }
 
-function findSlot(
+function find_slot(
   occupied: ReadonlySet<string>,
   cols: number,
   rowSpan: number,
@@ -69,7 +65,7 @@ function findSlot(
   const maxCol = cols - colSpan
   for (let row = 0; row < 10_000; row += 1) {
     for (let col = 0; col <= maxCol; col += 1) {
-      if (blockFits(occupied, row, col, rowSpan, colSpan)) {
+      if (block_fits(occupied, row, col, rowSpan, colSpan)) {
         return { row, col }
       }
     }
@@ -77,27 +73,27 @@ function findSlot(
   return { row: 0, col: 0 }
 }
 
-function placeCells(
+function place_cells(
   node: ResolvedContainerNode,
   cols: number,
   ctx: MeasureContext,
-): { cells: GridCell[]; rowCount: number } {
+): { cells: _GridCell[]; rowCount: number } {
   const occupied = new Set<string>()
-  const cells: GridCell[] = []
+  const cells: _GridCell[] = []
   let rowCount = 0
   for (const child of node.children) {
     const measured = ctx.measure(child, false)
-    const colSpan = clampSpan(child.colSpan, cols)
+    const colSpan = clamp_span(child.colSpan, cols)
     const rowSpan = Math.max(1, Math.floor(child.rowSpan ?? 1))
-    const { row, col } = findSlot(occupied, cols, rowSpan, colSpan)
-    markOccupied(occupied, row, col, rowSpan, colSpan)
+    const { row, col } = find_slot(occupied, cols, rowSpan, colSpan)
+    mark_occupied(occupied, row, col, rowSpan, colSpan)
     cells.push({ measured, row, col, rowSpan, colSpan })
     rowCount = Math.max(rowCount, row + rowSpan)
   }
   return { cells, rowCount }
 }
 
-function spanSum(
+function span_sum(
   tracks: readonly number[],
   start: number,
   span: number,
@@ -110,14 +106,14 @@ function spanSum(
   return sum + gap * Math.max(0, span - 1)
 }
 
-function expandTracks(
+function expand_tracks(
   tracks: number[],
   start: number,
   span: number,
   needed: number,
   gap: number,
 ): void {
-  const current = spanSum(tracks, start, span, gap)
+  const current = span_sum(tracks, start, span, gap)
   const deficit = needed - current
   if (deficit <= 0) return
   const add = deficit / span
@@ -126,8 +122,8 @@ function expandTracks(
   }
 }
 
-function applySingleCell(
-  cell: GridCell,
+function apply_single_cell(
+  cell: _GridCell,
   colW: number[],
   rowH: number[],
 ): void {
@@ -139,46 +135,46 @@ function applySingleCell(
   }
 }
 
-function applySingleSpanSizes(
-  cells: readonly GridCell[],
+function apply_single_span_sizes(
+  cells: readonly _GridCell[],
   colW: number[],
   rowH: number[],
 ): void {
   for (const cell of cells) {
-    applySingleCell(cell, colW, rowH)
+    apply_single_cell(cell, colW, rowH)
   }
 }
 
-function applyMultiSpanSizes(
-  cells: readonly GridCell[],
+function apply_multi_span_sizes(
+  cells: readonly _GridCell[],
   colW: number[],
   rowH: number[],
   gap: number,
 ): void {
   for (const cell of cells) {
     if (cell.colSpan > 1) {
-      expandTracks(colW, cell.col, cell.colSpan, cell.measured.w, gap)
+      expand_tracks(colW, cell.col, cell.colSpan, cell.measured.w, gap)
     }
     if (cell.rowSpan > 1) {
-      expandTracks(rowH, cell.row, cell.rowSpan, cell.measured.h, gap)
+      expand_tracks(rowH, cell.row, cell.rowSpan, cell.measured.h, gap)
     }
   }
 }
 
-function sizeTracks(
-  cells: readonly GridCell[],
+function size_tracks(
+  cells: readonly _GridCell[],
   cols: number,
   rowCount: number,
   gap: number,
 ): { colW: number[]; rowH: number[] } {
   const colW = Array.from({ length: cols }, () => 0)
   const rowH = Array.from({ length: rowCount }, () => 0)
-  applySingleSpanSizes(cells, colW, rowH)
-  applyMultiSpanSizes(cells, colW, rowH, gap)
+  apply_single_span_sizes(cells, colW, rowH)
+  apply_multi_span_sizes(cells, colW, rowH, gap)
   return { colW, rowH }
 }
 
-function trackOffsets(tracks: readonly number[], gap: number): number[] {
+function track_offsets(tracks: readonly number[], gap: number): number[] {
   const offsets: number[] = []
   let cursor = 0
   for (const size of tracks) {
@@ -188,14 +184,14 @@ function trackOffsets(tracks: readonly number[], gap: number): number[] {
   return offsets
 }
 
-function totalTrackSize(tracks: readonly number[], gap: number): number {
+function total_track_size(tracks: readonly number[], gap: number): number {
   if (tracks.length === 0) return 0
   let sum = 0
   for (const size of tracks) sum += size
   return sum + gap * (tracks.length - 1)
 }
 
-function alignInCell(
+function align_in_cell(
   align: Align,
   cellSize: number,
   itemSize: number,
@@ -205,8 +201,8 @@ function alignInCell(
   return 0
 }
 
-function buildGridChild(
-  cell: GridCell,
+function build_grid_child(
+  cell: _GridCell,
   colX: readonly number[],
   rowY: readonly number[],
   colW: readonly number[],
@@ -214,8 +210,8 @@ function buildGridChild(
   gap: number,
   align: Align,
 ): MeasuredChild {
-  const cellW = spanSum(colW, cell.col, cell.colSpan, gap)
-  const cellH = spanSum(rowH, cell.row, cell.rowSpan, gap)
+  const cellW = span_sum(colW, cell.col, cell.colSpan, gap)
+  const cellH = span_sum(rowH, cell.row, cell.rowSpan, gap)
   const baseX = colX[cell.col] ?? 0
   const baseY = rowY[cell.row] ?? 0
   if (align === 'stretch') {
@@ -230,13 +226,13 @@ function buildGridChild(
   }
   return {
     node: cell.measured.node,
-    x: baseX + alignInCell(align, cellW, cell.measured.w),
-    y: baseY + alignInCell(align, cellH, cell.measured.h),
+    x: baseX + align_in_cell(align, cellW, cell.measured.w),
+    y: baseY + align_in_cell(align, cellH, cell.measured.h),
     measured: cell.measured,
   }
 }
 
-function gridFinalSize(
+function grid_final_size(
   explicit: readonly [number, number] | undefined,
   naturalW: number,
   naturalH: number,
@@ -260,17 +256,17 @@ export function measureGrid(
   const cols = Math.max(1, Math.floor(node.cols ?? DEFAULT_COLS))
   const gap = node.gap ?? DEFAULT_GAP
   const align = node.align ?? 'center'
-  const { cells, rowCount } = placeCells(node, cols, ctx)
-  const { colW, rowH } = sizeTracks(cells, cols, rowCount, gap)
-  const colX = trackOffsets(colW, gap)
-  const rowY = trackOffsets(rowH, gap)
+  const { cells, rowCount } = place_cells(node, cols, ctx)
+  const { colW, rowH } = size_tracks(cells, cols, rowCount, gap)
+  const colX = track_offsets(colW, gap)
+  const rowY = track_offsets(rowH, gap)
   const children = cells.map((cell) =>
-    buildGridChild(cell, colX, rowY, colW, rowH, gap, align),
+    build_grid_child(cell, colX, rowY, colW, rowH, gap, align),
   )
-  const { w, h } = gridFinalSize(
+  const { w, h } = grid_final_size(
     node.size,
-    totalTrackSize(colW, gap),
-    totalTrackSize(rowH, gap),
+    total_track_size(colW, gap),
+    total_track_size(rowH, gap),
   )
   return { node, w, h, children }
 }

@@ -5,17 +5,17 @@ import {
   boundedLevenshtein,
   findClosest,
   parseEndpointRaw,
-} from '#src/analyze/index.ts'
-import { compileBlueprint } from '#src/compile.ts'
-import { parseBlueprint } from '#src/dsl/index.ts'
-import { applyFix, hasErrors } from '#src/ir/index.ts'
+} from '#src/analyze'
+import { compileBlueprint } from '#src/compile'
+import { parseBlueprint } from '#src/dsl'
+import { applyFix, hasErrors } from '#src/ir'
 import type {
   BlueprintSpec,
   ResolvedContainerNode,
   ResolvedShapeNode,
   StateKind,
   WireCurve,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
 describe('levenshtein and endpoint utilities', () => {
   test('computes bounded Levenshtein and finds closest matches', () => {

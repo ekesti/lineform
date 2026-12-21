@@ -4,8 +4,8 @@
  * suggestions.
  */
 
-import { LineIndex } from './span.ts'
-import type { Span } from './span.ts'
+import { LineIndex } from './span'
+import type { Span } from './span'
 
 export type Severity = 'error' | 'warning' | 'hint'
 
@@ -56,12 +56,12 @@ export function hasErrors(diagnostics: readonly Diagnostic[]): boolean {
   return diagnostics.some((diag) => diag.severity === 'error')
 }
 
-function formatLocation(span: Span): string {
+function format_location(span: Span): string {
   const { line, col } = span.start
   return span.source ? `${span.source}:${line}:${col}` : `${line}:${col}`
 }
 
-function maxRelatedLine(
+function max_related_line(
   related: readonly RelatedInfo[] | undefined,
 ): number {
   let max = 1
@@ -72,14 +72,14 @@ function maxRelatedLine(
   return max
 }
 
-function computeGutterWidth(diag: Diagnostic): number {
+function compute_gutter_width(diag: Diagnostic): number {
   const primary = diag.span?.start.line ?? 1
   const fixLine = diag.fix?.span.start.line ?? 1
-  const relatedLine = maxRelatedLine(diag.related)
+  const relatedLine = max_related_line(diag.related)
   return String(Math.max(primary, fixLine, relatedLine)).length
 }
 
-function caretLength(span: Span, lineLength: number): number {
+function caret_length(span: Span, lineLength: number): number {
   const startCol = Math.max(1, span.start.col)
   if (span.end.line === span.start.line) {
     return Math.max(1, span.end.col - startCol)
@@ -87,7 +87,7 @@ function caretLength(span: Span, lineLength: number): number {
   return Math.max(1, lineLength - (startCol - 1))
 }
 
-function renderSnippet(
+function render_snippet(
   span: Span,
   index: LineIndex,
   gutter: number,
@@ -99,7 +99,7 @@ function renderSnippet(
   const pad = ' '.repeat(gutter)
   const num = String(line).padStart(gutter, ' ')
   const lead = ' '.repeat(Math.max(0, col - 1))
-  const carets = marker.repeat(caretLength(span, text.length))
+  const carets = marker.repeat(caret_length(span, text.length))
   const suffix = note ? ` ${note}` : ''
   return [
     `${pad} |`,
@@ -108,7 +108,7 @@ function renderSnippet(
   ]
 }
 
-function renderRelated(
+function render_related(
   related: readonly RelatedInfo[],
   index: LineIndex | undefined,
   gutter: number,
@@ -116,9 +116,9 @@ function renderRelated(
   const pad = ' '.repeat(gutter)
   const out: string[] = []
   for (const rel of related) {
-    out.push(`${pad}--> ${formatLocation(rel.span)}`)
+    out.push(`${pad}--> ${format_location(rel.span)}`)
     if (index) {
-      out.push(...renderSnippet(rel.span, index, gutter, '-', rel.message))
+      out.push(...render_snippet(rel.span, index, gutter, '-', rel.message))
     } else {
       out.push(`${pad} = note: ${rel.message}`)
     }
@@ -126,7 +126,7 @@ function renderRelated(
   return out
 }
 
-function renderFixPreview(
+function render_fix_preview(
   fix: FixSuggestion,
   source: string | undefined,
   gutter: number,
@@ -142,32 +142,32 @@ function renderFixPreview(
   return out
 }
 
-function renderPrimary(
+function render_primary(
   span: Span | undefined,
   index: LineIndex | undefined,
   gutter: number,
 ): string[] {
   if (!span) return []
   const pad = ' '.repeat(gutter)
-  const out = [`${pad}--> ${formatLocation(span)}`]
+  const out = [`${pad}--> ${format_location(span)}`]
   if (index) {
-    out.push(...renderSnippet(span, index, gutter, '^'))
+    out.push(...render_snippet(span, index, gutter, '^'))
   }
   return out
 }
 
-function renderHint(hint: string | undefined, gutter: number): string[] {
+function render_hint(hint: string | undefined, gutter: number): string[] {
   if (!hint) return []
   return [`${' '.repeat(gutter)} = hint: ${hint}`]
 }
 
-function renderFixSection(
+function render_fix_section(
   fix: FixSuggestion | undefined,
   source: string | undefined,
   gutter: number,
 ): string[] {
   if (!fix) return []
-  return renderFixPreview(fix, source, gutter)
+  return render_fix_preview(fix, source, gutter)
 }
 
 /**
@@ -179,14 +179,14 @@ export function formatDiagnostic(
   diag: Diagnostic,
   source?: string,
 ): string {
-  const gutter = computeGutterWidth(diag)
+  const gutter = compute_gutter_width(diag)
   const index = source === undefined ? undefined : new LineIndex(source)
   const lines = [
     `${diag.severity}[${diag.code}]: ${diag.message}`,
-    ...renderPrimary(diag.span, index, gutter),
-    ...renderRelated(diag.related ?? [], index, gutter),
-    ...renderHint(diag.hint, gutter),
-    ...renderFixSection(diag.fix, source, gutter),
+    ...render_primary(diag.span, index, gutter),
+    ...render_related(diag.related ?? [], index, gutter),
+    ...render_hint(diag.hint, gutter),
+    ...render_fix_section(diag.fix, source, gutter),
   ]
   return lines.join('\n')
 }

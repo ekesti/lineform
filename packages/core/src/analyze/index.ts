@@ -1,6 +1,6 @@
-import { analyzeBlueprint } from './analyzer.ts'
-import { parseEndpointRaw } from './endpoints.ts'
-import { boundedLevenshtein, findClosest } from './levenshtein.ts'
+import { analyzeBlueprint } from './analyzer'
+import { parseEndpointRaw } from './endpoints'
+import { boundedLevenshtein, findClosest } from './levenshtein'
 
 export const ANALYZE_MODULE_READY = true as const
 
@@ -11,4 +11,4 @@ export {
   parseEndpointRaw,
 }
 
-export type { ParsedRawEndpoint } from './endpoints.ts'
+export type { ParsedRawEndpoint } from './endpoints'

@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { PlannedLayer, PlannedStep } from '@ekesti/blueprint-core'
 
-  import { captionSwap, slideFade } from './motion.ts'
-  import type { ResolvedBlueprintLabels } from './types.ts'
+  import { captionSwap, slideFade } from './motion'
+  import type { ResolvedBlueprintLabels } from './types'
 
-  interface Props {
+  interface _Props {
     readonly steps: readonly PlannedStep[]
     readonly layers: readonly PlannedLayer[]
     readonly activeStepIndex: number
@@ -30,7 +30,7 @@
     onGoToStep,
     onResetStep,
     onToggleLayer,
-  }: Props = $props()
+  }: _Props = $props()
 
   const stepCounter = $derived(
     activeStepIndex >= 0

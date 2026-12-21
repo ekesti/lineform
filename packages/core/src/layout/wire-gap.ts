@@ -3,8 +3,8 @@
  * sibling subtrees across `row`, `col`, `auto`, and `manual` layouts.
  */
 
-import type { ResolvedNode, ResolvedWire } from '#src/ir/index.ts'
-import { UNIT, wirePillWidthPx } from '#src/route/index.ts'
+import type { ResolvedNode, ResolvedWire } from '#src/ir'
+import { UNIT, wirePillWidthPx } from '#src/route'
 
 const VERTICAL_LABEL_GAP = 2.5
 const LABEL_SIDE_SLACK_PX = 34
@@ -23,10 +23,10 @@ export function requiredLabelGap(
   return Math.ceil((wirePillWidthPx(label) + LABEL_SIDE_SLACK_PX) / UNIT)
 }
 
-function collectNodeIds(node: ResolvedNode, out: Set<string>): void {
+function collect_node_ids(node: ResolvedNode, out: Set<string>): void {
   out.add(node.scopedId)
   for (const child of node.children) {
-    collectNodeIds(child, out)
+    collect_node_ids(child, out)
   }
 }
 
@@ -42,34 +42,34 @@ export function buildSiblingOwnerMap(
     const child = children[i]
     if (!child) continue
     const ids = new Set<string>()
-    collectNodeIds(child, ids)
+    collect_node_ids(child, ids)
     for (const id of ids) owners.set(id, i)
   }
   return owners
 }
 
-function pairKey(a: number, b: number): string {
+function pair_key(a: number, b: number): string {
   return a < b ? `${a}:${b}` : `${b}:${a}`
 }
 
-function resolveWirePair(
+function resolve_wire_pair(
   wire: ResolvedWire,
   owners: ReadonlyMap<string, number>,
 ): string | undefined {
   const u = owners.get(wire.from.nodeId)
   const v = owners.get(wire.to.nodeId)
   if (u === undefined || v === undefined || u === v) return undefined
-  return pairKey(u, v)
+  return pair_key(u, v)
 }
 
-function recordWireGap(
+function record_wire_gap(
   wire: ResolvedWire,
   owners: ReadonlyMap<string, number>,
   horizontal: boolean,
   gaps: Map<string, number>,
 ): void {
   if (!wire.label) return
-  const key = resolveWirePair(wire, owners)
+  const key = resolve_wire_pair(wire, owners)
   if (!key) return
   const needed = requiredLabelGap(wire.label, horizontal)
   gaps.set(key, Math.max(gaps.get(key) ?? 0, needed))
@@ -88,7 +88,7 @@ export function buildLabeledPairGaps(
   const owners = buildSiblingOwnerMap(children)
   const gaps = new Map<string, number>()
   for (const wire of wires) {
-    recordWireGap(wire, owners, horizontal, gaps)
+    record_wire_gap(wire, owners, horizontal, gaps)
   }
   return gaps
 }
@@ -103,6 +103,6 @@ export function pairGapBetween(
   baseGap: number,
   pairGaps: ReadonlyMap<string, number>,
 ): number {
-  const extra = pairGaps.get(pairKey(a, b))
+  const extra = pairGaps.get(pair_key(a, b))
   return extra === undefined ? baseGap : Math.max(baseGap, extra)
 }

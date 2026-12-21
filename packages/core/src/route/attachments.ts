@@ -19,7 +19,7 @@ import type {
   ResolvedMark,
   ResolvedNote,
   Side,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
 import {
   ISO_STORE_LIFT,
@@ -34,7 +34,7 @@ import {
   rectsOverlap,
   sidePoint,
   toPx,
-} from './geom.ts'
+} from './geom'
 
 /**
  * Shared lookup context for resolving semantic attachments.
@@ -70,7 +70,7 @@ const NOTE_SIDE_ORDER: readonly NoteSide[] = [
   'sw',
 ]
 
-function isPoint(value: EndpointRef | Point): value is Point {
+function is_point(value: EndpointRef | Point): value is Point {
   return Array.isArray(value)
 }
 
@@ -90,7 +90,7 @@ export function partScreenRect(part: PlannedPart, origin: Point): Rect {
   )
 }
 
-function resolveRefOnPart(
+function resolve_ref_on_part(
   ref: EndpointRef,
   part: PlannedPart,
   origin: Point,
@@ -114,13 +114,13 @@ export function resolveAttachmentPoint(
   target: EndpointRef | Point,
   ctx: AttachmentContext,
 ): Point {
-  if (isPoint(target)) return toPx(target)
+  if (is_point(target)) return toPx(target)
   const part = ctx.partMap.get(target.nodeId)
   if (!part) return [0, 0]
-  return resolveRefOnPart(target, part, ctx.origin)
+  return resolve_ref_on_part(target, part, ctx.origin)
 }
 
-function collectDimObstacles(ctx: AttachmentContext): Rect[] {
+function collect_dim_obstacles(ctx: AttachmentContext): Rect[] {
   if (ctx.groups) return [...ctx.obstacles, ...ctx.groups]
   const out = [...ctx.obstacles]
   for (const part of ctx.partMap.values()) {
@@ -129,7 +129,7 @@ function collectDimObstacles(ctx: AttachmentContext): Rect[] {
   return out
 }
 
-function rectOverlapsSpan(
+function rect_overlaps_span(
   rect: Rect,
   lo: number,
   hi: number,
@@ -140,12 +140,12 @@ function rectOverlapsSpan(
   return start < hi - 0.5 && end > lo + 0.5
 }
 
-interface EdgeBounds {
+interface _EdgeBounds {
   minEdge?: number
   maxEdge?: number
 }
 
-function rectPerpEdges(
+function rect_perp_edges(
   rect: Rect,
   vertical: boolean,
 ): readonly [number, number] {
@@ -153,8 +153,8 @@ function rectPerpEdges(
   return [start, start + (vertical ? rect.w : rect.h)]
 }
 
-function mergeEdgeBounds(
-  bounds: EdgeBounds,
+function merge_edge_bounds(
+  bounds: _EdgeBounds,
   edgeMin: number,
   edgeMax: number,
 ): void {
@@ -168,22 +168,22 @@ function mergeEdgeBounds(
       : Math.max(bounds.maxEdge, edgeMax)
 }
 
-function spanObstacleBounds(
+function span_obstacle_bounds(
   obstacles: readonly Rect[],
   lo: number,
   hi: number,
   vertical: boolean,
-): EdgeBounds {
-  const bounds: EdgeBounds = {}
+): _EdgeBounds {
+  const bounds: _EdgeBounds = {}
   for (const rect of obstacles) {
-    if (!rectOverlapsSpan(rect, lo, hi, vertical)) continue
-    const [edgeMin, edgeMax] = rectPerpEdges(rect, vertical)
-    mergeEdgeBounds(bounds, edgeMin, edgeMax)
+    if (!rect_overlaps_span(rect, lo, hi, vertical)) continue
+    const [edgeMin, edgeMax] = rect_perp_edges(rect, vertical)
+    merge_edge_bounds(bounds, edgeMin, edgeMax)
   }
   return bounds
 }
 
-function pointAxisPair(
+function point_axis_pair(
   a: Point,
   b: Point,
   vertical: boolean,
@@ -203,11 +203,11 @@ function pointAxisPair(
   }
 }
 
-function offsetClearCoord(
+function offset_clear_coord(
   ca: number,
   cb: number,
   offset: number,
-  edges: EdgeBounds,
+  edges: _EdgeBounds,
 ): number {
   if (offset >= 0) {
     const base = Math.max(ca, cb)
@@ -219,37 +219,37 @@ function offsetClearCoord(
   return clear + offset * UNIT
 }
 
-function isCoordOnlyDim(dim: ResolvedDim): boolean {
-  return isPoint(dim.from) && isPoint(dim.to)
+function is_coord_only_dim(dim: ResolvedDim): boolean {
+  return is_point(dim.from) && is_point(dim.to)
 }
 
-function explicitPointDimCoord(
+function explicit_point_dim_coord(
   dim: ResolvedDim,
   ca: number,
   cb: number,
 ): number | undefined {
   if (dim.offset === 0) return (ca + cb) / 2
-  if (dim.offset === undefined || !isCoordOnlyDim(dim)) return undefined
+  if (dim.offset === undefined || !is_coord_only_dim(dim)) return undefined
   const base = dim.offset > 0 ? Math.max(ca, cb) : Math.min(ca, cb)
   return base + dim.offset * UNIT
 }
 
-function computeClearDimCoord(
+function compute_clear_dim_coord(
   dim: ResolvedDim,
   a: Point,
   b: Point,
   vertical: boolean,
   obstacles: readonly Rect[],
 ): number {
-  const { spanLo, spanHi, ca, cb } = pointAxisPair(a, b, vertical)
-  const exact = explicitPointDimCoord(dim, ca, cb)
+  const { spanLo, spanHi, ca, cb } = point_axis_pair(a, b, vertical)
+  const exact = explicit_point_dim_coord(dim, ca, cb)
   if (exact !== undefined) return exact
   const offset = dim.offset ?? 1
-  const edges = spanObstacleBounds(obstacles, spanLo, spanHi, vertical)
-  return offsetClearCoord(ca, cb, offset, edges)
+  const edges = span_obstacle_bounds(obstacles, spanLo, spanHi, vertical)
+  return offset_clear_coord(ca, cb, offset, edges)
 }
 
-function dimLineEndpoints(
+function dim_line_endpoints(
   a: Point,
   b: Point,
   vertical: boolean,
@@ -270,7 +270,7 @@ function dimLineEndpoints(
 const EXT_CLEAR_PX = 6
 const EXT_BADGE_TOP_PAD = 14
 
-function expandedPartRect(part: PlannedPart, origin: Point): Rect {
+function expanded_part_rect(part: PlannedPart, origin: Point): Rect {
   const r = partScreenRect(part, origin)
   const topPad = part.badge ? EXT_BADGE_TOP_PAD : EXT_CLEAR_PX
   return {
@@ -281,20 +281,20 @@ function expandedPartRect(part: PlannedPart, origin: Point): Rect {
   }
 }
 
-function collectExtensionObstacles(
+function collect_extension_obstacles(
   target: EndpointRef | Point,
   ctx: AttachmentContext,
 ): Rect[] {
-  const skipId = isPoint(target) ? undefined : target.nodeId
+  const skipId = is_point(target) ? undefined : target.nodeId
   const out: Rect[] = []
   for (const part of ctx.partMap.values()) {
     if (part.isGroup || part.scopedId === skipId) continue
-    out.push(expandedPartRect(part, ctx.origin))
+    out.push(expanded_part_rect(part, ctx.origin))
   }
   return out
 }
 
-function rectAxisSpan(
+function rect_axis_span(
   box: Rect,
   vertical: boolean,
 ): readonly [number, number] {
@@ -302,32 +302,32 @@ function rectAxisSpan(
   return [start, start + (vertical ? box.h : box.w)]
 }
 
-function axisIntersectsBox(
+function axis_intersects_box(
   lineCoord: number,
   lo: number,
   hi: number,
   box: Rect,
   extVertical: boolean,
 ): boolean {
-  const [perpLo, perpHi] = rectAxisSpan(box, !extVertical)
+  const [perpLo, perpHi] = rect_axis_span(box, !extVertical)
   if (lineCoord <= perpLo || lineCoord >= perpHi) return false
-  const [spanLo, spanHi] = rectAxisSpan(box, extVertical)
+  const [spanLo, spanHi] = rect_axis_span(box, extVertical)
   return spanHi > lo + 0.5 && spanLo < hi - 0.5
 }
 
-function advanceTrimCoord(
+function advance_trim_coord(
   curr: number,
   end: number,
   box: Rect,
   extVertical: boolean,
 ): number {
-  const [spanLo, spanHi] = rectAxisSpan(box, extVertical)
+  const [spanLo, spanHi] = rect_axis_span(box, extVertical)
   return end > curr
     ? Math.min(end, Math.max(curr, spanHi))
     : Math.max(end, Math.min(curr, spanLo))
 }
 
-function computeTrimmedCoord(
+function compute_trimmed_coord(
   fixedCoord: number,
   startCoord: number,
   endCoord: number,
@@ -338,14 +338,14 @@ function computeTrimmedCoord(
   const hi = Math.max(startCoord, endCoord)
   let trimmed = startCoord
   for (const box of boxes) {
-    if (axisIntersectsBox(fixedCoord, lo, hi, box, extVertical)) {
-      trimmed = advanceTrimCoord(trimmed, endCoord, box, extVertical)
+    if (axis_intersects_box(fixedCoord, lo, hi, box, extVertical)) {
+      trimmed = advance_trim_coord(trimmed, endCoord, box, extVertical)
     }
   }
   return trimmed
 }
 
-function trimDimExtension(
+function trim_dim_extension(
   anchor: Point,
   dimEnd: Point,
   target: EndpointRef | Point,
@@ -356,12 +356,12 @@ function trimDimExtension(
   const fixedCoord = extVertical ? anchor[0] : anchor[1]
   const startCoord = extVertical ? anchor[1] : anchor[0]
   const endCoord = extVertical ? dimEnd[1] : dimEnd[0]
-  const trimmed = computeTrimmedCoord(
+  const trimmed = compute_trimmed_coord(
     fixedCoord,
     startCoord,
     endCoord,
     extVertical,
-    collectExtensionObstacles(target, ctx),
+    collect_extension_obstacles(target, ctx),
   )
   const startPt: Point = extVertical
     ? [anchor[0], trimmed]
@@ -382,20 +382,20 @@ export function planDim(
   const toPt = resolveAttachmentPoint(dim.to, ctx)
   const vertical =
     Math.abs(toPt[0] - fromPt[0]) < Math.abs(toPt[1] - fromPt[1])
-  const lineCoord = computeClearDimCoord(
+  const lineCoord = compute_clear_dim_coord(
     dim,
     fromPt,
     toPt,
     vertical,
-    collectDimObstacles(ctx),
+    collect_dim_obstacles(ctx),
   )
-  const [a, b] = dimLineEndpoints(fromPt, toPt, vertical, lineCoord)
+  const [a, b] = dim_line_endpoints(fromPt, toPt, vertical, lineCoord)
   const base: PlannedDim = {
     key: dim.id,
     line: [a, b],
     extensions: [
-      trimDimExtension(fromPt, a, dim.from, vertical, ctx),
-      trimDimExtension(toPt, b, dim.to, vertical, ctx),
+      trim_dim_extension(fromPt, a, dim.from, vertical, ctx),
+      trim_dim_extension(toPt, b, dim.to, vertical, ctx),
     ],
     labelAt: lerp(a, b, 0.5),
     vertical,
@@ -409,7 +409,7 @@ export function planDim(
   }
 }
 
-function sideAnchorOnRect(rect: Rect, side: NoteSide): Point {
+function side_anchor_on_rect(rect: Rect, side: NoteSide): Point {
   const cx = rect.x + rect.w / 2
   const cy = rect.y + rect.h / 2
   const rx = rect.x + rect.w
@@ -427,21 +427,21 @@ function sideAnchorOnRect(rect: Rect, side: NoteSide): Point {
   return table[side]
 }
 
-function noteAnchorBox(anchor: Point, text: string, flip: boolean): Rect {
+function note_anchor_box(anchor: Point, text: string, flip: boolean): Rect {
   const w = Math.max(40, text.length * 7 + 16)
   const h = 20
   const x = flip ? anchor[0] - w : anchor[0]
   return { x, y: anchor[1] - h / 2, w, h }
 }
 
-function scoreNoteCandidate(
+function score_note_candidate(
   anchor: Point,
   target: Point,
   text: string,
   obstacles: readonly Rect[],
 ): number {
   const flip = target[0] > anchor[0]
-  const box = noteAnchorBox(anchor, text, flip)
+  const box = note_anchor_box(anchor, text, flip)
   let overlaps = 0
   let minClear = 400
   for (const obs of obstacles) {
@@ -452,7 +452,7 @@ function scoreNoteCandidate(
   return overlaps * 10_000 - minClear
 }
 
-function pickBestNoteSide(
+function pick_best_note_side(
   rect: Rect,
   distPx: number,
   text: string,
@@ -461,10 +461,10 @@ function pickBestNoteSide(
   let bestSide: NoteSide = 'ne'
   let bestScore = Infinity
   for (const side of NOTE_SIDE_ORDER) {
-    const target = sideAnchorOnRect(rect, side)
+    const target = side_anchor_on_rect(rect, side)
     const [vx, vy] = NOTE_VECTORS[side]
     const anchor: Point = [target[0] + vx * distPx, target[1] + vy * distPx]
-    const score = scoreNoteCandidate(anchor, target, text, obstacles)
+    const score = score_note_candidate(anchor, target, text, obstacles)
     if (score < bestScore) {
       bestScore = score
       bestSide = side
@@ -473,11 +473,11 @@ function pickBestNoteSide(
   return bestSide
 }
 
-function noteTargetRect(
+function note_target_rect(
   to: EndpointRef | Point,
   ctx: AttachmentContext,
 ): Rect {
-  if (isPoint(to)) {
+  if (is_point(to)) {
     const [x, y] = toPx(to)
     return { x, y, w: 0, h: 0 }
   }
@@ -486,16 +486,16 @@ function noteTargetRect(
   return partScreenRect(part, ctx.origin)
 }
 
-function resolveExplicitNoteTarget(
+function resolve_explicit_note_target(
   to: EndpointRef | Point,
   anchor: Point,
   ctx: AttachmentContext,
 ): Point {
-  if (isPoint(to)) return toPx(to)
+  if (is_point(to)) return toPx(to)
   const part = ctx.partMap.get(to.nodeId)
   if (!part) return anchor
   if (to.portId || to.side) {
-    return resolveRefOnPart(to, part, ctx.origin)
+    return resolve_ref_on_part(to, part, ctx.origin)
   }
   return nearestOnRect(partScreenRect(part, ctx.origin), anchor)
 }
@@ -503,43 +503,46 @@ function resolveExplicitNoteTarget(
 const PORT_DODGE_ALONGS: readonly number[] = [0.78, 0.22, 0.85, 0.15]
 const PORT_COLLISION_PX = 10
 
-function isNearAnyPort(pt: Point, ports: readonly PlannedPort[]): boolean {
+function is_near_any_port(
+  pt: Point,
+  ports: readonly PlannedPort[],
+): boolean {
   for (const port of ports) {
     if (distance(pt, port.at) < PORT_COLLISION_PX) return true
   }
   return false
 }
 
-function asCardinalSide(side: NoteSide): Side | undefined {
+function as_cardinal_side(side: NoteSide): Side | undefined {
   if (side === 'n' || side === 's' || side === 'e' || side === 'w') {
     return side
   }
   return undefined
 }
 
-function dodgePortPins(
+function dodge_port_pins(
   target: Point,
   rect: Rect,
   side: Side,
   ports: readonly PlannedPort[],
 ): Point {
-  if (!isNearAnyPort(target, ports)) return target
+  if (!is_near_any_port(target, ports)) return target
   for (const along of PORT_DODGE_ALONGS) {
     const candidate = sidePoint(rect, side, along)
-    if (!isNearAnyPort(candidate, ports)) return candidate
+    if (!is_near_any_port(candidate, ports)) return candidate
   }
   return target
 }
 
-function noteTargetPorts(
+function note_target_ports(
   to: EndpointRef | Point,
   ctx: AttachmentContext,
 ): readonly PlannedPort[] {
-  if (isPoint(to) || to.portId) return []
+  if (is_point(to) || to.portId) return []
   return ctx.partMap.get(to.nodeId)?.ports ?? []
 }
 
-function isoDiamondAnchor(
+function iso_diamond_anchor(
   part: PlannedPart,
   side: NoteSide,
   origin: Point,
@@ -567,38 +570,38 @@ function isoDiamondAnchor(
   return table[side]
 }
 
-function resolveNoteTargetPart(
+function resolve_note_target_part(
   to: EndpointRef | Point,
   ctx: AttachmentContext,
 ): PlannedPart | undefined {
-  return isPoint(to) ? undefined : ctx.partMap.get(to.nodeId)
+  return is_point(to) ? undefined : ctx.partMap.get(to.nodeId)
 }
 
-function resolveDirectionalTarget(
+function resolve_directional_target(
   note: ResolvedNote,
   rect: Rect,
   side: NoteSide,
   ctx: AttachmentContext,
 ): Point {
-  const part = resolveNoteTargetPart(note.to, ctx)
-  if (part?.plane) return isoDiamondAnchor(part, side, ctx.origin)
-  const rawTarget = sideAnchorOnRect(rect, side)
-  const cardinal = asCardinalSide(side)
-  const ports = noteTargetPorts(note.to, ctx)
+  const part = resolve_note_target_part(note.to, ctx)
+  if (part?.plane) return iso_diamond_anchor(part, side, ctx.origin)
+  const rawTarget = side_anchor_on_rect(rect, side)
+  const cardinal = as_cardinal_side(side)
+  const ports = note_target_ports(note.to, ctx)
   return cardinal && ports.length > 0
-    ? dodgePortPins(rawTarget, rect, cardinal, ports)
+    ? dodge_port_pins(rawTarget, rect, cardinal, ports)
     : rawTarget
 }
 
-function resolveDirectionalNote(
+function resolve_directional_note(
   note: ResolvedNote,
   ctx: AttachmentContext,
 ): { target: Point; anchor: Point } {
-  const rect = noteTargetRect(note.to, ctx)
+  const rect = note_target_rect(note.to, ctx)
   const distPx = (note.dist ?? 2) * UNIT
   const side =
-    note.side ?? pickBestNoteSide(rect, distPx, note.text, ctx.obstacles)
-  const target = resolveDirectionalTarget(note, rect, side, ctx)
+    note.side ?? pick_best_note_side(rect, distPx, note.text, ctx.obstacles)
+  const target = resolve_directional_target(note, rect, side, ctx)
   const [vx, vy] = NOTE_VECTORS[side]
   return {
     target,
@@ -617,10 +620,10 @@ export function planNote(
   const pos = note.at
     ? {
         anchor: toPx(note.at),
-        target: resolveExplicitNoteTarget(note.to, toPx(note.at), ctx),
+        target: resolve_explicit_note_target(note.to, toPx(note.at), ctx),
       }
-    : resolveDirectionalNote(note, ctx)
-  const part = isPoint(note.to) ? undefined : note.to.nodeId
+    : resolve_directional_note(note, ctx)
+  const part = is_point(note.to) ? undefined : note.to.nodeId
   return {
     key: note.id,
     target: pos.target,
@@ -633,24 +636,24 @@ export function planNote(
   }
 }
 
-function isIsoSideNote(
+function is_iso_side_note(
   note: ResolvedNote,
   side: 'e' | 'w',
   ctx: AttachmentContext,
 ): boolean {
   if (note.at || note.side !== side) return false
-  return Boolean(resolveNoteTargetPart(note.to, ctx)?.plane)
+  return Boolean(resolve_note_target_part(note.to, ctx)?.plane)
 }
 
-function railBound(a: number, b: number, side: 'e' | 'w'): number {
+function rail_bound(a: number, b: number, side: 'e' | 'w'): number {
   return side === 'e' ? Math.max(a, b) : Math.min(a, b)
 }
 
-function obstacleRailEdge(obs: Rect, side: 'e' | 'w'): number {
+function obstacle_rail_edge(obs: Rect, side: 'e' | 'w'): number {
   return side === 'e' ? obs.x + obs.w + 1.5 * UNIT : obs.x - 1.5 * UNIT
 }
 
-function maxNoteRailX(
+function max_note_rail_x(
   indices: readonly number[],
   planned: readonly PlannedNote[],
   side: 'e' | 'w',
@@ -658,32 +661,32 @@ function maxNoteRailX(
   let railX = side === 'e' ? -Infinity : Infinity
   for (const idx of indices) {
     const item = planned[idx]
-    if (item) railX = railBound(railX, item.anchor[0], side)
+    if (item) railX = rail_bound(railX, item.anchor[0], side)
   }
   return railX
 }
 
-function computeIsoRailX(
+function compute_iso_rail_x(
   indices: readonly number[],
   planned: readonly PlannedNote[],
   side: 'e' | 'w',
   obstacles: readonly Rect[],
 ): number {
-  let railX = maxNoteRailX(indices, planned, side)
+  let railX = max_note_rail_x(indices, planned, side)
   for (const obs of obstacles) {
-    railX = railBound(railX, obstacleRailEdge(obs, side), side)
+    railX = rail_bound(railX, obstacle_rail_edge(obs, side), side)
   }
   return railX
 }
 
-function alignIsoRail(
+function align_iso_rail(
   indices: readonly number[],
   planned: PlannedNote[],
   side: 'e' | 'w',
   ctx: AttachmentContext,
 ): void {
   if (indices.length < 2) return
-  const railX = computeIsoRailX(indices, planned, side, ctx.obstacles)
+  const railX = compute_iso_rail_x(indices, planned, side, ctx.obstacles)
   for (const idx of indices) {
     const item = planned[idx]
     if (item) {
@@ -711,15 +714,15 @@ export function planNotes(
   for (let i = 0; i < notes.length; i += 1) {
     const note = notes[i]
     if (!note) continue
-    if (isIsoSideNote(note, 'e', ctx)) eastIdx.push(i)
-    if (isIsoSideNote(note, 'w', ctx)) westIdx.push(i)
+    if (is_iso_side_note(note, 'e', ctx)) eastIdx.push(i)
+    if (is_iso_side_note(note, 'w', ctx)) westIdx.push(i)
   }
-  alignIsoRail(eastIdx, planned, 'e', ctx)
-  alignIsoRail(westIdx, planned, 'w', ctx)
+  align_iso_rail(eastIdx, planned, 'e', ctx)
+  align_iso_rail(westIdx, planned, 'w', ctx)
   return planned
 }
 
-function buildAxisTicks(
+function build_axis_ticks(
   at: Point,
   to: Point | undefined,
   count: number,
@@ -735,7 +738,7 @@ function buildAxisTicks(
   return out
 }
 
-function markTickCount(
+function mark_tick_count(
   mark: ResolvedMark,
   labels: readonly string[],
 ): number {
@@ -754,13 +757,13 @@ export function planMark(
   const at = resolveAttachmentPoint(mark.at, ctx)
   const to = mark.to ? resolveAttachmentPoint(mark.to, ctx) : undefined
   const labels = mark.labels ?? []
-  const tickCount = markTickCount(mark, labels)
+  const tickCount = mark_tick_count(mark, labels)
   return {
     key: mark.id,
     kind: mark.kind,
     at,
     r: (mark.r ?? 1) * UNIT,
-    ticks: buildAxisTicks(at, to, tickCount, labels),
+    ticks: build_axis_ticks(at, to, tickCount, labels),
     accent: mark.accent,
     ...optional('color', mark.color),
     ...optional('to', to),

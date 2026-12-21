@@ -14,20 +14,20 @@ import { compile } from 'svelte/compiler'
 import { render } from 'svelte/server'
 
 import {
-  findClickablePartId,
-  formatZoomPercent,
-  hasInspectorContent,
-  rotateDragDelta,
-} from '#src/dom.ts'
-import {
   Blueprint,
   Shot,
   findBlueprintTarget,
   resolveBlueprintInput,
   resolveLabels,
   syncSvgClasses,
-} from '#src/index.ts'
-import type { ElementLike } from '#src/index.ts'
+} from '#src'
+import type { ElementLike } from '#src'
+import {
+  findClickablePartId,
+  formatZoomPercent,
+  hasInspectorContent,
+  rotateDragDelta,
+} from '#src/dom'
 import InspectorBar from '#src/inspector-bar.svelte'
 
 class MockElement implements ElementLike {
@@ -62,7 +62,7 @@ class MockElement implements ElementLike {
   }
 }
 
-function makeTarget(
+function make_target(
   attrs: Record<string, string>,
   inLink = false,
 ): EventTarget {
@@ -597,18 +597,18 @@ row gap=2 {
 
   test('findBlueprintTarget and findClickablePartId identify parts, wires, and links', () => {
     expect(
-      findBlueprintTarget(makeTarget({ 'data-bp-id': 'api' })),
+      findBlueprintTarget(make_target({ 'data-bp-id': 'api' })),
     ).toEqual({ kind: 'part', id: 'api' })
     expect(
-      findBlueprintTarget(makeTarget({ 'data-bp-wire': 'w0' })),
+      findBlueprintTarget(make_target({ 'data-bp-wire': 'w0' })),
     ).toEqual({ kind: 'wire', id: 'w0' })
     expect(findBlueprintTarget(null)).toBeUndefined()
 
     expect(
-      findClickablePartId(makeTarget({ 'data-bp-id': 'api' }, false)),
+      findClickablePartId(make_target({ 'data-bp-id': 'api' }, false)),
     ).toBe('api')
     expect(
-      findClickablePartId(makeTarget({ 'data-bp-id': 'api' }, true)),
+      findClickablePartId(make_target({ 'data-bp-id': 'api' }, true)),
     ).toBeUndefined()
   })
 

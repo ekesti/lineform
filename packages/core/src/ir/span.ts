@@ -30,7 +30,7 @@ export interface Span {
   readonly source?: string
 }
 
-function computeLineStarts(source: string): number[] {
+function compute_line_starts(source: string): number[] {
   const starts: number[] = [0]
   let idx = source.indexOf('\n')
   while (idx !== -1) {
@@ -40,7 +40,7 @@ function computeLineStarts(source: string): number[] {
   return starts
 }
 
-function trimCarriageReturn(
+function trim_carriage_return(
   source: string,
   start: number,
   end: number,
@@ -49,7 +49,7 @@ function trimCarriageReturn(
   return isCr ? end - 1 : end
 }
 
-function clampOffset(offset: number, max: number): number {
+function clamp_offset(offset: number, max: number): number {
   if (offset <= 0) return 0
   if (offset >= max) return max
   return offset
@@ -65,7 +65,7 @@ export class LineIndex {
 
   constructor(source: string) {
     this.source = source
-    this.lineStarts = computeLineStarts(source)
+    this.lineStarts = compute_line_starts(source)
   }
 
   /**
@@ -79,8 +79,8 @@ export class LineIndex {
    * Maps a 0-based character offset to its 1-based line and column.
    */
   positionAt(offset: number): Position {
-    const clamped = clampOffset(offset, this.source.length)
-    const lineIdx = this.findLineIndex(clamped)
+    const clamped = clamp_offset(offset, this.source.length)
+    const lineIdx = this.find_line_index(clamped)
     const lineStart = this.lineStarts[lineIdx] ?? 0
     return {
       offset: clamped,
@@ -108,7 +108,7 @@ export class LineIndex {
     const nextStart = this.lineStarts[line]
     const rawEnd =
       nextStart === undefined ? this.source.length : nextStart - 1
-    return [start, trimCarriageReturn(this.source, start, rawEnd)]
+    return [start, trim_carriage_return(this.source, start, rawEnd)]
   }
 
   /**
@@ -119,7 +119,7 @@ export class LineIndex {
     return this.source.slice(start, end)
   }
 
-  private findLineIndex(offset: number): number {
+  private find_line_index(offset: number): number {
     let lo = 0
     let hi = this.lineStarts.length - 1
     while (lo < hi) {

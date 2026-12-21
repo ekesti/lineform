@@ -3,8 +3,8 @@
  * Blueprint DSL recursive-descent parser.
  */
 
-import { setSubSpan } from '#src/analyze/spans.ts'
-import { mergeSpans } from '#src/ir/index.ts'
+import { setSubSpan } from '#src/analyze/spans'
+import { mergeSpans } from '#src/ir'
 import type {
   Align,
   ArrowKind,
@@ -26,7 +26,7 @@ import type {
   WireCurve,
   WireSpec,
   WireStyle,
-} from '#src/ir/index.ts'
+} from '#src/ir'
 
 import {
   asBoolean,
@@ -40,9 +40,9 @@ import {
   asString,
   asStringList,
   reportUnknownAttr,
-} from './parser-attrs.ts'
-import { parseAttrs, parseEndpoint } from './parser-cursor.ts'
-import type { ParsedAttr, ParserCursor, Spanned } from './parser-cursor.ts'
+} from './parser-attrs'
+import { parseAttrs, parseEndpoint } from './parser-cursor'
+import type { ParsedAttr, ParserCursor, Spanned } from './parser-cursor'
 import {
   ALIGNS,
   ARROW_KINDS,
@@ -54,9 +54,9 @@ import {
   STATE_KINDS,
   WIRE_CURVES,
   WIRE_STYLES,
-} from './tokens.ts'
+} from './tokens'
 
-interface MutableAnchor {
+interface _MutableAnchor {
   rightOf?: string
   leftOf?: string
   above?: string
@@ -66,7 +66,7 @@ interface MutableAnchor {
   gap?: number
 }
 
-interface MutableNodeCommon {
+interface _MutableNodeCommon {
   id?: string
   label?: string
   note?: string
@@ -76,7 +76,7 @@ interface MutableNodeCommon {
   at?: Point
   size?: Point
   nudge?: Point
-  anchor?: MutableAnchor
+  anchor?: _MutableAnchor
   colSpan?: number
   rowSpan?: number
   fill?: Fill
@@ -91,7 +91,7 @@ interface MutableNodeCommon {
   subSpans: Map<string, Span>
 }
 
-interface MutableShape extends MutableNodeCommon {
+interface _MutableShape extends _MutableNodeCommon {
   nodeType: 'shape'
   shape: ShapeKind
   z?: number
@@ -102,7 +102,7 @@ interface MutableShape extends MutableNodeCommon {
   children?: NodeSpec[]
 }
 
-interface MutableContainer extends MutableNodeCommon {
+interface _MutableContainer extends _MutableNodeCommon {
   nodeType: 'container'
   layout: LayoutKind
   children: NodeSpec[]
@@ -118,7 +118,7 @@ interface MutableContainer extends MutableNodeCommon {
   frames?: SequenceFrameSpec[]
 }
 
-interface MutableWire {
+interface _MutableWire {
   id?: string
   from: string
   to: string
@@ -134,49 +134,49 @@ interface MutableWire {
   span?: Span
 }
 
-type CommonHandler = (
+type _CommonHandler = (
   cursor: ParserCursor,
-  node: MutableNodeCommon,
+  node: _MutableNodeCommon,
   attr: ParsedAttr,
 ) => void
 
-type ShapeHandler = (
+type _ShapeHandler = (
   cursor: ParserCursor,
-  node: MutableShape,
+  node: _MutableShape,
   attr: ParsedAttr,
 ) => void
 
-type ContainerHandler = (
+type _ContainerHandler = (
   cursor: ParserCursor,
-  node: MutableContainer,
+  node: _MutableContainer,
   attr: ParsedAttr,
 ) => void
 
-type WireHandler = (
+type _WireHandler = (
   cursor: ParserCursor,
-  wire: MutableWire,
+  wire: _MutableWire,
   attr: ParsedAttr,
   subSpans: Map<string, Span>,
 ) => void
 
-function ensureAnchor(node: MutableNodeCommon): MutableAnchor {
+function ensure_anchor(node: _MutableNodeCommon): _MutableAnchor {
   node.anchor ??= {}
   return node.anchor
 }
 
-function setAnchorRef(
+function set_anchor_ref(
   cursor: ParserCursor,
-  node: MutableNodeCommon,
+  node: _MutableNodeCommon,
   attr: ParsedAttr,
   field: 'rightOf' | 'leftOf' | 'above' | 'below',
 ): void {
   const ref = asString(cursor, attr.value, attr.rawKey)
   if (!ref) return
-  ensureAnchor(node)[field] = ref
+  ensure_anchor(node)[field] = ref
   node.subSpans.set(`anchor.${field}`, attr.value.span)
 }
 
-const COMMON_HANDLERS: Readonly<Record<string, CommonHandler>> = {
+const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
   id: (c, n, a) => {
     const v = asString(c, a.value, a.rawKey)
     if (v) {
@@ -244,37 +244,37 @@ const COMMON_HANDLERS: Readonly<Record<string, CommonHandler>> = {
     n.ports = asPortList(c, a.value) ?? n.ports
   },
   rightOf: (c, n, a) => {
-    setAnchorRef(c, n, a, 'rightOf')
+    set_anchor_ref(c, n, a, 'rightOf')
   },
   leftOf: (c, n, a) => {
-    setAnchorRef(c, n, a, 'leftOf')
+    set_anchor_ref(c, n, a, 'leftOf')
   },
   above: (c, n, a) => {
-    setAnchorRef(c, n, a, 'above')
+    set_anchor_ref(c, n, a, 'above')
   },
   below: (c, n, a) => {
-    setAnchorRef(c, n, a, 'below')
+    set_anchor_ref(c, n, a, 'below')
   },
   between: (c, n, a) => {
     const pair = asIdPair(c, a.value)
     if (pair) {
-      ensureAnchor(n).between = pair
+      ensure_anchor(n).between = pair
       n.subSpans.set('anchor.between', a.value.span)
     }
   },
   anchorAlign: (c, n, a) => {
     const v = asEnum(c, a.value, ALIGNS, 'align')
-    if (v) ensureAnchor(n).align = v
+    if (v) ensure_anchor(n).align = v
   },
   anchorGap: (c, n, a) => {
     const v = asNumber(c, a.value, a.rawKey)
-    if (v !== undefined) ensureAnchor(n).gap = v
+    if (v !== undefined) ensure_anchor(n).gap = v
   },
 }
 
-function appendShapeFields(
+function append_shape_fields(
   cursor: ParserCursor,
-  node: MutableShape,
+  node: _MutableShape,
   attr: ParsedAttr,
 ): void {
   if (attr.value.kind === 'string') {
@@ -288,7 +288,7 @@ function appendShapeFields(
   node.subSpans.set('fields', attr.value.span)
 }
 
-const SHAPE_HANDLERS: Readonly<Record<string, ShapeHandler>> = {
+const SHAPE_HANDLERS: Readonly<Record<string, _ShapeHandler>> = {
   z: (c, n, a) => {
     n.z = asNumber(c, a.value, a.rawKey) ?? n.z
   },
@@ -299,7 +299,7 @@ const SHAPE_HANDLERS: Readonly<Record<string, ShapeHandler>> = {
     n.to = asNumber(c, a.value, a.rawKey) ?? n.to
   },
   fields: (c, n, a) => {
-    appendShapeFields(c, n, a)
+    append_shape_fields(c, n, a)
   },
   state: (c, n, a) => {
     const v = asEnum(c, a.value, STATE_KINDS, 'state')
@@ -313,11 +313,11 @@ const SHAPE_HANDLERS: Readonly<Record<string, ShapeHandler>> = {
   },
   gap: (c, n, a) => {
     const v = asNumber(c, a.value, a.rawKey)
-    if (v !== undefined) ensureAnchor(n).gap = v
+    if (v !== undefined) ensure_anchor(n).gap = v
   },
 }
 
-const CONTAINER_HANDLERS: Readonly<Record<string, ContainerHandler>> = {
+const CONTAINER_HANDLERS: Readonly<Record<string, _ContainerHandler>> = {
   gap: (c, n, a) => {
     n.gap = asNumber(c, a.value, a.rawKey) ?? n.gap
   },
@@ -347,7 +347,7 @@ const CONTAINER_HANDLERS: Readonly<Record<string, ContainerHandler>> = {
   },
 }
 
-const WIRE_HANDLERS: Readonly<Record<string, WireHandler>> = {
+const WIRE_HANDLERS: Readonly<Record<string, _WireHandler>> = {
   id: (c, w, a) => {
     w.id = asString(c, a.value, a.rawKey) ?? w.id
   },
@@ -406,7 +406,7 @@ const ALLOWED_WIRE_ATTRS = new Set(Object.keys(WIRE_HANDLERS))
 
 const WIRE_FLAG_KEYS: ReadonlySet<string> = new Set(['accent'])
 
-function flushSubSpans(
+function flush_sub_spans(
   target: object,
   subSpans: ReadonlyMap<string, Span>,
 ): void {
@@ -415,15 +415,15 @@ function flushSubSpans(
   }
 }
 
-function finalizeNode<T extends MutableNodeCommon>(
+function finalize_node<T extends _MutableNodeCommon>(
   node: T,
 ): Omit<T, 'subSpans'> {
   const { subSpans, ...rest } = node
-  flushSubSpans(rest, subSpans)
+  flush_sub_spans(rest, subSpans)
   return rest
 }
 
-function maybeReadPositionalId(
+function maybe_read_positional_id(
   cursor: ParserCursor,
   existingId: Spanned<string> | undefined,
 ): Spanned<string> | undefined {
@@ -436,14 +436,14 @@ function maybeReadPositionalId(
   return { value: tok.value, span: tok.span }
 }
 
-function maybeReadLabel(cursor: ParserCursor): string | undefined {
+function maybe_read_label(cursor: ParserCursor): string | undefined {
   if (!cursor.at('string')) return undefined
   return cursor.advance().value
 }
 
-function applyShapeAttrs(
+function apply_shape_attrs(
   cursor: ParserCursor,
-  node: MutableShape,
+  node: _MutableShape,
   attrs: readonly ParsedAttr[],
 ): void {
   for (const attr of attrs) {
@@ -461,9 +461,9 @@ function applyShapeAttrs(
   }
 }
 
-function applyContainerAttrs(
+function apply_container_attrs(
   cursor: ParserCursor,
-  node: MutableContainer,
+  node: _MutableContainer,
   attrs: readonly ParsedAttr[],
 ): void {
   for (const attr of attrs) {
@@ -490,7 +490,7 @@ export type BlockBodyParser = (
   frames?: SequenceFrameSpec[],
 ) => Span
 
-function hasAnchorTarget(anchor: MutableAnchor | undefined): boolean {
+function has_anchor_target(anchor: _MutableAnchor | undefined): boolean {
   if (!anchor) return false
   return (
     [
@@ -503,20 +503,20 @@ function hasAnchorTarget(anchor: MutableAnchor | undefined): boolean {
   )
 }
 
-function reconcileShapeAlign(node: MutableShape): void {
-  if (node.align === undefined || !hasAnchorTarget(node.anchor)) return
+function reconcile_shape_align(node: _MutableShape): void {
+  if (node.align === undefined || !has_anchor_target(node.anchor)) return
   if (node.anchor?.align !== undefined) return
   node.anchor!.align = node.align
   delete node.align
 }
 
-function initMutableShape(
+function init_mutable_shape(
   shape: ShapeKind,
   id: Spanned<string> | undefined,
   label: string | undefined,
   defaultState: StateKind | undefined,
-): MutableShape {
-  const node: MutableShape = {
+): _MutableShape {
+  const node: _MutableShape = {
     nodeType: 'shape',
     shape,
     subSpans: new Map(),
@@ -544,12 +544,12 @@ export function parseShapeNode(
   enclosingWires: WireSpec[],
   defaultState?: StateKind,
 ): ShapeNodeSpec {
-  const id = maybeReadPositionalId(cursor, prefixId)
-  const label = maybeReadLabel(cursor)
+  const id = maybe_read_positional_id(cursor, prefixId)
+  const label = maybe_read_label(cursor)
   const attrs = parseAttrs(cursor, NODE_FLAG_KEYS)
-  const node = initMutableShape(shape, id, label, defaultState)
-  applyShapeAttrs(cursor, node, attrs)
-  reconcileShapeAlign(node)
+  const node = init_mutable_shape(shape, id, label, defaultState)
+  apply_shape_attrs(cursor, node, attrs)
+  reconcile_shape_align(node)
 
   let endSpan = cursor.prevSpan(startSpan)
   if (cursor.at('lbrace')) {
@@ -559,12 +559,12 @@ export function parseShapeNode(
   }
 
   node.span = mergeSpans(startSpan, endSpan)
-  return finalizeNode(node) as ShapeNodeSpec
+  return finalize_node(node) as ShapeNodeSpec
 }
 
-function attachContainerBody(
+function attach_container_body(
   cursor: ParserCursor,
-  node: MutableContainer,
+  node: _MutableContainer,
   parseBlock: BlockBodyParser,
   fallbackEnd: Span,
 ): Span {
@@ -594,11 +594,11 @@ export function parseContainerNode(
   prefixId: Spanned<string> | undefined,
   parseBlock: BlockBodyParser,
 ): ContainerNodeSpec {
-  const id = maybeReadPositionalId(cursor, prefixId)
-  const label = maybeReadLabel(cursor)
+  const id = maybe_read_positional_id(cursor, prefixId)
+  const label = maybe_read_label(cursor)
   const attrs = parseAttrs(cursor, NODE_FLAG_KEYS)
 
-  const node: MutableContainer = {
+  const node: _MutableContainer = {
     nodeType: 'container',
     layout,
     children: [],
@@ -609,16 +609,16 @@ export function parseContainerNode(
     node.subSpans.set('id', id.span)
   }
   if (label !== undefined) node.label = label
-  applyContainerAttrs(cursor, node, attrs)
+  apply_container_attrs(cursor, node, attrs)
 
-  const endSpan = attachContainerBody(
+  const endSpan = attach_container_body(
     cursor,
     node,
     parseBlock,
     cursor.prevSpan(startSpan),
   )
   node.span = mergeSpans(startSpan, endSpan)
-  return finalizeNode(node) as ContainerNodeSpec
+  return finalize_node(node) as ContainerNodeSpec
 }
 
 const ARROW_TO_KIND: Readonly<Record<string, ArrowKind>> = {
@@ -628,14 +628,14 @@ const ARROW_TO_KIND: Readonly<Record<string, ArrowKind>> = {
   '--': 'none',
 }
 
-interface WireChainLink {
+interface _WireChainLink {
   readonly from: Spanned<string>
   readonly arrow: ArrowKind
   readonly to: Spanned<string>
 }
 
-function readWireChain(cursor: ParserCursor): WireChainLink[] {
-  const links: WireChainLink[] = []
+function read_wire_chain(cursor: ParserCursor): _WireChainLink[] {
+  const links: _WireChainLink[] = []
   let prev = parseEndpoint(cursor)
   while (prev && cursor.at('arrow')) {
     const arrowTok = cursor.advance()
@@ -658,14 +658,17 @@ function readWireChain(cursor: ParserCursor): WireChainLink[] {
   return links
 }
 
-function qualifyPlateRef(ref: string, prefix: string | undefined): string {
+function qualify_plate_ref(
+  ref: string,
+  prefix: string | undefined,
+): string {
   if (!prefix) return ref
   return ref.includes('.') ? ref : `${prefix}.${ref}`
 }
 
-function applyWireAttrs(
+function apply_wire_attrs(
   cursor: ParserCursor,
-  wire: MutableWire,
+  wire: _MutableWire,
   attrs: readonly ParsedAttr[],
   subSpans: Map<string, Span>,
   reportUnknown: boolean,
@@ -680,18 +683,18 @@ function applyWireAttrs(
   }
 }
 
-function buildWireFromLink(
+function build_wire_from_link(
   cursor: ParserCursor,
-  link: WireChainLink,
+  link: _WireChainLink,
   inlineLabel: string | undefined,
   attrs: readonly ParsedAttr[],
   chainIdx: number,
   chainLen: number,
   platePrefix: string | undefined,
 ): WireSpec {
-  const wire: MutableWire = {
-    from: qualifyPlateRef(link.from.value, platePrefix),
-    to: qualifyPlateRef(link.to.value, platePrefix),
+  const wire: _MutableWire = {
+    from: qualify_plate_ref(link.from.value, platePrefix),
+    to: qualify_plate_ref(link.to.value, platePrefix),
     arrow: link.arrow,
     span: mergeSpans(link.from.span, link.to.span),
   }
@@ -700,20 +703,20 @@ function buildWireFromLink(
     ['from', link.from.span],
     ['to', link.to.span],
   ])
-  applyWireAttrs(cursor, wire, attrs, subSpans, chainIdx === 0)
+  apply_wire_attrs(cursor, wire, attrs, subSpans, chainIdx === 0)
   if (wire.id && chainLen > 1) wire.id = `${wire.id}-${chainIdx + 1}`
-  flushSubSpans(wire, subSpans)
+  flush_sub_spans(wire, subSpans)
   return wire
 }
 
-function readWireLabelAndAttrs(cursor: ParserCursor): {
+function read_wire_label_and_attrs(cursor: ParserCursor): {
   readonly label: string | undefined
   readonly attrs: readonly ParsedAttr[]
 } {
-  const preLabel = maybeReadLabel(cursor)
+  const preLabel = maybe_read_label(cursor)
   const preAttrs = parseAttrs(cursor, WIRE_FLAG_KEYS)
   if (preLabel !== undefined) return { label: preLabel, attrs: preAttrs }
-  const postLabel = maybeReadLabel(cursor)
+  const postLabel = maybe_read_label(cursor)
   if (postLabel === undefined) return { label: undefined, attrs: preAttrs }
   const postAttrs = parseAttrs(cursor, WIRE_FLAG_KEYS)
   return { label: postLabel, attrs: [...preAttrs, ...postAttrs] }
@@ -728,11 +731,11 @@ export function parseWireChain(
   outWires: WireSpec[],
   platePrefix?: string,
 ): void {
-  const links = readWireChain(cursor)
-  const { label: inlineLabel, attrs } = readWireLabelAndAttrs(cursor)
+  const links = read_wire_chain(cursor)
+  const { label: inlineLabel, attrs } = read_wire_label_and_attrs(cursor)
   for (let i = 0; i < links.length; i += 1) {
     outWires.push(
-      buildWireFromLink(
+      build_wire_from_link(
         cursor,
         links[i]!,
         inlineLabel,
