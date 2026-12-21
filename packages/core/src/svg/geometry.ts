@@ -151,6 +151,15 @@ export function parsePlaneTransform(
 
 /* ---------- 3D Extruded Isometric Cylinder (`store` in iso mode) --------- */
 
+function isoLabelRadius(label: string | undefined): number {
+  if (!label) return 0
+  let longest = 0
+  for (const line of label.split('\n')) {
+    if (line.length > longest) longest = line.length
+  }
+  return (longest * 7.2 + 20) / 2
+}
+
 function isoCylinderMetrics(part: PlannedPart): {
   readonly cx: number
   readonly topY: number
@@ -167,9 +176,14 @@ function isoCylinderMetrics(part: PlannedPart): {
   const pW = project(x, cy0)
   const pN = project(cx0, y)
   const pS = project(cx0, y + h)
-  const halfSpanX = (Math.abs(pE[0] - pW[0]) + Math.abs(pS[0] - pN[0])) / 4
-  const rx = Math.max(20, Math.min(w * 0.56, halfSpanX * 0.82))
-  const ry = rx * 0.48
+  const projHalfW = (Math.abs(pE[0] - pW[0]) + Math.abs(pS[0] - pN[0])) / 2
+  const baseRx = Math.max(20, Math.min(w * 0.56, projHalfW * 0.41))
+  const maxSafeRx = Math.max(baseRx, projHalfW * 0.85)
+  const rx = Math.max(
+    baseRx,
+    Math.min(maxSafeRx, isoLabelRadius(part.label)),
+  )
+  const ry = Math.max(9, Math.min(14, rx * 0.28))
   const cylH = Math.max(28, Math.min(54, h * 0.72))
   const botY = bcy + ry * 0.45
   return { cx: bcx, topY: botY - cylH, botY, rx, ry }
@@ -218,7 +232,8 @@ export function renderIsoStore3D(
   const topCap = `<ellipse class="bp-face bp-iso-cyl-top" cx="${fmt(cx)}" cy="${fmt(topY)}" rx="${fmt(rx)}" ry="${fmt(ry)}" />`
   const rim = `<path class="bp-store-cap" d="M ${fmt(lx)} ${fmt(topY)} A ${fmt(rx)} ${fmt(ry)} 0 0 0 ${fmt(rgtX)} ${fmt(topY)}" />`
   const wallTop = topY + ry
-  const wallH = Math.max(16, botY - wallTop)
+  const wallBottom = botY + ry * 0.6
+  const wallH = Math.max(16, wallBottom - wallTop)
   const words = renderWordsInBox(
     part.label,
     part.note,
@@ -230,7 +245,7 @@ export function renderIsoStore3D(
       h: wallH,
       centerY: wallTop + wallH / 2,
     },
-    { x: lx, y: wallTop, w: rx * 2, h: wallH + ry },
+    { x: lx, y: wallTop, w: rx * 2, h: wallH },
     'center',
   )
   return `<path class="bp-face bp-iso-cyl-body" d="${body}" />${fillEl}${topCap}${rim}${words}`

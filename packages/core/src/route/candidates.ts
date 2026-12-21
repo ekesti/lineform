@@ -28,7 +28,7 @@ import {
   wirePillRect,
 } from './geom.ts'
 import type { EndpointPosition, ResolvedWireEnds } from './ports.ts'
-import { computeStraightOverlapAlong } from './ports.ts'
+import { clampAlong, computeStraightOverlapAlong } from './ports.ts'
 
 const ALL_SIDES: readonly Side[] = ['n', 'e', 's', 'w']
 const GROUP_BORDER_CLEARANCE = 6
@@ -42,6 +42,8 @@ const SCORE_PILL = 4_000
 const SCORE_CONGESTION = 300
 const SCORE_BEND = 180
 const SCORE_NON_DEFAULT = 25
+const SCORE_NON_CANONICAL_ENTRY = 400
+const SCORE_FORK_BREAK = 300
 
 /**
  * Full context needed for joint multi-side candidate routing of one wire.
@@ -85,7 +87,7 @@ function exitAgrees(start: Point, side: Side, next: Point): boolean {
   const [nx, ny] = sideNormal(side)
   const dx = next[0] - start[0]
   const dy = next[1] - start[1]
-  return dx * nx + dy * ny >= -0.01
+  return dx * nx + dy * ny > 0.01
 }
 
 function startAgrees(points: readonly Point[], side: Side): boolean {
@@ -120,6 +122,40 @@ function straightLine(
   return endsAgree(pts, startSide, endSide) ? pts : undefined
 }
 
+const U_CHANNEL_OFFSET = 24
+
+function elbowMidX(
+  sx: number,
+  ex: number,
+  startSide: Side,
+  endSide: Side,
+  channelOffset: number,
+): number {
+  if (startSide === 'e' && endSide === 'e') {
+    return Math.max(sx, ex) + U_CHANNEL_OFFSET + channelOffset
+  }
+  if (startSide === 'w' && endSide === 'w') {
+    return Math.min(sx, ex) - U_CHANNEL_OFFSET + channelOffset
+  }
+  return (sx + ex) / 2 + channelOffset
+}
+
+function elbowMidY(
+  sy: number,
+  ey: number,
+  startSide: Side,
+  endSide: Side,
+  channelOffset: number,
+): number {
+  if (startSide === 'n' && endSide === 'n') {
+    return Math.min(sy, ey) - U_CHANNEL_OFFSET + channelOffset
+  }
+  if (startSide === 's' && endSide === 's') {
+    return Math.max(sy, ey) + U_CHANNEL_OFFSET + channelOffset
+  }
+  return (sy + ey) / 2 + channelOffset
+}
+
 function buildStandardElbow(
   start: Point,
   startSide: Side,
@@ -129,8 +165,8 @@ function buildStandardElbow(
 ): Point[] {
   const [sx, sy] = start
   const [ex, ey] = end
-  const mx = (sx + ex) / 2 + channelOffset
-  const my = (sy + ey) / 2 + channelOffset
+  const mx = elbowMidX(sx, ex, startSide, endSide, channelOffset)
+  const my = elbowMidY(sy, ey, startSide, endSide, channelOffset)
   const key = `${sideAxis(startSide)}${sideAxis(endSide)}`
   const bends: Record<string, Point[]> = {
     hh: [
@@ -349,15 +385,72 @@ interface ScoredCandidate {
   readonly ideal: boolean
 }
 
+function isFannedSide(pos: EndpointPosition, side: Side): boolean {
+  return side === pos.side && Math.abs(pos.along - 0.5) > 0.01
+}
+
+function endCongestion(
+  usage: ReadonlyMap<string, number>,
+  partId: string,
+  side: Side,
+  defaultPos: EndpointPosition,
+): number {
+  if (isFannedSide(defaultPos, side)) return 0
+  return usage.get(`${partId}:${side}`) ?? 0
+}
+
 function sideCongestion(
   ctx: CandidateRouteContext,
   startSide: Side,
   endSide: Side,
 ): number {
   return (
-    (ctx.sideUsage.get(`${ctx.fromPart.scopedId}:${startSide}`) ?? 0) +
-    (ctx.sideUsage.get(`${ctx.toPart.scopedId}:${endSide}`) ?? 0)
+    endCongestion(
+      ctx.sideUsage,
+      ctx.fromPart.scopedId,
+      startSide,
+      ctx.defaultEnds.from,
+    ) +
+    endCongestion(
+      ctx.sideUsage,
+      ctx.toPart.scopedId,
+      endSide,
+      ctx.defaultEnds.to,
+    )
   )
+}
+
+function isVerticalSide(side: Side): boolean {
+  return side === 'n' || side === 's'
+}
+
+function isStrictlyRightward(fromRect: Rect, toRect: Rect): boolean {
+  return fromRect.x + fromRect.w < toRect.x
+}
+
+function rightwardVerticalEntryPenalty(
+  ctx: CandidateRouteContext,
+  startSide: Side,
+  endSide: Side,
+): number {
+  if (ctx.wire.curve === 'smooth') return 0
+  return startSide === 'e' &&
+    isStrictlyRightward(ctx.fromPart.rect, ctx.toPart.rect) &&
+    isVerticalSide(endSide)
+    ? SCORE_NON_CANONICAL_ENTRY
+    : 0
+}
+
+function fannedForkBreakPenalty(
+  ctx: CandidateRouteContext,
+  startSide: Side,
+): number {
+  if (ctx.wire.curve === 'smooth') return 0
+  const defaultFrom = ctx.defaultEnds.from
+  return isFannedSide(defaultFrom, defaultFrom.side) &&
+    startSide !== defaultFrom.side
+    ? SCORE_FORK_BREAK
+    : 0
 }
 
 function isDefaultSidePair(
@@ -413,6 +506,8 @@ function scorePolyline(
     Math.max(0, points.length - 2) * SCORE_BEND +
     polylineLength(points) * 0.5 +
     labelArmPenalty(points, labelAt, ctx.wire.label) +
+    rightwardVerticalEntryPenalty(ctx, startSide, endSide) +
+    fannedForkBreakPenalty(ctx, startSide) +
     (isDefaultSidePair(ctx, startSide, endSide) ? 0 : SCORE_NON_DEFAULT)
   const route: ChosenRoute = labelAt
     ? { points, startSide, endSide, start, end, labelAt }
@@ -432,10 +527,6 @@ function candidateSidesFor(
 ): readonly Side[] {
   if (ref.side || ref.portId) return [defaultSide]
   return [defaultSide, ...ALL_SIDES.filter((s) => s !== defaultSide)]
-}
-
-function clampAlong(v: number): number {
-  return Math.max(0.18, Math.min(0.82, v))
 }
 
 function resolveCandidateEnd(

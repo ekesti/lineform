@@ -966,6 +966,41 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
     expect(pgChunk).not.toContain('matrix(0.866')
   })
 
+  test('expands 3D iso cylinder rx cleanly to fit wide labels like Object Store with bounded ry', () => {
+    const isoScene = makeRichScene({
+      iso: true,
+      parts: [
+        {
+          key: 's3',
+          scopedId: 's3',
+          shape: 'store',
+          rect: { x: 140, y: 20, w: 140, h: 50 },
+          fill: 'none',
+          accent: false,
+          label: 'Object Store',
+          plane: 'translate(136 176) matrix(0.866 0.5 -0.866 0.5 0 0)',
+          z: 0,
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(isoScene)
+    const match = svg.match(
+      /class="bp-face bp-iso-cyl-top"[^>]*rx="([\d.]+)" ry="([\d.]+)"/,
+    )
+    expect(match).not.toBeNull()
+    const rx = Number(match?.[1])
+    const ry = Number(match?.[2])
+    expect(rx * 2).toBeGreaterThanOrEqual('Object Store'.length * 7.2 + 19)
+    expect(ry).toBeGreaterThanOrEqual(9)
+    expect(ry).toBeLessThanOrEqual(14)
+  })
+
   test('renders region, diamond, cards, circle states, record, packet & node badge', () => {
     const scene = makeRichScene({
       parts: [

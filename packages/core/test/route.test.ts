@@ -28,6 +28,7 @@ import {
   sidePoint,
   wirePillRect,
 } from '#src/route/index.ts'
+import { computeStraightOverlapAlong } from '#src/route/ports.ts'
 
 const BASE_ANALYSIS: BlueprintAnalysis = {
   staticOnly: true,
@@ -904,5 +905,116 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       [0, 0],
     )
     expect(riser.points.at(-1)?.[0]).not.toBeCloseTo(centerPt[0], 0)
+  })
+
+  test('clamps unconstrained straight overlap ports strictly inside [0.22, 0.78]', () => {
+    const cornerOnly = computeStraightOverlapAlong(
+      { x: 0, y: 0, w: 100, h: 40 },
+      'e',
+      { x: 140, y: 35, w: 100, h: 40 },
+      'w',
+    )
+    expect(cornerOnly).toBeUndefined()
+
+    const overlap = must(
+      computeStraightOverlapAlong(
+        { x: 0, y: 0, w: 100, h: 40 },
+        'e',
+        { x: 140, y: 10, w: 100, h: 40 },
+        'w',
+      ),
+      'overlap',
+    )
+    expect(overlap.alongA).toBeGreaterThanOrEqual(0.22)
+    expect(overlap.alongA).toBeLessThanOrEqual(0.78)
+    expect(overlap.alongB).toBeGreaterThanOrEqual(0.22)
+    expect(overlap.alongB).toBeLessThanOrEqual(0.78)
+  })
+
+  test('routes symmetric Queue.e -> Worker 1/2.w LR fork while preserving 1-bend Monitor.w -> Host.s L-route', () => {
+    const autoPool = container(
+      'pool.auto',
+      'auto',
+      [
+        shape('pool.q', 'bus', { label: 'Queue' }),
+        shape('pool.w1', 'box', { label: 'Worker 1' }),
+        shape('pool.w2', 'box', { label: 'Worker 2' }),
+      ],
+      { dir: 'lr', gap: 1.5 },
+    )
+    const grp = container('pool', 'group', [autoPool], {
+      label: 'Worker Pool',
+      anchor: { rightOf: 'host' },
+    })
+    const root = container('m', 'manual', [
+      shape('host', 'box', { at: [0, 0], label: 'Host' }),
+      grp,
+      shape('mon', 'box', {
+        label: 'Monitor',
+        anchor: { below: 'pool', align: 'center' },
+      }),
+    ])
+    const scene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [
+          wire('q-w1', 'pool.q', 'pool.w1'),
+          wire('q-w2', 'pool.q', 'pool.w2'),
+          wire('dispatch', 'host', 'pool.q', { label: 'dispatch' }),
+          wire('health', 'mon', 'host', { label: 'health' }),
+        ],
+      }),
+    )
+    const q = must(
+      scene.parts.find((p) => p.scopedId === 'pool.q'),
+      'pool.q',
+    )
+    const w1Part = must(
+      scene.parts.find((p) => p.scopedId === 'pool.w1'),
+      'pool.w1',
+    )
+    const w2Part = must(
+      scene.parts.find((p) => p.scopedId === 'pool.w2'),
+      'pool.w2',
+    )
+    const host = must(
+      scene.parts.find((p) => p.scopedId === 'host'),
+      'host',
+    )
+    const mon = must(
+      scene.parts.find((p) => p.scopedId === 'mon'),
+      'mon',
+    )
+    const fw1 = must(
+      scene.wires.find((w) => w.id === 'q-w1'),
+      'q-w1',
+    )
+    const fw2 = must(
+      scene.wires.find((w) => w.id === 'q-w2'),
+      'q-w2',
+    )
+    const health = must(
+      scene.wires.find((w) => w.id === 'health'),
+      'health',
+    )
+
+    const fw1Start = must(fw1.points[0], 'fw1Start')
+    const fw2Start = must(fw2.points[0], 'fw2Start')
+    const fw1End = must(fw1.points.at(-1), 'fw1End')
+    const fw2End = must(fw2.points.at(-1), 'fw2End')
+    expect(fw1Start[0]).toBeCloseTo(q.rect.x + q.rect.w, 1)
+    expect(fw2Start[0]).toBeCloseTo(q.rect.x + q.rect.w, 1)
+    expect(fw1End[0]).toBeCloseTo(w1Part.rect.x, 1)
+    expect(fw2End[0]).toBeCloseTo(w2Part.rect.x, 1)
+    const along1 = (fw1Start[1] - q.rect.y) / q.rect.h
+    const along2 = (fw2Start[1] - q.rect.y) / q.rect.h
+    expect(along1).toBeGreaterThanOrEqual(0.22)
+    expect(along2).toBeLessThanOrEqual(0.78)
+    expect(along1).toBeLessThan(along2)
+
+    const hStart = must(health.points[0], 'hStart')
+    const hEnd = must(health.points.at(-1), 'hEnd')
+    expect(health.points).toHaveLength(3)
+    expect(hStart[0]).toBeCloseTo(mon.rect.x, 1)
+    expect(hEnd[1]).toBeCloseTo(host.rect.y + host.rect.h, 1)
   })
 })

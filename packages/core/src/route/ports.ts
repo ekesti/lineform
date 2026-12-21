@@ -18,7 +18,8 @@ import type {
 import { UNIT, facing, rectCenter, sidePoint, toPx } from './geom.ts'
 
 const RECORD_HEADER_PX = 1.4 * UNIT
-const STRAIGHT_OVERLAP_MIN_PX = 12
+const MIN_ALONG = 0.22
+const MAX_ALONG = 0.78
 const PARALLEL_ALONG_STEP = 0.26
 
 /**
@@ -207,6 +208,11 @@ function groupPortsBySide(
   return bySide
 }
 
+function fanOutAlong(index: number, count: number): number {
+  if (count <= 3) return (index + 1) / (count + 1)
+  return MIN_ALONG + (index / (count - 1)) * (MAX_ALONG - MIN_ALONG)
+}
+
 function buildSidePorts(
   rect: Rect,
   side: Side,
@@ -217,7 +223,7 @@ function buildSidePorts(
   for (let i = 0; i < total; i += 1) {
     const spec = specs[i]
     if (!spec) continue
-    const along = spec.along ?? (i + 1) / (total + 1)
+    const along = spec.along ?? fanOutAlong(i, total)
     const base: PlannedPort = {
       id: spec.id,
       side,
@@ -413,7 +419,7 @@ function applyFanOutGroup(
   for (let i = 0; i < count; i += 1) {
     const item = group[i]
     if (item) {
-      updateFanOutItem(item, (i + 1) / (count + 1), rects, mutableEnds)
+      updateFanOutItem(item, fanOutAlong(i, count), rects, mutableEnds)
     }
   }
 }
@@ -442,8 +448,8 @@ function perpInterval(
 
 /**
  * Computes snapped `along` coordinates for two opposite-facing rects whose
- * perpendicular intervals overlap by at least `12px`, enabling
- * laser-straight wires with zero Z-jogs.
+ * safe interior `[0.22, 0.78]` perpendicular intervals overlap, enabling
+ * laser-straight wires with zero Z-jogs and zero corner-grazing ports.
  */
 export function computeStraightOverlapAlong(
   rectA: Rect,
@@ -455,13 +461,13 @@ export function computeStraightOverlapAlong(
   const horiz = sideA === 'e' || sideA === 'w'
   const [a0, aSize] = perpInterval(rectA, horiz)
   const [b0, bSize] = perpInterval(rectB, horiz)
-  const lo = Math.max(a0, b0)
-  const hi = Math.min(a0 + aSize, b0 + bSize)
-  if (hi - lo < STRAIGHT_OVERLAP_MIN_PX) return undefined
+  const lo = Math.max(a0 + MIN_ALONG * aSize, b0 + MIN_ALONG * bSize)
+  const hi = Math.min(a0 + MAX_ALONG * aSize, b0 + MAX_ALONG * bSize)
+  if (hi < lo) return undefined
   const mid = (lo + hi) / 2
   return {
-    alongA: (mid - a0) / Math.max(1, aSize),
-    alongB: (mid - b0) / Math.max(1, bSize),
+    alongA: clampAlong((mid - a0) / Math.max(1, aSize)),
+    alongB: clampAlong((mid - b0) / Math.max(1, bSize)),
   }
 }
 
@@ -526,8 +532,12 @@ function unorderedPairKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`
 }
 
-function clampAlong(value: number): number {
-  return Math.max(0.18, Math.min(0.82, value))
+/**
+ * Clamps an unconstrained port `along` offset safely inside `[0.22, 0.78]`
+ * so automatic ports never land flush on box corners.
+ */
+export function clampAlong(value: number): number {
+  return Math.max(MIN_ALONG, Math.min(MAX_ALONG, value))
 }
 
 function applyParallelEndOffset(
