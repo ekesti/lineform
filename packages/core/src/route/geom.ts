@@ -78,6 +78,55 @@ export function isoPlaneTransform(z: number, origin: Point): string {
 }
 
 /**
+ * Screen-space geometry metrics of a 3D extruded isometric `store`
+ * cylinder.
+ */
+export interface IsoCylinderMetrics {
+  readonly cx: number
+  readonly topY: number
+  readonly botY: number
+  readonly rx: number
+  readonly ry: number
+}
+
+function isoLabelRadius(label: string | undefined): number {
+  if (!label) return 0
+  let longest = 0
+  for (const line of label.split('\n')) {
+    if (line.length > longest) longest = line.length
+  }
+  return (longest * 7.2 + 20) / 2
+}
+
+/**
+ * Computes the screen-space center, elliptical cap radii, and top/bottom Y
+ * coordinates of a 3D extruded isometric `store` cylinder using the given
+ * plane projector `(u, v) => [screenX, screenY]`.
+ */
+export function computeIsoCylinderMetrics(
+  rect: Rect,
+  label: string | undefined,
+  project: (u: number, v: number) => Point,
+): IsoCylinderMetrics {
+  const { x, y, w, h } = rect
+  const cx0 = x + w / 2
+  const cy0 = y + h / 2
+  const [bcx, bcy] = project(cx0, cy0)
+  const pE = project(x + w, cy0)
+  const pW = project(x, cy0)
+  const pN = project(cx0, y)
+  const pS = project(cx0, y + h)
+  const projHalfW = (Math.abs(pE[0] - pW[0]) + Math.abs(pS[0] - pN[0])) / 2
+  const baseRx = Math.max(20, Math.min(w * 0.56, projHalfW * 0.41))
+  const maxSafeRx = Math.max(baseRx, projHalfW * 0.85)
+  const rx = Math.max(baseRx, Math.min(maxSafeRx, isoLabelRadius(label)))
+  const ry = Math.max(9, Math.min(14, rx * 0.28))
+  const cylH = Math.max(28, Math.min(54, h * 0.72))
+  const botY = bcy + ry * 0.45
+  return { cx: bcx, topY: botY - cylH, botY, rx, ry }
+}
+
+/**
  * Computes the screen-space bounding box of an isometric plane rectangle
  * including optional slab drop thickness.
  */
@@ -401,6 +450,73 @@ export function segmentNearRectBorder(
   clearance = 6,
 ): boolean {
   return segmentIntersectsRect(a, b, inflateRect(rect, clearance), 0.1)
+}
+
+function isNearEitherEdge(
+  coord: number,
+  lo: number,
+  hi: number,
+  clearance: number,
+): boolean {
+  return (
+    Math.abs(coord - lo) < clearance || Math.abs(coord - hi) < clearance
+  )
+}
+
+function verticalRidesRectBorder(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  clearance: number,
+): boolean {
+  if (!isNearEitherEdge(a[0], rect.x, rect.x + rect.w, clearance)) {
+    return false
+  }
+  return rangesOverlap(
+    a[1],
+    b[1],
+    rect.y - clearance,
+    rect.y + rect.h + clearance,
+    0,
+  )
+}
+
+function horizontalRidesRectBorder(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  clearance: number,
+): boolean {
+  if (!isNearEitherEdge(a[1], rect.y, rect.y + rect.h, clearance)) {
+    return false
+  }
+  return rangesOverlap(
+    a[0],
+    b[0],
+    rect.x - clearance,
+    rect.x + rect.w + clearance,
+    0,
+  )
+}
+
+/**
+ * Returns `true` when an orthogonal segment `a -> b` runs parallel within
+ * `clearance` pixels of any border edge of `rect` while overlapping that
+ * edge's span. Perpendicular 90° border crossings return `false`.
+ */
+export function segmentRidesRectBorder(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  clearance = 14,
+): boolean {
+  if (Math.abs(a[0] - b[0]) <= 0.5) {
+    return verticalRidesRectBorder(a, b, rect, clearance)
+  }
+  if (Math.abs(a[1] - b[1]) <= 0.5) {
+    return horizontalRidesRectBorder(a, b, rect, clearance)
+  }
+  return false
 }
 
 function orient2d(a: Point, b: Point, c: Point): number {

@@ -24,8 +24,10 @@ import {
   pickSelfLoopSide,
 } from './curves.ts'
 import {
+  COS,
   SLAB_DROP,
   UNIT,
+  computeIsoCylinderMetrics,
   distance,
   formatPoint,
   inflateRect,
@@ -632,9 +634,73 @@ function pickUpperPart(a: PlannedPart, b: PlannedPart): PlannedPart {
   return (a.z ?? 0) >= (b.z ?? 0) ? a : b
 }
 
+function isIsoStoreCylinder(part: PlannedPart): boolean {
+  return part.shape === 'store' && Boolean(part.plane)
+}
+
+function isoStoreCapTarget(
+  store: PlannedPart,
+  origin: Point,
+): { readonly at: Point; readonly capPt: Point } {
+  const z = store.z ?? 0
+  const project = (u: number, v: number): Point =>
+    isoPoint([u / UNIT, v / UNIT], z, origin)
+  const metrics = computeIsoCylinderMetrics(
+    store.rect,
+    store.label,
+    project,
+  )
+  const dx = metrics.rx * 0.25
+  const capPt: Point = [metrics.cx + dx, metrics.topY - metrics.ry * 0.15]
+  const cx0 = store.rect.x + store.rect.w / 2
+  const cy0 = store.rect.y + store.rect.h / 2
+  const shift = dx / (2 * COS)
+  return {
+    at: [(cx0 + shift) / UNIT, (cy0 - shift) / UNIT],
+    capPt,
+  }
+}
+
+function resolveIsoStoreRiser(
+  fromPart: PlannedPart,
+  toPart: PlannedPart,
+  upper: PlannedPart,
+  origin: Point,
+): readonly [Point, Point] | undefined {
+  if (isIsoStoreCylinder(toPart)) {
+    const { at, capPt } = isoStoreCapTarget(toPart, origin)
+    return [riserEnd(fromPart, upper, at, origin), capPt]
+  }
+  if (isIsoStoreCylinder(fromPart)) {
+    const { at, capPt } = isoStoreCapTarget(fromPart, origin)
+    return [capPt, riserEnd(toPart, upper, at, origin)]
+  }
+  return undefined
+}
+
+function resolveRiserEndpoints(
+  wire: ResolvedWire,
+  fromPart: PlannedPart,
+  toPart: PlannedPart,
+  origin: Point,
+  parts: readonly PlannedPart[],
+): readonly [Point, Point] {
+  const upper = pickUpperPart(fromPart, toPart)
+  const storeEnds = wire.at
+    ? undefined
+    : resolveIsoStoreRiser(fromPart, toPart, upper, origin)
+  if (storeEnds) return storeEnds
+  const at = wire.at ?? defaultRiserAt(fromPart, toPart, parts)
+  return [
+    riserEnd(fromPart, upper, at, origin),
+    riserEnd(toPart, upper, at, origin),
+  ]
+}
+
 /**
  * Plans an isometric vertical riser dropping between two elevated plates or
- * nested parts, automatically avoiding child label centers.
+ * nested parts, automatically targeting the lifted top elliptical cap of 3D
+ * `store` cylinders and avoiding child label centers.
  */
 export function planRiser(
   wire: ResolvedWire,
@@ -644,10 +710,14 @@ export function planRiser(
   underId?: string,
   parts: readonly PlannedPart[] = [],
 ): PlannedWire {
-  const at = wire.at ?? defaultRiserAt(fromPart, toPart, parts)
   const upper = pickUpperPart(fromPart, toPart)
-  const start = riserEnd(fromPart, upper, at, origin)
-  const end = riserEnd(toPart, upper, at, origin)
+  const [start, end] = resolveRiserEndpoints(
+    wire,
+    fromPart,
+    toPart,
+    origin,
+    parts,
+  )
   const points: readonly Point[] = [start, end]
   const base: PlannedWire = {
     id: wire.id,
@@ -909,6 +979,7 @@ function buildRoutedMultiSideWire(
     defaultEnds: ends,
     obstacles,
     nonAncGroups,
+    allGroups: ctx.groups.map((g) => g.rect),
     placedSegments: state.placedSegments,
     placedPills: state.placedPills,
     sideUsage: state.sideUsage,

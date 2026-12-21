@@ -20,6 +20,7 @@ import {
   SIN,
   SLAB_DROP,
   UNIT,
+  computeIsoCylinderMetrics,
   distance,
   facing,
   formatPoint,
@@ -38,6 +39,7 @@ import {
   roundedPath,
   segmentIntersectsRect,
   segmentNearRectBorder,
+  segmentRidesRectBorder,
   segmentsCross,
   sideNormal,
   sidePoint,
@@ -68,6 +70,7 @@ export {
   UNIT,
   buildSelfLoop,
   buildSmoothCurve,
+  computeIsoCylinderMetrics,
   computePorts,
   computeStraightOverlapAlong,
   distance,
@@ -100,6 +103,7 @@ export {
   segmentIntersectsRect,
   segmentKey,
   segmentNearRectBorder,
+  segmentRidesRectBorder,
   segmentsCross,
   sideNormal,
   sidePoint,
@@ -111,6 +115,7 @@ export {
 export type { AStarRouteInput } from './astar.ts'
 export type { AttachmentContext } from './attachments.ts'
 export type { SmoothCurveResult } from './curves.ts'
+export type { IsoCylinderMetrics } from './geom.ts'
 export type {
   EndpointPosition,
   PortLayoutResult,

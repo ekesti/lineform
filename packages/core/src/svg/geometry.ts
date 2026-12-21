@@ -12,6 +12,8 @@ import type {
   Point,
   Rect,
 } from '../ir/index.ts'
+import type { IsoCylinderMetrics } from '../route/geom.ts'
+import { computeIsoCylinderMetrics } from '../route/geom.ts'
 import { escapeXml, fmt } from './escape.ts'
 import {
   sketchCircle,
@@ -160,42 +162,12 @@ export function parsePlaneTransform(
 
 /* ---------- 3D Extruded Isometric Cylinder (`store` in iso mode) --------- */
 
-function isoLabelRadius(label: string | undefined): number {
-  if (!label) return 0
-  let longest = 0
-  for (const line of label.split('\n')) {
-    if (line.length > longest) longest = line.length
-  }
-  return (longest * 7.2 + 20) / 2
-}
-
-function isoCylinderMetrics(part: PlannedPart): {
-  readonly cx: number
-  readonly topY: number
-  readonly botY: number
-  readonly rx: number
-  readonly ry: number
-} {
-  const { x, y, w, h } = part.rect
-  const project = parsePlaneTransform(part.plane ?? '')
-  const cx0 = x + w / 2
-  const cy0 = y + h / 2
-  const [bcx, bcy] = project(cx0, cy0)
-  const pE = project(x + w, cy0)
-  const pW = project(x, cy0)
-  const pN = project(cx0, y)
-  const pS = project(cx0, y + h)
-  const projHalfW = (Math.abs(pE[0] - pW[0]) + Math.abs(pS[0] - pN[0])) / 2
-  const baseRx = Math.max(20, Math.min(w * 0.56, projHalfW * 0.41))
-  const maxSafeRx = Math.max(baseRx, projHalfW * 0.85)
-  const rx = Math.max(
-    baseRx,
-    Math.min(maxSafeRx, isoLabelRadius(part.label)),
+function isoCylinderMetrics(part: PlannedPart): IsoCylinderMetrics {
+  return computeIsoCylinderMetrics(
+    part.rect,
+    part.label,
+    parsePlaneTransform(part.plane ?? ''),
   )
-  const ry = Math.max(9, Math.min(14, rx * 0.28))
-  const cylH = Math.max(28, Math.min(54, h * 0.72))
-  const botY = bcy + ry * 0.45
-  return { cx: bcx, topY: botY - cylH, botY, rx, ry }
 }
 
 /**

@@ -259,10 +259,112 @@ function dimLineEndpoints(
   ]
 }
 
+const EXT_CLEAR_PX = 6
+const EXT_BADGE_TOP_PAD = 14
+
+function expandedPartRect(part: PlannedPart, origin: Point): Rect {
+  const r = partScreenRect(part, origin)
+  const topPad = part.badge ? EXT_BADGE_TOP_PAD : EXT_CLEAR_PX
+  return {
+    x: r.x - EXT_CLEAR_PX,
+    y: r.y - topPad,
+    w: r.w + EXT_CLEAR_PX * 2,
+    h: r.h + topPad + EXT_CLEAR_PX,
+  }
+}
+
+function collectExtensionObstacles(
+  target: EndpointRef | Point,
+  ctx: AttachmentContext,
+): Rect[] {
+  const skipId = isPoint(target) ? undefined : target.nodeId
+  const out: Rect[] = []
+  for (const part of ctx.partMap.values()) {
+    if (part.isGroup || part.scopedId === skipId) continue
+    out.push(expandedPartRect(part, ctx.origin))
+  }
+  return out
+}
+
+function rectAxisSpan(
+  box: Rect,
+  vertical: boolean,
+): readonly [number, number] {
+  const start = vertical ? box.y : box.x
+  return [start, start + (vertical ? box.h : box.w)]
+}
+
+function axisIntersectsBox(
+  lineCoord: number,
+  lo: number,
+  hi: number,
+  box: Rect,
+  extVertical: boolean,
+): boolean {
+  const [perpLo, perpHi] = rectAxisSpan(box, !extVertical)
+  if (lineCoord <= perpLo || lineCoord >= perpHi) return false
+  const [spanLo, spanHi] = rectAxisSpan(box, extVertical)
+  return spanHi > lo + 0.5 && spanLo < hi - 0.5
+}
+
+function advanceTrimCoord(
+  curr: number,
+  end: number,
+  box: Rect,
+  extVertical: boolean,
+): number {
+  const [spanLo, spanHi] = rectAxisSpan(box, extVertical)
+  return end > curr
+    ? Math.min(end, Math.max(curr, spanHi))
+    : Math.max(end, Math.min(curr, spanLo))
+}
+
+function computeTrimmedCoord(
+  fixedCoord: number,
+  startCoord: number,
+  endCoord: number,
+  extVertical: boolean,
+  boxes: readonly Rect[],
+): number {
+  const lo = Math.min(startCoord, endCoord)
+  const hi = Math.max(startCoord, endCoord)
+  let trimmed = startCoord
+  for (const box of boxes) {
+    if (axisIntersectsBox(fixedCoord, lo, hi, box, extVertical)) {
+      trimmed = advanceTrimCoord(trimmed, endCoord, box, extVertical)
+    }
+  }
+  return trimmed
+}
+
+function trimDimExtension(
+  anchor: Point,
+  dimEnd: Point,
+  target: EndpointRef | Point,
+  dimVertical: boolean,
+  ctx: AttachmentContext,
+): readonly [Point, Point] {
+  const extVertical = !dimVertical
+  const fixedCoord = extVertical ? anchor[0] : anchor[1]
+  const startCoord = extVertical ? anchor[1] : anchor[0]
+  const endCoord = extVertical ? dimEnd[1] : dimEnd[0]
+  const trimmed = computeTrimmedCoord(
+    fixedCoord,
+    startCoord,
+    endCoord,
+    extVertical,
+    collectExtensionObstacles(target, ctx),
+  )
+  const startPt: Point = extVertical
+    ? [anchor[0], trimmed]
+    : [trimmed, anchor[1]]
+  return [startPt, dimEnd]
+}
+
 /**
  * Plans an engineering dimension line with extension lines and centered
  * label anchor, automatically clearing any parts or groups spanning its
- * extent.
+ * extent and trimming extension lines past intervening obstacles.
  */
 export function planDim(
   dim: ResolvedDim,
@@ -284,8 +386,8 @@ export function planDim(
     key: dim.id,
     line: [a, b],
     extensions: [
-      [fromPt, a],
-      [toPt, b],
+      trimDimExtension(fromPt, a, dim.from, vertical, ctx),
+      trimDimExtension(toPt, b, dim.to, vertical, ctx),
     ],
     labelAt: lerp(a, b, 0.5),
     vertical,

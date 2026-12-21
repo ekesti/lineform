@@ -21,6 +21,7 @@ import {
   rectsOverlap,
   segmentIntersectsRect,
   segmentNearRectBorder,
+  segmentRidesRectBorder,
   segmentsCross,
   sideNormal,
   sidePoint,
@@ -32,6 +33,8 @@ import { clampAlong, computeStraightOverlapAlong } from './ports.ts'
 
 const ALL_SIDES: readonly Side[] = ['n', 'e', 's', 'w']
 const GROUP_BORDER_CLEARANCE = 6
+const ALL_GROUP_BORDER_CLEARANCE = 14
+const BORDER_PUSH_PX = 16
 const PARALLEL_CHANNEL_STEP = 14
 const ASYM_STUB_PX = 18
 
@@ -42,6 +45,7 @@ const SCORE_PILL = 4_000
 const SCORE_CONGESTION = 300
 const SCORE_BEND = 180
 const SCORE_NON_DEFAULT = 25
+const SCORE_INTERNAL_DETOUR = 60
 const SCORE_NON_CANONICAL_ENTRY = 400
 const SCORE_FORK_BREAK = 300
 
@@ -55,6 +59,7 @@ export interface CandidateRouteContext {
   readonly defaultEnds: ResolvedWireEnds
   readonly obstacles: readonly Rect[]
   readonly nonAncGroups: readonly Rect[]
+  readonly allGroups: readonly Rect[]
   readonly placedSegments: readonly (readonly [Point, Point])[]
   readonly placedPills: readonly Rect[]
   readonly sideUsage: ReadonlyMap<string, number>
@@ -234,9 +239,110 @@ function buildAsymmetricCandidates(
   return []
 }
 
+function spansOverlap1D(
+  a0: number,
+  a1: number,
+  b0: number,
+  b1: number,
+): boolean {
+  return Math.max(a0, a1) > b0 && Math.min(a0, a1) < b1
+}
+
+function strictlyBetween(val: number, a: number, b: number): boolean {
+  const lo = Math.min(a, b) + 6
+  const hi = Math.max(a, b) - 6
+  return val >= lo && val <= hi
+}
+
+function borderEscapeCoords(
+  startC: number,
+  endC: number,
+  borderC: number,
+): number[] {
+  const dir = endC >= startC ? 1 : -1
+  const outMid = (borderC + endC) / 2
+  const inMid = (startC + borderC) / 2
+  const raw = [
+    outMid,
+    borderC + dir * BORDER_PUSH_PX,
+    borderC - dir * BORDER_PUSH_PX,
+    inMid,
+  ]
+  return raw.filter((c) => strictlyBetween(c, startC, endC))
+}
+
+function collectBorderClearedHh(
+  start: Point,
+  end: Point,
+  allGroups: readonly Rect[],
+): Point[][] {
+  const out: Point[][] = []
+  const [sx, sy] = start
+  const [ex, ey] = end
+  for (const g of allGroups) {
+    if (
+      !spansOverlap1D(
+        sy,
+        ey,
+        g.y - ALL_GROUP_BORDER_CLEARANCE,
+        g.y + g.h + ALL_GROUP_BORDER_CLEARANCE,
+      )
+    ) {
+      continue
+    }
+    for (const bx of [g.x, g.x + g.w]) {
+      for (const mx of borderEscapeCoords(sx, ex, bx)) {
+        out.push(simplifyPolyline([start, [mx, sy], [mx, ey], end]))
+      }
+    }
+  }
+  return out
+}
+
+function collectBorderClearedVv(
+  start: Point,
+  end: Point,
+  allGroups: readonly Rect[],
+): Point[][] {
+  const out: Point[][] = []
+  const [sx, sy] = start
+  const [ex, ey] = end
+  for (const g of allGroups) {
+    if (
+      !spansOverlap1D(
+        sx,
+        ex,
+        g.x - ALL_GROUP_BORDER_CLEARANCE,
+        g.x + g.w + ALL_GROUP_BORDER_CLEARANCE,
+      )
+    ) {
+      continue
+    }
+    for (const by of [g.y, g.y + g.h]) {
+      for (const my of borderEscapeCoords(sy, ey, by)) {
+        out.push(simplifyPolyline([start, [sx, my], [ex, my], end]))
+      }
+    }
+  }
+  return out
+}
+
+function buildBorderClearedCandidates(
+  start: Point,
+  end: Point,
+  axisKey: string,
+  allGroups: readonly Rect[],
+): Point[][] {
+  if (allGroups.length === 0) return []
+  if (axisKey === 'hh') return collectBorderClearedHh(start, end, allGroups)
+  if (axisKey === 'vv') return collectBorderClearedVv(start, end, allGroups)
+  return []
+}
+
 /**
  * Generates candidate fast orthogonal polylines (straight, asymmetric
- * labeled elbows, and standard/parallel-offset elbow) for a side pair.
+ * labeled elbows, group-border-clearing elbows, and
+ * standard/parallel-offset elbow) for a side pair.
  */
 export function buildFastPolylines(
   start: Point,
@@ -245,17 +351,15 @@ export function buildFastPolylines(
   endSide: Side,
   label: string | undefined,
   parallelSlot: number,
+  allGroups: readonly Rect[] = [],
 ): Point[][] {
   const straight = straightLine(start, startSide, end, endSide)
   if (straight) return [straight]
   const axisKey = `${sideAxis(startSide)}${sideAxis(endSide)}`
-  const out = buildAsymmetricCandidates(
-    start,
-    end,
-    axisKey,
-    label,
-    parallelSlot,
-  )
+  const out = [
+    ...buildAsymmetricCandidates(start, end, axisKey, label, parallelSlot),
+    ...buildBorderClearedCandidates(start, end, axisKey, allGroups),
+  ]
   const offset = parallelSlot * PARALLEL_CHANNEL_STEP
   out.push(buildStandardElbow(start, startSide, end, endSide, offset))
   return out.filter(
@@ -453,6 +557,33 @@ function fannedForkBreakPenalty(
     : 0
 }
 
+function countBendsInsideGroup(
+  points: readonly Point[],
+  group: Rect,
+): number {
+  let count = 0
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const pt = points[i]
+    if (pt && pointInsideRect(pt, group)) count += 1
+  }
+  return count
+}
+
+function internalGroupDetourPenalty(
+  points: readonly Point[],
+  start: Point,
+  end: Point,
+  allGroups: readonly Rect[],
+): number {
+  let hits = 0
+  for (const g of allGroups) {
+    if (pointInsideRect(start, g) !== pointInsideRect(end, g)) {
+      hits += countBendsInsideGroup(points, g)
+    }
+  }
+  return hits * SCORE_INTERNAL_DETOUR
+}
+
 function isDefaultSidePair(
   ctx: CandidateRouteContext,
   startSide: Side,
@@ -484,11 +615,18 @@ function scorePolyline(
   const obsHits = countSegmentRectHits(points, ctx.obstacles, (a, b, r) =>
     segmentIntersectsRect(a, b, r, 0.5),
   )
-  const grpHits = countSegmentRectHits(
+  const nonAncHits = countSegmentRectHits(
     points,
     ctx.nonAncGroups,
     (a, b, r) => segmentNearRectBorder(a, b, r, GROUP_BORDER_CLEARANCE),
   )
+  const allBorderHits = countSegmentRectHits(
+    points,
+    ctx.allGroups,
+    (a, b, r) =>
+      segmentRidesRectBorder(a, b, r, ALL_GROUP_BORDER_CLEARANCE),
+  )
+  const grpHits = nonAncHits + allBorderHits
   const labelAt = ctx.wire.label ? ctx.pickLabel(points) : undefined
   const crossings = countWireCrossings(points, ctx.placedSegments)
   const pillHits = countPillOverlaps(
@@ -506,6 +644,7 @@ function scorePolyline(
     Math.max(0, points.length - 2) * SCORE_BEND +
     polylineLength(points) * 0.5 +
     labelArmPenalty(points, labelAt, ctx.wire.label) +
+    internalGroupDetourPenalty(points, start, end, ctx.allGroups) +
     rightwardVerticalEntryPenalty(ctx, startSide, endSide) +
     fannedForkBreakPenalty(ctx, startSide) +
     (isDefaultSidePair(ctx, startSide, endSide) ? 0 : SCORE_NON_DEFAULT)
@@ -637,6 +776,7 @@ function evaluatePairFast(
     eSide,
     ctx.wire.label,
     ctx.parallelSlot,
+    ctx.allGroups,
   )
   let best: ScoredCandidate | undefined
   for (const pts of polylines) {
@@ -677,6 +817,7 @@ function evaluateSingleAStarPair(
     end,
     endSide: eSide,
     obstacles: astarObs,
+    groupBorders: ctx.allGroups,
     usedSegments: ctx.usedSegments,
   })
   return pts ? scorePolyline(pts, sSide, eSide, start, end, ctx) : undefined

@@ -18,6 +18,7 @@ import { layoutBlueprint } from '#src/layout/index.ts'
 import {
   MARGIN,
   UNIT,
+  computeIsoCylinderMetrics,
   facing,
   isoPoint,
   rectsOverlap,
@@ -25,6 +26,7 @@ import {
   roundedPath,
   segmentIntersectsRect,
   segmentNearRectBorder,
+  segmentRidesRectBorder,
   sidePoint,
   wirePillRect,
 } from '#src/route/index.ts'
@@ -611,6 +613,28 @@ describe('semantic attachments (dim, note, mark)', () => {
   })
 })
 
+function parseIsoPlaneProjector(
+  plane: string | undefined,
+): (u: number, v: number) => Point {
+  const src = must(plane, 'plane')
+  const tm = must(
+    src.match(/translate\(([-\d.]+)\s+([-\d.]+)\)/) ?? undefined,
+    'translate',
+  )
+  const mm = must(
+    src.match(/matrix\(([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/) ??
+      undefined,
+    'matrix',
+  )
+  const tx = Number(tm[1])
+  const ty = Number(tm[2])
+  const a = Number(mm[1])
+  const b = Number(mm[2])
+  const c = Number(mm[3])
+  const d = Number(mm[4])
+  return (u, v) => [a * u + c * v + tx, b * u + d * v + ty]
+}
+
 describe('Wave B smart routing intelligence — multi-side, straight snap, asymmetric elbows, self-loops, parallel & smooth curves', () => {
   test('routes Monitor -> Host (health) as clean 1-bend Monitor.w -> Host.s L-route clearing group borders and dispatch pill', () => {
     const grp = container(
@@ -1016,5 +1040,181 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
     expect(health.points).toHaveLength(3)
     expect(hStart[0]).toBeCloseTo(mon.rect.x, 1)
     expect(hEnd[1]).toBeCloseTo(host.rect.y + host.rect.h, 1)
+  })
+
+  test('pushes ancestor-group exit bends >= 14px clear of dashed group borders', () => {
+    const edgeAuto = container(
+      'edge.auto',
+      'auto',
+      [
+        shape('edge.waf', 'box', { label: 'WAF' }),
+        shape('edge.cdn', 'box', { label: 'CDN' }),
+        shape('edge.auth', 'box', { label: 'Auth' }),
+      ],
+      { dir: 'tb', gap: 1 },
+    )
+    const edge = container('edge', 'group', [edgeAuto], {
+      label: 'Edge Layer',
+      badge: 'TLS',
+    })
+    const rightCol = container(
+      'right',
+      'col',
+      [
+        shape('api', 'box', {
+          label: 'API',
+          ports: [{ id: 'in' }, { id: 'db' }, { id: 'err' }],
+        }),
+        shape('db', 'store', { label: 'Postgres', badge: 'PG16' }),
+      ],
+      { gap: 1.5, align: 'center' },
+    )
+    const root = container(
+      'row',
+      'row',
+      [shape('client', 'box', { label: 'Client' }), edge, rightCol],
+      { gap: 2, align: 'center' },
+    )
+    const scene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [
+          wire('w1', 'edge.waf', 'edge.cdn'),
+          wire('w2', 'edge.cdn', 'edge.auth'),
+          wire('w3', 'client', 'edge.waf', { label: 'HTTPS' }),
+          {
+            id: 'jwt',
+            from: { raw: 'edge.auth', nodeId: 'edge.auth' },
+            to: { raw: 'api.in', nodeId: 'api', portId: 'in' },
+            label: 'JWT',
+            style: 'line',
+            arrow: 'end',
+            accent: false,
+          },
+          {
+            id: 'sql',
+            from: { raw: 'api.db', nodeId: 'api', portId: 'db' },
+            to: { raw: 'db', nodeId: 'db' },
+            label: 'SQL',
+            style: 'line',
+            arrow: 'end',
+            accent: false,
+          },
+        ],
+        dims: [
+          {
+            id: 'req',
+            from: { raw: 'client.w', nodeId: 'client', side: 'w' },
+            to: { raw: 'api.e', nodeId: 'api', side: 'e' },
+            label: 'request path',
+            accent: false,
+          },
+        ],
+      }),
+    )
+    const edgeGrp = must(
+      scene.groups.find((g) => g.scopedId === 'edge'),
+      'edge group',
+    )
+    const jwt = must(
+      scene.wires.find((w) => w.id === 'jwt'),
+      'jwt wire',
+    )
+    const api = must(
+      scene.parts.find((p) => p.scopedId === 'api'),
+      'api',
+    )
+    const db = must(
+      scene.parts.find((p) => p.scopedId === 'db'),
+      'db',
+    )
+    const edgeRight = edgeGrp.rect.x + edgeGrp.rect.w
+    for (let i = 0; i < jwt.points.length - 1; i += 1) {
+      const a = must(jwt.points[i], 'seg a')
+      const b = must(jwt.points[i + 1], 'seg b')
+      expect(segmentRidesRectBorder(a, b, edgeGrp.rect, 14)).toBe(false)
+      if (Math.abs(a[0] - b[0]) <= 0.5) {
+        expect(Math.abs(a[0] - edgeRight)).toBeGreaterThanOrEqual(14)
+        expect(a[0]).toBeGreaterThan(edgeRight)
+        expect(a[0]).toBeLessThan(api.rect.x)
+      }
+    }
+
+    const reqDim = must(scene.dims[0], 'req dim')
+    const rightExt = must(reqDim.extensions[1], 'right dim extension')
+    // Right extension from api.e must be trimmed past Postgres bottom edge (+6px)
+    expect(rightExt[0][1]).toBeGreaterThanOrEqual(
+      db.rect.y + db.rect.h + 5.5,
+    )
+    expect(
+      segmentIntersectsRect(rightExt[0], rightExt[1], db.rect, 0.5),
+    ).toBe(false)
+  })
+
+  test('lands isometric risers targeting 3D store cylinders on their lifted top elliptical cap', () => {
+    const bottom = shape('bottom', 'plate', {
+      label: 'Storage Plane',
+      children: [
+        container(
+          'bottom.row',
+          'row',
+          [
+            shape('bottom.pg', 'store', { label: 'Postgres' }),
+            shape('bottom.s3', 'store', { label: 'Object Store' }),
+          ],
+          { gap: 1 },
+        ),
+      ],
+    })
+    const top = shape('top', 'plate', {
+      label: 'Compute Plane',
+      children: [
+        container(
+          'top.row',
+          'row',
+          [
+            shape('top.web', 'box', { label: 'Web SSR' }),
+            shape('top.jobs', 'box', { label: 'Jobs' }),
+          ],
+          { gap: 1 },
+        ),
+      ],
+    })
+    const st = container('st', 'stack', [bottom, top])
+    const scene = layoutBlueprint(
+      makeAnalyzed([st], {
+        projection: 'iso',
+        wires: [
+          wire('w-pg', 'top.web', 'bottom.pg'),
+          wire('w-s3', 'top.jobs', 'bottom.s3'),
+        ],
+      }),
+    )
+    for (const [wireId, storeId] of [
+      ['w-pg', 'bottom.pg'],
+      ['w-s3', 'bottom.s3'],
+    ] as const) {
+      const w = must(
+        scene.wires.find((item) => item.id === wireId),
+        wireId,
+      )
+      const store = must(
+        scene.parts.find((p) => p.scopedId === storeId),
+        storeId,
+      )
+      const p0 = must(w.points[0], 'start')
+      const p1 = must(w.points[1], 'end')
+      expect(p0[0]).toBeCloseTo(p1[0], 2)
+      expect(p1[1]).toBeGreaterThan(p0[1])
+      const metrics = computeIsoCylinderMetrics(
+        store.rect,
+        store.label,
+        parseIsoPlaneProjector(store.plane),
+      )
+      const norm =
+        ((p1[0] - metrics.cx) / metrics.rx) ** 2 +
+        ((p1[1] - metrics.topY) / metrics.ry) ** 2
+      expect(norm).toBeLessThan(0.5)
+      expect(p1[1]).toBeLessThan(metrics.topY + metrics.ry * 0.5)
+    }
   })
 })

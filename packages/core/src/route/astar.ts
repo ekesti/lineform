@@ -8,13 +8,17 @@ import type { Point, Rect, Side } from '#src/ir/index.ts'
 import {
   pointInRect,
   segmentIntersectsRect,
+  segmentRidesRectBorder,
   sideNormal,
   simplifyPolyline,
 } from './geom.ts'
 
 const CLEAR = 10
+const BORDER_CLEAR = 14
+const BORDER_CORRIDOR = 16
 const BEND_COST = 28
 const SHARE_COST = 12
+const BORDER_RIDE_COST = 2_000
 const MAX_EXPANSIONS = 8000
 
 /**
@@ -26,6 +30,7 @@ export interface AStarRouteInput {
   readonly end: Point
   readonly endSide: Side
   readonly obstacles: readonly Rect[]
+  readonly groupBorders?: readonly Rect[]
   readonly usedSegments?: ReadonlySet<string>
 }
 
@@ -35,6 +40,7 @@ interface Grid {
   readonly nx: number
   readonly ny: number
   readonly obstacles: readonly Rect[]
+  readonly groupBorders: readonly Rect[]
   readonly usedSegments: ReadonlySet<string>
 }
 
@@ -157,12 +163,27 @@ function collectCoords(
   s: Point,
   e: Point,
   obstacles: readonly Rect[],
+  groupBorders: readonly Rect[],
 ): { xs: number[]; ys: number[] } {
   const xs = [s[0], e[0], (s[0] + e[0]) / 2]
   const ys = [s[1], e[1], (s[1] + e[1]) / 2]
   for (const rect of obstacles) {
     xs.push(rect.x - CLEAR, rect.x + rect.w + CLEAR)
     ys.push(rect.y - CLEAR, rect.y + rect.h + CLEAR)
+  }
+  for (const grp of groupBorders) {
+    xs.push(
+      grp.x - BORDER_CORRIDOR,
+      grp.x + BORDER_CORRIDOR,
+      grp.x + grp.w - BORDER_CORRIDOR,
+      grp.x + grp.w + BORDER_CORRIDOR,
+    )
+    ys.push(
+      grp.y - BORDER_CORRIDOR,
+      grp.y + BORDER_CORRIDOR,
+      grp.y + grp.h - BORDER_CORRIDOR,
+      grp.y + grp.h + BORDER_CORRIDOR,
+    )
   }
   return { xs: dedupeSorted(xs), ys: dedupeSorted(ys) }
 }
@@ -260,17 +281,34 @@ const DIRS: readonly (readonly [number, number, number])[] = [
   [0, -1, 1],
 ]
 
+function borderRidePenalty(
+  fromPt: Point,
+  toPt: Point,
+  groupBorders: readonly Rect[],
+): number {
+  for (const grp of groupBorders) {
+    if (segmentRidesRectBorder(fromPt, toPt, grp, BORDER_CLEAR)) {
+      return BORDER_RIDE_COST
+    }
+  }
+  return 0
+}
+
 function stepCost(
   fromPt: Point,
   toPt: Point,
   prevDir: number,
   nextDir: number,
-  used: ReadonlySet<string>,
+  grid: Grid,
 ): number {
   const dist = Math.abs(toPt[0] - fromPt[0]) + Math.abs(toPt[1] - fromPt[1])
   const bend = prevDir === nextDir ? 0 : BEND_COST
-  const share = used.has(segmentKey(fromPt, toPt)) ? SHARE_COST : 0
-  return dist + bend + share
+  const share = grid.usedSegments.has(segmentKey(fromPt, toPt))
+    ? SHARE_COST
+    : 0
+  return (
+    dist + bend + share + borderRidePenalty(fromPt, toPt, grid.groupBorders)
+  )
 }
 
 function inBounds(nx: number, ny: number, grid: Grid): boolean {
@@ -312,7 +350,7 @@ function tryRelaxNeighbor(
   const toPt = gridPoint(grid, nx, ny)
   if (!segmentClear(fromPt, toPt, grid.obstacles)) return
   const nextState = encodeState(nx, ny, delta[2], grid.nx)
-  const cost = stepCost(fromPt, toPt, dir, delta[2], grid.usedSegments)
+  const cost = stepCost(fromPt, toPt, dir, delta[2], grid)
   updateRelaxed(search, state, nextState, nx, ny, currG + cost)
 }
 
@@ -338,15 +376,22 @@ function runGridSearch(
   startSide: Side,
   endSide: Side,
   obstacles: readonly Rect[],
+  groupBorders: readonly Rect[],
   usedSegments: ReadonlySet<string>,
 ): Point[] | undefined {
-  const { xs, ys } = collectCoords(startStub, endStub, obstacles)
+  const { xs, ys } = collectCoords(
+    startStub,
+    endStub,
+    obstacles,
+    groupBorders,
+  )
   const grid: Grid = {
     xs,
     ys,
     nx: xs.length,
     ny: ys.length,
     obstacles,
+    groupBorders,
     usedSegments,
   }
   const totalStates = grid.nx * grid.ny * 2
@@ -430,6 +475,7 @@ function tryCorridorSearch(
   input: AStarRouteInput,
   used: ReadonlySet<string>,
 ): Point[] | undefined {
+  const borders = input.groupBorders ?? []
   const localObs = corridorObstacles(
     startStub,
     endStub,
@@ -442,6 +488,7 @@ function tryCorridorSearch(
     input.startSide,
     input.endSide,
     localObs,
+    borders,
     used,
   )
   if (localPath && pathClearsAll(localPath, input.obstacles)) {
@@ -453,6 +500,7 @@ function tryCorridorSearch(
     input.startSide,
     input.endSide,
     input.obstacles,
+    borders,
     used,
   )
 }
