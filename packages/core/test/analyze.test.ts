@@ -6,8 +6,17 @@ import {
   findClosest,
   parseEndpointRaw,
 } from '#src/analyze/index.ts'
+import { compileBlueprint } from '#src/compile.ts'
 import { parseBlueprint } from '#src/dsl/index.ts'
 import { applyFix, hasErrors } from '#src/ir/index.ts'
+import type {
+  BlueprintSpec,
+  ResolvedContainerNode,
+  ResolvedShapeNode,
+  StateKind,
+  Tone,
+  WireCurve,
+} from '#src/ir/index.ts'
 
 describe('levenshtein and endpoint utilities', () => {
   test('computes bounded Levenshtein and finds closest matches', () => {
@@ -273,5 +282,208 @@ group g2 {
       'g2.x',
       'g2.y',
     ])
+  })
+})
+
+describe('analyzeBlueprint — Wave A records, packets, sequences & tones', () => {
+  test('parses record fields and auto-registers per-field named ports with BP2004 fixes', () => {
+    const src = `
+row {
+  record user "User" ["id: uuid", "email: text", "created_at"]
+  record session "Session" [fields=["id: uuid", "user_id: uuid"]]
+}
+user.id -> session.user_id "1:N"
+`
+    const parsed = parseBlueprint(src)
+    const analyzed = analyzeBlueprint(parsed.spec, parsed.diagnostics)
+    expect(hasErrors(analyzed.diagnostics)).toBe(false)
+
+    const user = analyzed.nodeIndex.get('user') as ResolvedShapeNode
+    expect(user.parsedFields).toEqual([
+      { name: 'id', type: 'uuid' },
+      { name: 'email', type: 'text' },
+      { name: 'created_at' },
+    ])
+    expect(user.ports.map((p) => p.id)).toEqual([
+      'id',
+      'email',
+      'created_at',
+    ])
+    expect(analyzed.wires[0]!.from.portId).toBe('id')
+    expect(analyzed.wires[0]!.to.portId).toBe('user_id')
+
+    const badSrc = [
+      'record user "User" ["id: uuid", "email: text"]',
+      'record session "Session" ["user_id: uuid"]',
+      'user.emial -> session.user_id',
+    ].join('\n')
+    const badParsed = parseBlueprint(badSrc)
+    const badAnalyzed = analyzeBlueprint(
+      badParsed.spec,
+      badParsed.diagnostics,
+    )
+    const portErr = badAnalyzed.diagnostics.find((d) => d.code === 'BP2004')
+    expect(portErr?.hint).toBe("did you mean 'email'?")
+    expect(applyFix(badSrc, portErr!.fix!)).toContain(
+      'user.email -> session.user_id',
+    )
+  })
+
+  test('parses packet bitfields and rejects non-positive or malformed bit counts with BP2009', () => {
+    const okSrc =
+      'packet hdr "ETCHFRM2" ["magic:16", "ver:8", "flags:8", "len:32"]'
+    const okParsed = parseBlueprint(okSrc)
+    const okAnalyzed = analyzeBlueprint(okParsed.spec, okParsed.diagnostics)
+    expect(hasErrors(okAnalyzed.diagnostics)).toBe(false)
+
+    const hdr = okAnalyzed.nodeIndex.get('hdr') as ResolvedShapeNode
+    expect(hdr.parsedFields).toEqual([
+      { name: 'magic', bits: 16 },
+      { name: 'ver', bits: 8 },
+      { name: 'flags', bits: 8 },
+      { name: 'len', bits: 32 },
+    ])
+
+    const badSrc = 'packet bad "Bad" ["a:0", "b:-4", "c:1.5", "missing"]'
+    const badParsed = parseBlueprint(badSrc)
+    const badAnalyzed = analyzeBlueprint(
+      badParsed.spec,
+      badParsed.diagnostics,
+    )
+    const fieldErrs = badAnalyzed.diagnostics.filter(
+      (d) => d.code === 'BP2009',
+    )
+    expect(fieldErrs).toHaveLength(4)
+  })
+
+  test('resolves sequence containers, nested frames, chronological wires & participant BP2003 fixes', () => {
+    const src = `
+sequence frame {
+  ui:  participant "UI Tree"
+  l1:  participant "L1 Layout" [tone=info]
+  rdg: participant "RDG" [accent]
+
+  ui -> l1 "measure()"
+  l1 -> l1 "resolve flex"
+  alt "dirty" {
+    l1 -> rdg "compile pass" [style=signal]
+    rdg -> ui "frame ready" [style=dashed]
+  } else "cached" {
+    l1 -> ui "reuse list" [style=dashed]
+  }
+  ui -> l1 "next frame"
+}
+`
+    const parsed = parseBlueprint(src)
+    const analyzed = analyzeBlueprint(parsed.spec, parsed.diagnostics)
+    expect(analyzed.diagnostics).toHaveLength(0)
+    expect(analyzed.analysis.hasSequence).toBe(true)
+    expect(analyzed.wires.map((w) => w.label)).toEqual([
+      'measure()',
+      'resolve flex',
+      'compile pass',
+      'frame ready',
+      'reuse list',
+      'next frame',
+    ])
+
+    const seq = analyzed.nodeIndex.get('frame') as ResolvedContainerNode
+    expect(seq.frames).toHaveLength(2)
+    expect(seq.frames![0]!.wireIds).toEqual(['w3', 'w4'])
+    expect(seq.frames![1]!.wireIds).toEqual(['w5'])
+
+    const typoSrc = [
+      'box outside "Outside"',
+      'sequence s {',
+      '  ui: participant "UI"',
+      '  rdg: participant "RDG"',
+      '  alt "dirty" {',
+      '    ui -> rdgx "compile"',
+      '    ui -> outside "leak"',
+      '  }',
+      '}',
+    ].join('\n')
+    const typoParsed = parseBlueprint(typoSrc)
+    const typoAnalyzed = analyzeBlueprint(
+      typoParsed.spec,
+      typoParsed.diagnostics,
+    )
+    const errs = typoAnalyzed.diagnostics.filter((d) => d.code === 'BP2003')
+    expect(errs).toHaveLength(2)
+    expect(errs[0]!.hint).toBe("did you mean 'rdg'?")
+    expect(applyFix(typoSrc, errs[0]!.fix!)).toContain(
+      'ui -> rdg "compile"',
+    )
+  })
+
+  test('normalizes accent/tone, validates programmatic enums (BP2008), and computes Wave A hints', () => {
+    const src = `
+port_labels false
+row {
+  s: start [tone=ok]
+  box active "Active" [accent]
+  region idle "Idle" [tone=muted]
+  e: end [tone=danger]
+}
+s -> active "begin" [curve=smooth, tone=info]
+active -> e "done" [curve=smooth]
+dim s .. e "Total" [tone=warn]
+`
+    const parsed = parseBlueprint(src)
+    const analyzed = analyzeBlueprint(parsed.spec, parsed.diagnostics)
+    expect(analyzed.diagnostics).toHaveLength(0)
+    expect(analyzed.portLabels).toBe(false)
+    expect(analyzed.nodeIndex.get('active')!.tone).toBe('accent')
+    expect(analyzed.nodeIndex.get('active')!.accent).toBe(true)
+    expect(analyzed.analysis.hasSmoothCurves).toBe(true)
+    expect(analyzed.analysis.hasSequence).toBe(false)
+    expect(analyzed.analysis.usedTones).toEqual([
+      'ok',
+      'accent',
+      'muted',
+      'danger',
+      'info',
+      'warn',
+    ])
+
+    const invalidSpec: BlueprintSpec = {
+      nodes: [
+        {
+          nodeType: 'shape',
+          shape: 'circle',
+          id: 'a',
+          tone: 'green' as Tone,
+          state: 'done' as StateKind,
+        },
+        { nodeType: 'shape', shape: 'box', id: 'b', tone: 'accent' },
+      ],
+      wires: [{ from: 'a', to: 'b', curve: 'bezier' as WireCurve }],
+    }
+    const invalidRes = analyzeBlueprint(invalidSpec)
+    const enumErrs = invalidRes.diagnostics.filter(
+      (d) => d.code === 'BP2008',
+    )
+    expect(enumErrs).toHaveLength(3)
+    expect(enumErrs[0]!.hint).toContain('accent')
+    expect(invalidRes.nodeIndex.get('b')!.accent).toBe(true)
+  })
+
+  test('compiles Wave A constructs end-to-end through layout and SVG without errors', () => {
+    const src = `
+sequence pipeline {
+  ui: participant "UI" [tone=info]
+  rdg: participant "RDG" [accent]
+  ui -> rdg "render" [curve=smooth]
+  alt "dirty" {
+    rdg -> ui "frame" [style=dashed]
+  } else "cached" {
+    rdg -> ui "reuse" [style=dashed]
+  }
+}
+`
+    const result = compileBlueprint(src)
+    expect(result.ok).toBe(true)
+    expect(result.scene.portLabels).toBe(true)
+    expect(result.svg).toContain('<svg')
   })
 })

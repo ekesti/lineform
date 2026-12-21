@@ -11,7 +11,9 @@ import type {
   MarkerKind,
   Projection,
   ResolvedContainerNode,
+  ResolvedDim,
   ResolvedLayer,
+  ResolvedMark,
   ResolvedNode,
   ResolvedNote,
   ResolvedShapeNode,
@@ -19,16 +21,19 @@ import type {
   ResolvedWire,
   RoutingComplexity,
   ShapeKind,
+  Tone,
 } from '#src/ir/index.ts'
 
 interface WalkStats {
   nodeCount: number
   groupCount: number
   hasIso: boolean
+  hasSequence: boolean
   hasLinks: boolean
   hasDetails: boolean
   readonly usedPatterns: Set<Fill>
   readonly usedShapes: Set<ShapeKind>
+  readonly usedTones: Set<Tone>
 }
 
 function visitShape(node: ResolvedShapeNode, stats: WalkStats): void {
@@ -43,12 +48,14 @@ function visitContainer(
 ): void {
   if (node.layout === 'group') stats.groupCount += 1
   if (node.layout === 'stack' || node.dz !== undefined) stats.hasIso = true
+  if (node.layout === 'sequence') stats.hasSequence = true
 }
 
 function visitCommonStats(node: ResolvedNode, stats: WalkStats): void {
   if (node.href !== undefined) stats.hasLinks = true
   if (node.detail !== undefined) stats.hasDetails = true
   if (node.fill !== 'none') stats.usedPatterns.add(node.fill)
+  if (node.tone !== undefined) stats.usedTones.add(node.tone)
 }
 
 function collectNodeStats(
@@ -98,9 +105,36 @@ export interface AnalysisInput {
   readonly projection: Projection
   readonly nodes: readonly ResolvedNode[]
   readonly wires: readonly ResolvedWire[]
+  readonly dims?: readonly ResolvedDim[]
   readonly notes: readonly ResolvedNote[]
+  readonly marks?: readonly ResolvedMark[]
   readonly steps: readonly ResolvedStep[]
   readonly layers: readonly ResolvedLayer[]
+}
+
+function collectTones(
+  items: readonly { readonly tone?: Tone }[] | undefined,
+  out: Set<Tone>,
+): void {
+  if (!items) return
+  for (const item of items) {
+    if (item.tone !== undefined) out.add(item.tone)
+  }
+}
+
+function isStaticOnly(
+  stats: WalkStats,
+  hasSteps: boolean,
+  hasLayers: boolean,
+  hasAnimations: boolean,
+): boolean {
+  return ![
+    hasSteps,
+    hasLayers,
+    stats.hasLinks,
+    stats.hasDetails,
+    hasAnimations,
+  ].some(Boolean)
 }
 
 /**
@@ -114,27 +148,26 @@ export function computeBlueprintAnalysis(
     nodeCount: 0,
     groupCount: 0,
     hasIso: input.projection === 'iso',
+    hasSequence: false,
     hasLinks: false,
     hasDetails: false,
     usedPatterns: new Set(),
     usedShapes: new Set(),
+    usedTones: new Set(),
   }
   collectNodeStats(input.nodes, stats)
+  collectTones(input.wires, stats.usedTones)
+  collectTones(input.dims, stats.usedTones)
+  collectTones(input.marks, stats.usedTones)
 
   const hasSignals = input.wires.some((w) => w.style === 'signal')
-  const hasAnimations = hasSignals
+  const hasSmoothCurves = input.wires.some((w) => w.curve === 'smooth')
   const hasSteps = input.steps.length > 0
   const hasLayers = input.layers.length > 0
-  const staticOnly =
-    !hasSteps &&
-    !hasLayers &&
-    !stats.hasLinks &&
-    !stats.hasDetails &&
-    !hasAnimations
 
   return {
-    staticOnly,
-    hasAnimations,
+    staticOnly: isStaticOnly(stats, hasSteps, hasLayers, hasSignals),
+    hasAnimations: hasSignals,
     hasSignals,
     hasIso: stats.hasIso,
     hasSteps,
@@ -144,9 +177,9 @@ export function computeBlueprintAnalysis(
     usedPatterns: [...stats.usedPatterns],
     usedMarkers: computeUsedMarkers(input.wires, input.notes, hasSignals),
     usedShapes: [...stats.usedShapes],
-    usedTones: [],
-    hasSequence: false,
-    hasSmoothCurves: false,
+    usedTones: [...stats.usedTones],
+    hasSequence: stats.hasSequence,
+    hasSmoothCurves,
     nodeCount: stats.nodeCount,
     wireCount: input.wires.length,
     groupCount: stats.groupCount,
@@ -173,9 +206,15 @@ function markAncestors(
   }
 }
 
+const NON_WIREABLE_SHAPES: ReadonlySet<ShapeKind> = new Set([
+  'label',
+  'bar',
+  'region',
+])
+
 function isWireableLeafShape(node: ResolvedNode): boolean {
   if (node.nodeType !== 'shape' || node.children.length > 0) return false
-  return node.shape !== 'label' && node.shape !== 'bar'
+  return !NON_WIREABLE_SHAPES.has(node.shape)
 }
 
 function checkDisconnectedNodes(
@@ -233,26 +272,42 @@ function checkUnusedLayers(
   }
 }
 
+function reportDuplicateWire(
+  wire: ResolvedWire,
+  prev: ResolvedWire,
+  diagnostics: Diagnostic[],
+): void {
+  diagnostics.push({
+    code: 'BP3005',
+    severity: 'warning',
+    message: `duplicate wire from '${wire.from.nodeId}' to '${wire.to.nodeId}'`,
+    span: wire.span,
+    related: prev.span
+      ? [{ message: 'first declared here', span: prev.span }]
+      : undefined,
+  })
+}
+
+function recordOrReportWire(
+  wire: ResolvedWire,
+  seen: Map<string, ResolvedWire>,
+  diagnostics: Diagnostic[],
+): void {
+  const key = `${endpointKey(wire.from)}->${endpointKey(wire.to)}#${wire.layer ?? ''}`
+  const prev = seen.get(key)
+  if (prev) reportDuplicateWire(wire, prev, diagnostics)
+  else seen.set(key, wire)
+}
+
 function checkDuplicateWires(
   wires: readonly ResolvedWire[],
   diagnostics: Diagnostic[],
+  sequenceWireIds?: ReadonlySet<string>,
 ): void {
   const seen = new Map<string, ResolvedWire>()
   for (const wire of wires) {
-    const key = `${endpointKey(wire.from)}->${endpointKey(wire.to)}#${wire.layer ?? ''}`
-    const prev = seen.get(key)
-    if (prev) {
-      diagnostics.push({
-        code: 'BP3005',
-        severity: 'warning',
-        message: `duplicate wire from '${wire.from.nodeId}' to '${wire.to.nodeId}'`,
-        span: wire.span,
-        related: prev.span
-          ? [{ message: 'first declared here', span: prev.span }]
-          : undefined,
-      })
-    } else {
-      seen.set(key, wire)
+    if (!sequenceWireIds?.has(wire.id)) {
+      recordOrReportWire(wire, seen, diagnostics)
     }
   }
 }
@@ -268,10 +323,11 @@ export function emitLintWarnings(
   layers: readonly ResolvedLayer[],
   usedLayers: ReadonlySet<string>,
   diagnostics: Diagnostic[],
+  sequenceWireIds?: ReadonlySet<string>,
 ): void {
   checkEmptyContainers(nodes, diagnostics)
   checkUnusedLayers(layers, usedLayers, diagnostics)
-  checkDuplicateWires(wires, diagnostics)
+  checkDuplicateWires(wires, diagnostics, sequenceWireIds)
   if (wires.length === 0) return
 
   const connected = new Set<string>()

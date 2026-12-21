@@ -40,21 +40,26 @@ import {
   resolveTarget,
 } from './endpoints.ts'
 import type { LookupContext } from './endpoints.ts'
+import {
+  mergeRecordFieldPorts,
+  parseShapeFields,
+  resolveStateKind,
+  resolveToneAndAccent,
+  resolveWireCurve,
+} from './fields.ts'
 import { computeBlueprintAnalysis, emitLintWarnings } from './hints.ts'
 import { findClosest } from './levenshtein.ts'
+import { collectSequenceContents } from './sequence.ts'
+import type { ScopedWireEntry } from './sequence.ts'
 import { getSubSpan } from './spans.ts'
-
-interface RawScopedWire {
-  readonly wire: WireSpec
-  readonly scopeId?: string
-}
 
 interface BuildState {
   readonly nodeIndex: Map<string, ResolvedNode>
   readonly firstIdSpans: Map<string, Span>
   readonly shortIdIndex: Map<string, string[]>
   readonly userNodeIds: string[]
-  readonly scopedWires: RawScopedWire[]
+  readonly scopedWires: ScopedWireEntry[]
+  readonly sequenceWireIds: Set<string>
   readonly anchors: AnchorRecord[]
   readonly usedLayers: Set<string>
   readonly layerIds: ReadonlySet<string>
@@ -181,6 +186,12 @@ function resolveCommonFields(
 ): ResolvedNodeCommon {
   const layerSpan = getSubSpan(spec, 'layer', spec.span)
   validateLayerRef(state, spec.layer, layerSpan)
+  const { tone, accent } = resolveToneAndAccent(
+    spec.tone,
+    spec.accent,
+    state.diagnostics,
+    getSubSpan(spec, 'tone', spec.span),
+  )
   return compact<ResolvedNodeCommon>({
     scopedId,
     shortId,
@@ -197,7 +208,12 @@ function resolveCommonFields(
     colSpan: spec.colSpan,
     rowSpan: spec.rowSpan,
     fill: spec.fill ?? 'none',
-    accent: spec.accent ?? false,
+    accent,
+    tone,
+    badge: spec.badge,
+    align: spec.align,
+    border: spec.border,
+    portLabels: spec.portLabels,
     ports: (spec.ports ?? []).map(normalizePort),
     span: spec.span,
   })
@@ -243,17 +259,52 @@ function resolveShapeTree(
     shortId,
     parentId,
   )
+  const parsedFields = parseShapeFields(
+    spec,
+    state.diagnostics,
+    getSubSpan(spec, 'fields', spec.span),
+  )
+  const ports = mergeRecordFieldPorts(spec, common.ports, parsedFields)
+  const stateKind = resolveStateKind(
+    spec.state,
+    state.diagnostics,
+    getSubSpan(spec, 'state', spec.span),
+  )
   const node = compact<ResolvedShapeNode>({
     ...common,
+    ports,
     nodeType: 'shape',
     shape: spec.shape,
     z: spec.z,
     from: spec.from,
     to: spec.to,
+    state: stateKind,
+    parsedFields,
     children,
   })
   recordNode(state, node, spec, scopePrefix)
   return node
+}
+
+function collectContainerWiresAndFrames(
+  state: BuildState,
+  spec: ContainerNodeSpec,
+  children: readonly ResolvedNode[],
+  childScope: string | undefined,
+) {
+  if (spec.layout === 'sequence') {
+    return collectSequenceContents(
+      spec,
+      children,
+      childScope,
+      state.diagnostics,
+      state.scopedWires,
+    )
+  }
+  for (const wire of spec.wires ?? []) {
+    state.scopedWires.push({ wire, scopeId: childScope })
+  }
+  return undefined
 }
 
 function resolveContainerTree(
@@ -272,9 +323,12 @@ function resolveContainerTree(
   const children = spec.children.map((child) =>
     resolveNodeTree(state, child, scopedId, childScope),
   )
-  for (const wire of spec.wires ?? []) {
-    state.scopedWires.push({ wire, scopeId: childScope })
-  }
+  const frames = collectContainerWiresAndFrames(
+    state,
+    spec,
+    children,
+    childScope,
+  )
   const common = resolveCommonFields(
     state,
     spec,
@@ -289,15 +343,13 @@ function resolveContainerTree(
     children,
     gap: spec.gap,
     padding: spec.padding,
-    align: spec.align,
     justify: spec.justify,
     cols: spec.cols,
     wrap: spec.wrap,
     dir: spec.dir,
     dz: spec.dz,
     ticks: spec.ticks,
-    border: spec.border,
-    badge: spec.badge,
+    frames,
   })
   recordNode(state, node, spec, scopePrefix)
   return node
@@ -342,36 +394,61 @@ function resolveLayers(
   )
 }
 
+function registerSequenceWire(
+  state: BuildState,
+  entry: ScopedWireEntry,
+  id: string,
+): void {
+  if (entry.frameWireIds) entry.frameWireIds.push(id)
+  if (entry.isSequence) state.sequenceWireIds.add(id)
+}
+
 function resolveOneWire(
   state: BuildState,
   ctx: LookupContext,
-  entry: RawScopedWire,
+  entry: ScopedWireEntry,
   idx: number,
 ): ResolvedWire {
   const { wire, scopeId } = entry
+  const lookup = entry.sequenceCtx ?? ctx
   validateLayerRef(state, wire.layer, getSubSpan(wire, 'layer', wire.span))
+  const { tone, accent } = resolveToneAndAccent(
+    wire.tone,
+    wire.accent,
+    state.diagnostics,
+    getSubSpan(wire, 'tone', wire.span),
+  )
+  const curve = resolveWireCurve(
+    wire.curve,
+    state.diagnostics,
+    getSubSpan(wire, 'curve', wire.span),
+  )
+  const id = wire.id ?? `w${idx + 1}`
+  registerSequenceWire(state, entry, id)
   return compact<ResolvedWire>({
-    id: wire.id ?? `w${idx + 1}`,
+    id,
     from: resolveEndpoint(
-      ctx,
+      lookup,
       wire.from,
       scopeId,
       getSubSpan(wire, 'from', wire.span),
     ),
     to: resolveEndpoint(
-      ctx,
+      lookup,
       wire.to,
       scopeId,
       getSubSpan(wire, 'to', wire.span),
     ),
     scopeId,
     style: wire.style ?? 'line',
+    curve,
     arrow: wire.arrow ?? 'end',
     label: wire.label,
     via: wire.via,
     at: wire.at,
     layer: wire.layer,
-    accent: wire.accent ?? false,
+    accent,
+    tone,
     span: wire.span,
   })
 }
@@ -381,7 +458,7 @@ function resolveAllWires(
   ctx: LookupContext,
   topWires: readonly WireSpec[] | undefined,
 ): ResolvedWire[] {
-  const combined: RawScopedWire[] = [
+  const combined: ScopedWireEntry[] = [
     ...state.scopedWires,
     ...(topWires ?? []).map((wire) => ({ wire })),
   ]
@@ -397,6 +474,12 @@ function resolveOneDim(
   idx: number,
 ): ResolvedDim {
   validateLayerRef(state, dim.layer, getSubSpan(dim, 'layer', dim.span))
+  const { tone, accent } = resolveToneAndAccent(
+    dim.tone,
+    dim.accent,
+    state.diagnostics,
+    getSubSpan(dim, 'tone', dim.span),
+  )
   return compact<ResolvedDim>({
     id: `dim-${idx + 1}`,
     from: resolveTarget(
@@ -413,7 +496,8 @@ function resolveOneDim(
     ),
     label: dim.label,
     offset: dim.offset,
-    accent: dim.accent ?? false,
+    accent,
+    tone,
     layer: dim.layer,
     span: dim.span,
   })
@@ -451,6 +535,12 @@ function resolveOneMark(
   idx: number,
 ): ResolvedMark {
   validateLayerRef(state, mark.layer, getSubSpan(mark, 'layer', mark.span))
+  const { tone, accent } = resolveToneAndAccent(
+    mark.tone,
+    mark.accent,
+    state.diagnostics,
+    getSubSpan(mark, 'tone', mark.span),
+  )
   const to =
     mark.to !== undefined
       ? resolveTarget(
@@ -473,7 +563,8 @@ function resolveOneMark(
     to,
     ticks: mark.ticks,
     labels: mark.labels,
-    accent: mark.accent ?? false,
+    accent,
+    tone,
     layer: mark.layer,
     span: mark.span,
   })
@@ -623,6 +714,15 @@ function applyResolvedAnchors(
   return patchAnchors(rawNodes, anchorMap, nodeIndex)
 }
 
+function resolveSpecDefaults(spec: BlueprintSpec) {
+  return {
+    variant: spec.variant ?? 'draft',
+    projection: spec.projection ?? 'plan',
+    seed: spec.seed ?? 1,
+    portLabels: spec.portLabels ?? true,
+  }
+}
+
 /**
  * Performs full semantic analysis, reference & port resolution, cycle
  * detection, IR lint checks, and optimization hint computation on a
@@ -639,6 +739,7 @@ export function analyzeBlueprint(
     shortIdIndex: new Map(),
     userNodeIds: [],
     scopedWires: [],
+    sequenceWireIds: new Set(),
     anchors: [],
     usedLayers: new Set(),
     layerIds: new Set(layers.map((l) => l.id)),
@@ -675,23 +776,24 @@ export function analyzeBlueprint(
     layers,
     state.usedLayers,
     state.diagnostics,
+    state.sequenceWireIds,
   )
 
-  const projection = spec.projection ?? 'plan'
+  const defaults = resolveSpecDefaults(spec)
   const analysis = computeBlueprintAnalysis({
-    projection,
+    projection: defaults.projection,
     nodes,
     wires,
+    dims,
     notes,
+    marks,
     steps,
     layers,
   })
 
   return compact<AnalyzedBlueprint>({
     spec,
-    variant: spec.variant ?? 'draft',
-    projection,
-    seed: spec.seed ?? 1,
+    ...defaults,
     title: spec.title,
     label: spec.label,
     grid: spec.grid,
