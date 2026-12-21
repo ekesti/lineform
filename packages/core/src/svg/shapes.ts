@@ -42,6 +42,7 @@ export interface ShapeRenderContext {
   readonly turn?: number
   readonly lit: boolean
   readonly pinned: boolean
+  readonly target?: boolean
   readonly dimmed: boolean
   readonly hiddenLayer: boolean
 }
@@ -122,6 +123,7 @@ function partClasses(part: PlannedPart, ctx: ShapeRenderContext): string {
     ['is-state-terminal', part.state === 'terminal'],
     ['is-lit', ctx.lit],
     ['is-pinned', ctx.pinned],
+    ['is-target', Boolean(ctx.target)],
     ['is-dim', ctx.dimmed],
     ['is-hidden-layer', ctx.hiddenLayer],
   ])

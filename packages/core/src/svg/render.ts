@@ -810,13 +810,21 @@ function partHighlightFlags(
 ): {
   readonly lit: boolean
   readonly pinned: boolean
+  readonly target: boolean
   readonly dimmed: boolean
 } {
-  if (!active) return { lit: false, pinned: false, dimmed: false }
+  if (!active) {
+    return { lit: false, pinned: false, target: false, dimmed: false }
+  }
   const lit = active.activeParts.has(partId)
+  const pinned = active.pinnedPart === partId
+  const target =
+    pinned ||
+    (active.pinnedPart === undefined && active.hoveredPart === partId)
   return {
     lit,
-    pinned: active.pinnedPart === partId,
+    pinned,
+    target,
     dimmed: active.dimmed && !lit,
   }
 }

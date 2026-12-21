@@ -994,11 +994,48 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
     const idle = findPart(scene, 'idle')
     const draw = findPart(scene, 'draw')
     expect(work.rect.h).toBeCloseTo(2.25 * UNIT, 1)
-    expect(idle.rect.x).toBeCloseTo(work.rect.x + work.rect.w, 1)
+    expect(idle.rect.x - (work.rect.x + work.rect.w)).toBeCloseTo(3, 1)
     expect(idle.rect.w).toBeCloseTo(work.rect.w, 1)
     expect(
       draw.rect.y - (work.rect.y + work.rect.h),
     ).toBeGreaterThanOrEqual(2.5 * UNIT)
+  })
+
+  test('separates contiguous bar seams cleanly while keeping outer 0 and 100 ends flush with axis ticks', () => {
+    const tl = container(
+      'tl',
+      'lanes',
+      [
+        container(
+          'api',
+          'lane',
+          [
+            shape('parse', 'bar', { from: 0, to: 30, label: 'Parse' }),
+            shape('exec', 'bar', {
+              from: 30,
+              to: 65,
+              label: 'Execute',
+              accent: true,
+            }),
+            shape('stream', 'bar', { from: 65, to: 100, label: 'Stream' }),
+          ],
+          { label: 'API' },
+        ),
+      ],
+      { ticks: ['0ms', '50ms', '100ms'] },
+    )
+    const scene = layoutBlueprint(makeAnalyzed([tl]))
+    const parse = findPart(scene, 'parse')
+    const exec = findPart(scene, 'exec')
+    const stream = findPart(scene, 'stream')
+    const axis = must(scene.marks[0], 'timeline axis')
+
+    // Crisp 3px separation at both shared seams
+    expect(exec.rect.x - (parse.rect.x + parse.rect.w)).toBeCloseTo(3, 1)
+    expect(stream.rect.x - (exec.rect.x + exec.rect.w)).toBeCloseTo(3, 1)
+    // Outer start (0ms) and outer end (100ms) remain flush with axis ticks
+    expect(parse.rect.x).toBeCloseTo(axis.at[0], 1)
+    expect(stream.rect.x + stream.rect.w).toBeCloseTo(axis.to![0], 1)
   })
 
   test('lays out sequence participants, lifelines, straight messages, self-calls, and alt/else frames', () => {

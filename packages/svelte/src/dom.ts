@@ -211,6 +211,11 @@ function syncLayerFlag(
   el.classList.toggle('is-hidden-layer', hidden)
 }
 
+function isTargetPart(id: string, snapshot: InteractionSnapshot): boolean {
+  if (snapshot.pinnedPart !== undefined) return snapshot.pinnedPart === id
+  return snapshot.hoveredPart === id
+}
+
 function syncParts(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
@@ -220,6 +225,7 @@ function syncParts(
     const lit = snapshot.activeParts.has(id)
     el.classList.toggle('is-lit', lit)
     el.classList.toggle('is-pinned', snapshot.pinnedPart === id)
+    el.classList.toggle('is-target', isTargetPart(id, snapshot))
     el.classList.toggle('is-dim', snapshot.dimmed && !lit)
     syncLayerFlag(el, snapshot.hiddenLayers)
   }

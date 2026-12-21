@@ -16,14 +16,17 @@ import type {
 } from '#src/ir/index.ts'
 import {
   BLUEPRINT_CSS,
+  BLUEPRINT_THEMES,
   ISO_STORE_LIFT_PX,
   STYLE_VARIANTS,
+  createTheme,
   createVariant,
   escapeXml,
   hashSeed,
   mulberry32,
   parsePlaneTransform,
   renderSvg,
+  resolveTheme,
   sanitizeHref,
   sketchCircle,
   sketchHatch,
@@ -1587,5 +1590,141 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
     const gtx = Number(groupBadgeText?.[1])
     expect(Math.abs(gx + gw / 2 - gtx)).toBeLessThan(0.05)
     expect(gw).toBeLessThan(30)
+  })
+
+  test('bundles 8 curated ANSI themes with Cosmofi default, supports custom themes & diagram accent overrides', () => {
+    expect(Object.keys(BLUEPRINT_THEMES)).toEqual([
+      'cosmofi',
+      'catppuccin',
+      'tokyo-night',
+      'nord',
+      'gruvbox',
+      'rose-pine',
+      'dracula',
+      'solarized',
+    ])
+    // Exact Cosmofi dark (starfield) and light (daybreak) values
+    expect(BLUEPRINT_THEMES.cosmofi.dark.black).toBe('#92918B')
+    expect(BLUEPRINT_THEMES.cosmofi.dark.red).toBe('#DC8789')
+    expect(BLUEPRINT_THEMES.cosmofi.dark.green).toBe('#A0A77B')
+    expect(BLUEPRINT_THEMES.cosmofi.dark.yellow).toBe('#BD9976')
+    expect(BLUEPRINT_THEMES.cosmofi.dark.blue).toBe('#A19EC2')
+    expect(BLUEPRINT_THEMES.cosmofi.dark.magenta).toBe('#C88DA5')
+    expect(BLUEPRINT_THEMES.cosmofi.dark.cyan).toBe('#7DAD96')
+    expect(BLUEPRINT_THEMES.cosmofi.dark.white).toBe('#C1BFB3')
+    expect(BLUEPRINT_THEMES.cosmofi.light.magenta).toBe('#975172')
+    expect(BLUEPRINT_THEMES.cosmofi.light.cyan).toBe('#4C7663')
+
+    expect(BLUEPRINT_CSS).toContain('[data-bp-theme="cosmofi"]')
+    expect(BLUEPRINT_CSS).toContain('[data-bp-theme="catppuccin"]')
+    expect(BLUEPRINT_CSS).toContain('[data-bp-theme="nord"]')
+    expect(BLUEPRINT_CSS).toContain(':root[data-theme="dark"]')
+    expect(BLUEPRINT_CSS).toContain('prefers-color-scheme: dark')
+
+    const customTheme = createTheme(
+      {
+        name: 'brand',
+        dark: { cyan: '#11FFEE' },
+        light: { cyan: '#006655' },
+      },
+      'nord',
+    )
+    expect(resolveTheme('brand', { brand: customTheme }).dark.cyan).toBe(
+      '#11FFEE',
+    )
+    expect(resolveTheme('brand', { brand: customTheme }).dark.red).toBe(
+      BLUEPRINT_THEMES.nord.dark.red,
+    )
+
+    const themedSvg = renderSvg(
+      makeRichScene({ theme: 'brand', accent: 'cyan' }),
+      {
+        customThemes: { brand: customTheme },
+      },
+    )
+    expect(themedSvg).toContain('data-bp-theme="brand"')
+    expect(themedSvg).toContain('--_accent:var(--bp-ansi-cyan)')
+    expect(themedSvg).toContain('#11FFEE')
+  })
+
+  test('preserves original element colors on hover/pin focus instead of overriding to accent', () => {
+    // .is-lit must NEVER force stroke: var(--_accent) on colored elements
+    expect(BLUEPRINT_CSS).not.toMatch(
+      /\.bp-part\.is-lit\s+\.bp-face[^{]*\{[^}]*stroke:\s*var\(--_accent\)/,
+    )
+    expect(BLUEPRINT_CSS).not.toMatch(
+      /\.bp-wire\.is-lit\s+\.bp-draw[^{]*\{[^}]*stroke:\s*var\(--_accent\)/,
+    )
+    expect(BLUEPRINT_CSS).toContain(
+      '.bp-part.has-color.is-lit .bp-face {\n  stroke: var(--_color);\n}',
+    )
+    expect(BLUEPRINT_CSS).toContain(
+      '.bp-wire.has-color.is-lit .bp-draw {\n  stroke: var(--_color);\n}',
+    )
+    expect(BLUEPRINT_CSS).toContain(
+      '.bp-part:is(.is-pinned, .is-target) .bp-face {\n  stroke: var(--_color, var(--_accent));\n  stroke-width: calc(2 * var(--bp-sw));\n}',
+    )
+    expect(BLUEPRINT_CSS).toContain('.is-dim {\n  opacity: 0.22;\n}')
+
+    const scene = makeRichScene({
+      parts: [
+        {
+          key: 'a',
+          scopedId: 'a',
+          shape: 'box',
+          rect: { x: 20, y: 20, w: 90, h: 40 },
+          fill: 'none',
+          accent: false,
+          color: 'green',
+          label: 'Healthy',
+          ports: [],
+        },
+        {
+          key: 'b',
+          scopedId: 'b',
+          shape: 'box',
+          rect: { x: 160, y: 20, w: 90, h: 40 },
+          fill: 'none',
+          accent: false,
+          color: 'blue',
+          label: 'Startup',
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [
+        {
+          id: 'w1',
+          points: [
+            [110, 40],
+            [160, 40],
+          ],
+          d: 'M 110 40 L 160 40',
+          style: 'line',
+          arrow: 'end',
+          ends: ['a', 'b'],
+          accent: false,
+          color: 'green',
+        },
+      ],
+      dims: [],
+      notes: [],
+      marks: [],
+      analysis: makeAnalysis({
+        usedPatterns: [],
+        usedMarkers: [],
+        usedColors: ['green', 'blue'],
+      }),
+    })
+    const pinnedSnap = getInteractionSnapshot(
+      pinPart(createInteractionState(scene), 'a'),
+    )
+    const svg = renderSvg(scene, {
+      activeState: pinnedSnap,
+      idPrefix: 'hp',
+    })
+    expect(svg).toContain('color-green is-lit is-pinned is-target')
+    expect(svg).toContain('color-blue is-lit')
+    expect(svg).toContain('marker-end="url(#hp-arrow-green)"')
   })
 })

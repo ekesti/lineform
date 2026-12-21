@@ -9,7 +9,7 @@ import type {
   ResolvedNode,
   ResolvedShapeNode,
 } from '#src/ir/index.ts'
-import { optional } from '#src/route/index.ts'
+import { UNIT, optional } from '#src/route/index.ts'
 
 import { estimateTextWidth, snapHalf } from './measure.ts'
 import type {
@@ -28,6 +28,9 @@ const BAR_ROW_GAP = 0.5
 const DEFAULT_BAR_HEIGHT = 1.5
 const MIN_TRACK_WIDTH = 18
 const MAX_TRACK_WIDTH = 34
+const SEAM_TOLERANCE = 1 / UNIT
+const SEAM_HALF_GAP = 1.5 / UNIT
+const MIN_BAR_SPAN = 0.4
 
 interface Scale {
   readonly domainMin: number
@@ -159,10 +162,11 @@ function computeTrackWidth(
 }
 
 interface PlacedBar {
-  readonly x: number
-  readonly w: number
+  x: number
+  w: number
   readonly h: number
   readonly row: number
+  readonly isSpan: boolean
   readonly measured: MeasuredNode
 }
 
@@ -191,6 +195,41 @@ function assignSubRow(rowEnds: number[], x: number, w: number): number {
   return rowEnds.length - 1
 }
 
+function separateRowSeams(rowItems: PlacedBar[]): void {
+  rowItems.sort((a, b) => a.x - b.x)
+  for (let i = 0; i < rowItems.length - 1; i += 1) {
+    const prev = rowItems[i]!
+    const next = rowItems[i + 1]!
+    const gap = next.x - (prev.x + prev.w)
+    if (gap > SEAM_TOLERANCE || gap < -SEAM_TOLERANCE) continue
+    const half = Math.max(0, (SEAM_HALF_GAP * 2 - Math.max(0, gap)) / 2)
+    const prevTrim = Math.min(half, Math.max(0, prev.w - MIN_BAR_SPAN))
+    const nextTrim = Math.min(half, Math.max(0, next.w - MIN_BAR_SPAN))
+    prev.w -= prevTrim
+    next.x += nextTrim
+    next.w -= nextTrim
+  }
+}
+
+function groupSpansByRow(
+  placed: readonly PlacedBar[],
+): Map<number, PlacedBar[]> {
+  const byRow = new Map<number, PlacedBar[]>()
+  for (const item of placed) {
+    if (!item.isSpan) continue
+    const list = byRow.get(item.row) ?? []
+    list.push(item)
+    byRow.set(item.row, list)
+  }
+  return byRow
+}
+
+function separateContiguousBarSeams(placed: readonly PlacedBar[]): void {
+  for (const rowItems of groupSpansByRow(placed).values()) {
+    if (rowItems.length > 1) separateRowSeams(rowItems)
+  }
+}
+
 function placeLaneChildren(
   lane: ResolvedContainerNode,
   scale: Scale,
@@ -200,12 +239,21 @@ function placeLaneChildren(
   const placed: PlacedBar[] = []
   for (const child of lane.children) {
     const measured = ctx.measure(child, false)
-    const span = isTimelineSpanNode(child)
+    const isSpan = isTimelineSpanNode(child)
+    const span = isSpan
       ? mapBarHorizontal(child, scale)
       : { x: scale.trackX, w: measured.w }
     const row = assignSubRow(rowEnds, span.x, span.w)
-    placed.push({ x: span.x, w: span.w, h: measured.h, row, measured })
+    placed.push({
+      x: span.x,
+      w: span.w,
+      h: measured.h,
+      row,
+      isSpan,
+      measured,
+    })
   }
+  separateContiguousBarSeams(placed)
   return finalizeLaneRows(placed, rowEnds.length)
 }
 

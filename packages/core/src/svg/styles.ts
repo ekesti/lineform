@@ -314,13 +314,16 @@ ${BUILTIN_THEMES_CSS}
   stroke-width: calc(1.25 * var(--bp-sw));
 }
 
-.bp-wire.is-accent .bp-riser-pin,
-.bp-wire.is-lit .bp-riser-pin {
+.bp-wire.is-accent .bp-riser-pin {
   stroke: var(--_accent);
 }
 
 .bp-wire.has-color .bp-riser-pin {
   stroke: var(--_color);
+}
+
+.bp-wire:not(.has-color).is-lit .bp-riser-pin {
+  stroke: var(--_ink);
 }
 
 .bp-wire-pill {
@@ -517,7 +520,11 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .bp-lifeline.is-lit .bp-lifeline-rail {
-  stroke: var(--_accent);
+  stroke-width: calc(1.5 * var(--bp-sw));
+}
+
+.bp-lifeline:not(.has-color).is-lit .bp-lifeline-rail {
+  stroke: var(--_ink);
 }
 
 .bp-lifeline.has-color .bp-lifeline-rail {
@@ -839,7 +846,7 @@ ${BUILTIN_THEMES_CSS}
     transform var(--_dur-out) var(--_ease);
 }
 
-.bp-part:is(.is-dim, .is-lit, .is-pinned, .is-hidden-layer),
+.bp-part:is(.is-dim, .is-lit, .is-pinned, .is-target, .is-hidden-layer),
 .bp-group:is(.is-dim, .is-lit, .is-hidden-layer),
 .bp-wire:is(.is-dim, .is-lit, .is-hidden-layer),
 .bp-wire-label-group:is(.is-dim, .is-lit, .is-hidden-layer),
@@ -853,7 +860,7 @@ ${BUILTIN_THEMES_CSS}
   transition-duration: var(--_dur-in);
 }
 
-:is(.is-lit, .is-pinned, .is-dim)
+:is(.is-lit, .is-pinned, .is-target, .is-dim)
   :is(
     .bp-face,
     .bp-part-shape,
@@ -877,32 +884,98 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .bp-part:focus-visible .bp-face {
-  stroke: var(--_accent);
+  stroke: var(--_color, var(--_accent));
   stroke-width: calc(2.1 * var(--bp-sw));
-  filter: drop-shadow(0 0 3px color-mix(in oklab, var(--_accent) 55%, transparent));
+  filter: drop-shadow(
+    0 0 3px color-mix(in oklab, var(--_color, var(--_accent)) 55%, transparent)
+  );
 }
 
-.bp-part.is-lit .bp-face,
-.bp-part.is-pinned .bp-face {
-  stroke: var(--_accent);
+/* Connected lit parts keep 100% of their original color */
+.bp-part.is-lit .bp-face {
+  stroke-width: calc(1.65 * var(--bp-sw));
 }
 
-.bp-part.is-pinned .bp-face {
+.bp-part.has-color.is-lit .bp-face {
+  stroke: var(--_color);
+}
+
+.bp-part.has-color.is-lit:not(.fill-solid):not(.is-state-initial) .bp-face {
+  fill: color-mix(in oklab, var(--_color) 11%, var(--_paper));
+}
+
+.bp-part.has-color.is-lit:not(.fill-solid):not(.is-state-initial)
+  :is(.bp-label, .bp-note) {
+  stroke: color-mix(in oklab, var(--_color) 11%, var(--_paper));
+}
+
+.bp-part:not(.has-color).is-lit .bp-face {
+  stroke: var(--_ink);
+}
+
+.bp-part:not(.has-color).is-lit:not(.fill-solid):not(.is-state-initial)
+  .bp-face {
+  fill: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
+}
+
+.bp-part:not(.has-color).is-lit:not(.fill-solid):not(.is-state-initial)
+  :is(.bp-label, .bp-note) {
+  stroke: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
+}
+
+/* Directly hovered/pinned target emphasizes in its own color */
+.bp-part:is(.is-pinned, .is-target) .bp-face {
+  stroke: var(--_color, var(--_accent));
   stroke-width: calc(2 * var(--bp-sw));
 }
 
-.bp-wire.is-lit .bp-draw,
-.bp-callout.is-lit path {
-  stroke: var(--_accent);
+.bp-part:is(.is-pinned, .is-target):not(.fill-solid):not(.is-state-initial)
+  .bp-face {
+  fill: color-mix(
+    in oklab,
+    var(--_color, var(--_accent)) 14%,
+    var(--_paper)
+  );
 }
 
-.bp-wire.is-lit .bp-wire-pill,
-.bp-wire-label-group.is-lit .bp-wire-pill {
-  stroke: var(--_accent);
+.bp-part:is(.is-pinned, .is-target):not(.fill-solid):not(.is-state-initial)
+  :is(.bp-label, .bp-note) {
+  stroke: color-mix(
+    in oklab,
+    var(--_color, var(--_accent)) 14%,
+    var(--_paper)
+  );
+}
+
+/* Connected lit wires preserve their original color */
+.bp-wire.is-lit .bp-draw {
+  stroke-width: calc(1.8 * var(--bp-sw));
+}
+
+.bp-wire.has-color.is-lit .bp-draw {
+  stroke: var(--_color);
+}
+
+.bp-wire:not(.has-color).is-lit .bp-draw {
+  stroke: var(--_ink);
+}
+
+.bp-callout.is-lit path {
+  stroke: var(--_ink);
+}
+
+.bp-wire.has-color.is-lit .bp-wire-pill,
+.bp-wire-label-group.has-color.is-lit .bp-wire-pill {
+  stroke: var(--_color);
+}
+
+.bp-wire:not(.has-color).is-lit .bp-wire-pill,
+.bp-wire-label-group:not(.has-color).is-lit .bp-wire-pill {
+  stroke: var(--_ink);
 }
 
 .is-dim {
-  opacity: 0.28;
+  opacity: 0.22;
 }
 
 .is-hidden-layer {
@@ -973,12 +1046,12 @@ ${BUILTIN_THEMES_CSS}
 
 .is-armed.is-live .bp-part.is-dim,
 .is-armed.is-live.is-iso .bp-part.is-dim {
-  opacity: 0.28;
+  opacity: 0.22;
   transition-duration: var(--_dur-in);
 }
 
-.is-armed.is-live .bp-part:is(.is-lit, .is-pinned, .is-hidden-layer),
-.is-armed.is-live.is-iso .bp-part:is(.is-lit, .is-pinned, .is-hidden-layer) {
+.is-armed.is-live .bp-part:is(.is-lit, .is-pinned, .is-target, .is-hidden-layer),
+.is-armed.is-live.is-iso .bp-part:is(.is-lit, .is-pinned, .is-target, .is-hidden-layer) {
   transition-duration: var(--_dur-in);
 }
 
