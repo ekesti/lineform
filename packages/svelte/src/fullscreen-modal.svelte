@@ -9,6 +9,8 @@
   } from '@ekesti/blueprint-core'
   import type {
     BlueprintScene,
+    BlueprintTheme,
+    ColorValue,
     InteractionSnapshot,
     StyleVariantConfig,
     Variant,
@@ -44,6 +46,9 @@
     readonly svgHtml: string
     readonly title: string
     readonly variant?: Variant | StyleVariantConfig
+    readonly theme?: string
+    readonly accent?: ColorValue
+    readonly customThemes?: Readonly<Record<string, BlueprintTheme>>
     readonly snapshot: InteractionSnapshot
     readonly interactive: boolean
     readonly labels: ResolvedBlueprintLabels
@@ -62,6 +67,9 @@
     svgHtml,
     title,
     variant,
+    theme,
+    accent,
+    customThemes,
     snapshot,
     interactive,
     labels,
@@ -240,6 +248,9 @@
     const standalone = renderSvg(scene, {
       inlineStyles: true,
       variant,
+      theme,
+      accent,
+      customThemes,
       activeState: snapshot,
     })
     void writeClipboard(standalone)
@@ -410,7 +421,7 @@
   .bp-fs-root {
     --_ink: var(--bp-ink, light-dark(#1e1e1e, #e4e4e4));
     --_paper: var(--bp-paper, light-dark(#ffffff, #181818));
-    --_accent: var(--bp-accent, light-dark(#2563eb, #60a5fa));
+    --_accent: var(--bp-accent, light-dark(#975172, #c88da5));
     --_border: var(
       --bp-border,
       color-mix(in oklab, var(--_ink) 20%, transparent)

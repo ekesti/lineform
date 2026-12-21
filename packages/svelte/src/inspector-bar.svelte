@@ -1,5 +1,10 @@
 <script lang="ts">
-  import type { InspectorInfo } from '@ekesti/blueprint-core'
+  import { isAnsiColor, isSafeCssColor } from '@ekesti/blueprint-core'
+  import type {
+    ColorValue,
+    InspectorInfo,
+    TraceMode,
+  } from '@ekesti/blueprint-core'
 
   import { captionSwap, slideFade } from './motion.ts'
   import type { ResolvedBlueprintLabels } from './types.ts'
@@ -7,12 +12,22 @@
   interface Props {
     readonly info: InspectorInfo
     readonly pinned: boolean
+    readonly traceMode?: TraceMode
     readonly labels: ResolvedBlueprintLabels
+    readonly onTraceMode?: (mode: TraceMode) => void
     readonly onJumpPart: (partId: string) => void
     readonly onClearPin: () => void
   }
 
-  let { info, pinned, labels, onJumpPart, onClearPin }: Props = $props()
+  let {
+    info,
+    pinned,
+    traceMode = 'direct',
+    labels,
+    onTraceMode,
+    onJumpPart,
+    onClearPin,
+  }: Props = $props()
 
   function isSafeHref(href: string | undefined): href is string {
     if (!href) return false
@@ -23,6 +38,21 @@
       href.startsWith('#')
     )
   }
+
+  function resolveChipColor(color: ColorValue): string {
+    if (color === 'accent') return 'var(--_accent)'
+    if (isAnsiColor(color)) return `var(--bp-ansi-${color})`
+    return isSafeCssColor(color) ? color.trim() : 'var(--_accent)'
+  }
+
+  const traceModes = $derived<
+    readonly { readonly id: TraceMode; readonly label: string }[]
+  >([
+    { id: 'direct', label: labels.traceDirect },
+    { id: 'upstream', label: labels.traceUpstream },
+    { id: 'downstream', label: labels.traceDownstream },
+    { id: 'all', label: labels.traceAll },
+  ])
 
   const safeHref = $derived(isSafeHref(info.href) ? info.href : undefined)
   const fields = $derived(info.fields ?? [])
@@ -54,8 +84,12 @@
               <span class="bp-inspector-tag">{info.state}</span>
             {/if}
             {#if info.color}
-              <span class="bp-inspector-color">
-                {info.color}
+              <span
+                class="bp-inspector-color"
+                style={`--_chip-color:${resolveChipColor(info.color)}`}
+              >
+                <span class="bp-color-swatch" aria-hidden="true"></span>
+                <span>{info.color}</span>
               </span>
             {/if}
             {#if info.badge}
@@ -67,6 +101,30 @@
           </div>
 
           <div class="bp-inspector-actions">
+            {#if pinned && onTraceMode}
+              <div
+                class="bp-trace-bar"
+                role="group"
+                aria-label="Path trace mode"
+              >
+                <span class="bp-trace-caption">Trace</span>
+                <div class="bp-trace-seg">
+                  {#each traceModes as mode (mode.id)}
+                    <button
+                      type="button"
+                      class={[
+                        'bp-trace-chip',
+                        { 'is-active': traceMode === mode.id },
+                      ]}
+                      aria-pressed={traceMode === mode.id}
+                      onclick={() => onTraceMode(mode.id)}
+                    >
+                      {mode.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
             {#if safeHref}
               <a
                 class="bp-inspector-link"
@@ -112,7 +170,15 @@
               <div class="bp-inspector-group">
                 <span class="bp-inspector-key">Fields</span>
                 {#each fields as field, index (`${field.name}-${index}`)}
-                  <span class="bp-field-chip">
+                  <span
+                    class={[
+                      'bp-field-chip',
+                      { 'has-field-color': field.color !== undefined },
+                    ]}
+                    style={field.color !== undefined
+                      ? `--_chip-color:${resolveChipColor(field.color)}`
+                      : undefined}
+                  >
                     <span class="bp-field-name">{field.name}</span>
                     {#if field.type}
                       <span class="bp-field-meta">: {field.type}</span>
@@ -250,6 +316,9 @@
 
   .bp-inspector-color {
     --_chip-color: var(--_accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     border-color: color-mix(
       in oklab,
       var(--_chip-color) 50%,
@@ -260,10 +329,72 @@
     text-transform: lowercase;
   }
 
+  .bp-color-swatch {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--_chip-color);
+    flex-shrink: 0;
+  }
+
   .bp-inspector-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .bp-trace-bar {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
+  }
+
+  .bp-trace-caption {
+    color: var(--_muted);
+    font-family: var(--_mono);
+    font-size: 0.65rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .bp-trace-seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px;
+    border: 1px solid var(--_border);
+    border-radius: 4px;
+    background: var(--_paper);
+    gap: 1px;
+  }
+
+  .bp-trace-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 1.35rem;
+    padding: 0 0.42rem;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--_muted);
+    font-family: var(--_mono);
+    font-size: 0.68rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 180ms var(--_ease),
+      color 180ms var(--_ease);
+  }
+
+  .bp-trace-chip:is(:hover, :focus-visible) {
+    color: var(--_ink);
+    outline: none;
+  }
+
+  .bp-trace-chip.is-active {
+    background: color-mix(in oklab, var(--_accent) 14%, var(--_paper));
+    color: var(--_accent);
   }
 
   .bp-inspector-link {
@@ -372,6 +503,14 @@
     color: var(--_ink);
   }
 
+  .bp-field-chip.has-field-color {
+    border-color: color-mix(
+      in oklab,
+      var(--_chip-color) 50%,
+      var(--_border)
+    );
+  }
+
   .bp-field-name {
     font-weight: 500;
   }
@@ -417,6 +556,7 @@
   @media (prefers-reduced-motion: reduce) {
     .bp-inspector-link,
     .bp-inspector-close,
+    .bp-trace-chip,
     .bp-conn-chip {
       transition: none;
     }

@@ -72,7 +72,7 @@
       --bp-surface,
       color-mix(in oklab, var(--_ink) 4%, var(--_paper))
     );
-    --_accent: var(--bp-accent, light-dark(#2563eb, #60a5fa));
+    --_accent: var(--bp-accent, light-dark(#975172, #c88da5));
     --_border: var(
       --bp-border,
       color-mix(in oklab, var(--_ink) 22%, transparent)

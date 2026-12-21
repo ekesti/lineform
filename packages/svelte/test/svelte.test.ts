@@ -504,12 +504,12 @@ edge.waf -> db.pg
     expect(seqFrame.classes.has('is-hidden-layer')).toBe(true)
   })
 
-  test('InspectorBar renders color, badge, state, and structured record/packet fields', () => {
+  test('InspectorBar renders color swatch, integrated trace controls, badge, state, and record/packet fields', () => {
     const compiled = resolveBlueprintInput({
       source: `
 row gap=2 {
   user: record "User" color=green badge="v2" fields=["id: uuid", "role: enum"]
-  pkt: packet "Header" color=blue fields=["magic:16", "len:32"]
+  pkt: packet "Header" color="#e06c75" fields=["magic:16", "len:32"]
 }
 `,
     })
@@ -524,12 +524,24 @@ row gap=2 {
       props: {
         info: userInfo!,
         pinned: true,
+        traceMode: 'upstream',
         labels: resolveLabels(),
+        onTraceMode: () => {},
         onJumpPart: () => {},
         onClearPin: () => {},
       },
     })
+    expect(userOut.body).toContain('bp-color-swatch')
+    expect(userOut.body).toContain('--_chip-color:var(--bp-ansi-green)')
     expect(userOut.body).toContain('green')
+    expect(userOut.body).toContain('bp-trace-bar')
+    expect(userOut.body).toContain('Direct')
+    expect(userOut.body).toContain('Upstream')
+    expect(userOut.body).toContain('Downstream')
+    expect(userOut.body).toContain('All')
+    // Single close button (×), zero duplicate "Clear pin" text button
+    expect(userOut.body).toContain('aria-label="Clear pin"')
+    expect(userOut.body).not.toContain('>Clear pin<')
     expect(userOut.body).toContain('v2')
     expect(userOut.body).toContain('Fields')
     expect(userOut.body).toContain('uuid')
@@ -544,10 +556,35 @@ row gap=2 {
         onClearPin: () => {},
       },
     })
-    expect(pktOut.body).toContain('blue')
+    expect(pktOut.body).toContain('--_chip-color:#e06c75')
+    expect(pktOut.body).toContain('#e06c75')
+    expect(pktOut.body).not.toContain('bp-trace-bar')
     expect(pktOut.body).toContain('magic')
     expect(pktOut.body).toContain('(16b)')
     expect(pktOut.body).toContain('(32b)')
+  })
+
+  test('Blueprint forwards theme & accent props and scopes expand hover border strictly to .bp-expand', () => {
+    const themedOut = render(Blueprint, {
+      props: {
+        source: 'row { a: box "API" color=cyan\nb: store "DB" }\na -> b',
+        theme: 'catppuccin',
+        accent: 'cyan',
+      },
+    })
+    expect(themedOut.body).toContain('data-bp-theme="catppuccin"')
+    expect(themedOut.body).toContain('--_accent:var(--bp-ansi-cyan)')
+    expect(themedOut.body).toContain('color-cyan')
+
+    const bpSource = readFileSync(
+      join(import.meta.dir, '../src/blueprint.svelte'),
+      'utf8',
+    )
+    expect(bpSource).not.toContain('.bp-canvas:hover .bp-expand-chip')
+    expect(bpSource).not.toContain('.bp-figure:hover .bp-expand')
+    expect(bpSource).toContain(
+      '.bp-expand:is(:hover, :focus-visible) .bp-expand-chip {\n    border-color: var(--_accent);\n  }',
+    )
   })
 
   test('FullscreenModal passes activeState snapshot for WYSIWYG SVG copy', () => {

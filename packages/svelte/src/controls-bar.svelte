@@ -1,9 +1,5 @@
 <script lang="ts">
-  import type {
-    PlannedLayer,
-    PlannedStep,
-    TraceMode,
-  } from '@ekesti/blueprint-core'
+  import type { PlannedLayer, PlannedStep } from '@ekesti/blueprint-core'
 
   import { captionSwap, slideFade } from './motion.ts'
   import type { ResolvedBlueprintLabels } from './types.ts'
@@ -13,16 +9,12 @@
     readonly layers: readonly PlannedLayer[]
     readonly activeStepIndex: number
     readonly activeStep: PlannedStep | undefined
-    readonly pinnedPart: string | undefined
-    readonly traceMode: TraceMode
     readonly hiddenLayers: ReadonlySet<string>
     readonly labels: ResolvedBlueprintLabels
     readonly onPrevStep: () => void
     readonly onNextStep: () => void
     readonly onGoToStep: (index: number) => void
     readonly onResetStep: () => void
-    readonly onTraceMode: (mode: TraceMode) => void
-    readonly onClearPin: () => void
     readonly onToggleLayer: (layerId: string) => void
   }
 
@@ -31,27 +23,14 @@
     layers,
     activeStepIndex,
     activeStep,
-    pinnedPart,
-    traceMode,
     hiddenLayers,
     labels,
     onPrevStep,
     onNextStep,
     onGoToStep,
     onResetStep,
-    onTraceMode,
-    onClearPin,
     onToggleLayer,
   }: Props = $props()
-
-  const traceModes = $derived<
-    readonly { readonly id: TraceMode; readonly label: string }[]
-  >([
-    { id: 'direct', label: labels.traceDirect },
-    { id: 'upstream', label: labels.traceUpstream },
-    { id: 'downstream', label: labels.traceDownstream },
-    { id: 'all', label: labels.traceAll },
-  ])
 
   const stepCounter = $derived(
     activeStepIndex >= 0
@@ -135,67 +114,32 @@
     </div>
   {/if}
 
-  {#if pinnedPart !== undefined || layers.length > 0}
+  {#if layers.length > 0}
     <div
       class="bp-pill-rows"
       transition:slideFade={{ duration: 220, y: -4 }}
     >
-      {#if pinnedPart !== undefined}
-        <div
-          class="bp-pill-group bp-trace-bar"
-          role="group"
-          aria-label="Path trace mode"
-          transition:slideFade={{ duration: 220, y: -4 }}
-        >
-          <span class="bp-group-caption">Trace</span>
-          {#each traceModes as mode (mode.id)}
-            <button
-              type="button"
-              class={[
-                'bp-chip',
-                'bp-trace-chip',
-                { 'is-active': traceMode === mode.id },
-              ]}
-              aria-pressed={traceMode === mode.id}
-              onclick={() => onTraceMode(mode.id)}
-            >
-              {mode.label}
-            </button>
-          {/each}
+      <div class="bp-pill-group" role="group" aria-label={labels.layers}>
+        <span class="bp-group-caption">{labels.layers}</span>
+        {#each layers as layer (layer.id)}
           <button
             type="button"
-            class="bp-chip is-clear"
-            aria-label={labels.clearPin}
-            onclick={onClearPin}
+            class={[
+              'bp-chip',
+              'bp-layer-chip',
+              {
+                'is-active': !hiddenLayers.has(layer.id),
+                'is-off': hiddenLayers.has(layer.id),
+              },
+            ]}
+            aria-pressed={!hiddenLayers.has(layer.id)}
+            onclick={() => onToggleLayer(layer.id)}
           >
-            {labels.clearPin}
+            <span class="bp-layer-dot" aria-hidden="true"></span>
+            <span>{layer.label ?? layer.id}</span>
           </button>
-        </div>
-      {/if}
-
-      {#if layers.length > 0}
-        <div class="bp-pill-group" role="group" aria-label={labels.layers}>
-          <span class="bp-group-caption">{labels.layers}</span>
-          {#each layers as layer (layer.id)}
-            <button
-              type="button"
-              class={[
-                'bp-chip',
-                'bp-layer-chip',
-                {
-                  'is-active': !hiddenLayers.has(layer.id),
-                  'is-off': hiddenLayers.has(layer.id),
-                },
-              ]}
-              aria-pressed={!hiddenLayers.has(layer.id)}
-              onclick={() => onToggleLayer(layer.id)}
-            >
-              <span class="bp-layer-dot" aria-hidden="true"></span>
-              <span>{layer.label ?? layer.id}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
+        {/each}
+      </div>
     </div>
   {/if}
 </div>
@@ -436,10 +380,6 @@
     background: var(--_muted);
     opacity: 0.35;
     transform: scale(0.45);
-  }
-
-  .bp-chip.is-clear {
-    color: var(--_muted);
   }
 
   @media (prefers-reduced-motion: reduce) {

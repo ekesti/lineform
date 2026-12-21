@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import {
   createInteractionState,
+  getInspectorInfo,
   getInteractionSnapshot,
   goToStep,
 } from '@ekesti/blueprint-core'
@@ -15,6 +16,7 @@ import FullscreenModal from '#src/fullscreen-modal.svelte'
 import { createHoverScheduler } from '#src/hover.ts'
 import type { TimerHandle } from '#src/hover.ts'
 import { resolveBlueprintInput, resolveLabels } from '#src/index.ts'
+import InspectorBar from '#src/inspector-bar.svelte'
 import {
   backdropFade,
   captionSwap,
@@ -434,7 +436,7 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
     expect(canvasRule).not.toContain('border-radius:')
   })
 
-  test('ControlsBar renders trace bar, step caption swap container, and layer indicator dots', () => {
+  test('ControlsBar renders stepper & layers while InspectorBar owns integrated trace controls', () => {
     const compiled = resolveBlueprintInput({
       source: `
 layer data "Data"
@@ -456,23 +458,35 @@ step "Ingress" focus=[a] caption="Receive traffic"
         layers: compiled.scene.layers,
         activeStepIndex: snap.activeStepIndex,
         activeStep: snap.activeStep,
-        pinnedPart: 'a',
-        traceMode: snap.traceMode,
         hiddenLayers: snap.hiddenLayers,
         labels: resolveLabels(),
         onPrevStep: () => {},
         onNextStep: () => {},
         onGoToStep: () => {},
         onResetStep: () => {},
-        onTraceMode: () => {},
-        onClearPin: () => {},
         onToggleLayer: () => {},
       },
     })
 
-    expect(out.body).toContain('bp-trace-bar')
+    expect(out.body).not.toContain('bp-trace-bar')
     expect(out.body).toContain('bp-step-caption-item')
     expect(out.body).toContain('bp-layer-dot')
     expect(out.body).toContain('Receive traffic')
+
+    const info = getInspectorInfo(compiled.scene, 'a')!
+    const inspOut = render(InspectorBar, {
+      props: {
+        info,
+        pinned: true,
+        traceMode: 'downstream',
+        labels: resolveLabels(),
+        onTraceMode: () => {},
+        onJumpPart: () => {},
+        onClearPin: () => {},
+      },
+    })
+    expect(inspOut.body).toContain('bp-trace-bar')
+    expect(inspOut.body).toContain('bp-trace-seg')
+    expect(inspOut.body).toContain('Downstream')
   })
 })

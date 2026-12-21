@@ -1,5 +1,7 @@
 import type {
   BlueprintSpec,
+  BlueprintTheme,
+  ColorValue,
   DimSpec,
   LayerSpec,
   MarkSpec,
@@ -75,6 +77,9 @@ export interface BlueprintProps {
   readonly title?: string
   readonly label?: string
   readonly variant?: Variant | StyleVariantConfig
+  readonly theme?: string
+  readonly accent?: ColorValue
+  readonly customThemes?: Readonly<Record<string, BlueprintTheme>>
   readonly projection?: Projection
   readonly grid?: Point
   readonly origin?: Point

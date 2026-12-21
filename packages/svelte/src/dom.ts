@@ -1,11 +1,17 @@
 import {
+  ANSI_COLORS,
   compileBlueprint,
   createInteractionState,
   goToStep,
+  isAnsiColor,
+  isSafeCssColor,
+  resolveTheme,
   viewportTransform,
 } from '@ekesti/blueprint-core'
 import type {
   BlueprintSpec,
+  BlueprintTheme,
+  ColorValue,
   CompileOptions,
   CompileResult,
   InspectorInfo,
@@ -95,6 +101,8 @@ function buildInlineSpec(props: BlueprintProps): BlueprintSpec {
     title: props.title,
     label: props.label,
     variant,
+    theme: props.theme,
+    accent: props.accent,
     projection: props.projection,
     grid: props.grid,
     origin: props.origin,
@@ -113,10 +121,51 @@ function mergeCompileOptions(
   props: BlueprintProps,
   options?: CompileOptions,
 ): CompileOptions {
-  if (props.variant === undefined || options?.variant !== undefined) {
-    return options ?? {}
+  return {
+    ...stripUndefined({
+      variant: props.variant,
+      theme: props.theme,
+      accent: props.accent,
+      customThemes: props.customThemes,
+    }),
+    ...options,
   }
-  return { ...options, variant: props.variant }
+}
+
+function resolveAccentVar(
+  accent: ColorValue | undefined,
+): string | undefined {
+  if (accent === undefined || accent === 'accent') return undefined
+  if (isAnsiColor(accent)) return `--_accent:var(--bp-ansi-${accent})`
+  return isSafeCssColor(accent) ? `--_accent:${accent.trim()}` : undefined
+}
+
+function themePaletteDecls(
+  themeName: string | undefined,
+  customThemes?: Readonly<Record<string, BlueprintTheme>>,
+): string[] {
+  if (themeName === undefined || themeName === 'cosmofi') return []
+  const theme = resolveTheme(themeName, customThemes)
+  return ANSI_COLORS.map(
+    (name) =>
+      `--bp-ansi-${name}:light-dark(${theme.light[name]},${theme.dark[name]})`,
+  )
+}
+
+/**
+ * Builds inline CSS variable declarations for a non-default theme or
+ * diagram-level accent so sibling UI (like `<InspectorBar>`) matches the
+ * rendered SVG palette.
+ */
+export function resolveFigureThemeStyle(
+  themeName: string | undefined,
+  accent: ColorValue | undefined,
+  customThemes?: Readonly<Record<string, BlueprintTheme>>,
+): string | undefined {
+  const decls = themePaletteDecls(themeName, customThemes)
+  const accentDecl = resolveAccentVar(accent)
+  if (accentDecl) decls.push(accentDecl)
+  return decls.length > 0 ? decls.join(';') : undefined
 }
 
 /**

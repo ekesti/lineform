@@ -33,6 +33,7 @@
     findClickablePartId,
     hasInspectorContent,
     resolveBlueprintInput,
+    resolveFigureThemeStyle,
     resolveLabels,
     syncSvgClasses,
   } from './dom.ts'
@@ -51,6 +52,9 @@
     title,
     label,
     variant,
+    theme,
+    accent,
+    customThemes,
     projection,
     grid,
     origin,
@@ -83,6 +87,9 @@
         title,
         label,
         variant,
+        theme,
+        accent,
+        customThemes,
         projection,
         grid,
         origin,
@@ -112,6 +119,9 @@
       ? renderSvg(compiled.scene, {
           idPrefix: prefix,
           variant,
+          theme,
+          accent,
+          customThemes,
           inlineStyles: true,
           activeState: initialSnapshot,
         })
@@ -145,9 +155,7 @@
       compiled.ok,
   )
   const hasControlsContent = $derived(
-    compiled.scene.steps.length > 0 ||
-      compiled.scene.layers.length > 0 ||
-      snapshot.pinnedPart !== undefined,
+    compiled.scene.steps.length > 0 || compiled.scene.layers.length > 0,
   )
   const inspectorId = $derived(snapshot.pinnedPart ?? keyboardFocusId)
   const inspectorInfo = $derived(
@@ -156,13 +164,27 @@
       : getInspectorInfo(compiled.scene, inspectorId),
   )
   const showInspector = $derived(
-    interactive && showControls && hasInspectorContent(inspectorInfo),
+    interactive &&
+      showControls &&
+      inspectorInfo !== undefined &&
+      (snapshot.pinnedPart !== undefined ||
+        hasInspectorContent(inspectorInfo)),
+  )
+  const figureThemeStyle = $derived(
+    resolveFigureThemeStyle(
+      theme ?? compiled.scene.theme,
+      accent ?? compiled.scene.accent,
+      customThemes,
+    ),
   )
   const fullscreenSvgHtml = $derived(
     expanded
       ? renderSvg(compiled.scene, {
           idPrefix: `${prefix}-fs`,
           variant,
+          theme,
+          accent,
+          customThemes,
           inlineStyles: true,
           live: true,
         })
@@ -395,6 +417,7 @@
     className,
     { 'is-iso': compiled.scene.iso, 'has-focus': snapshot.dimmed },
   ]}
+  style={figureThemeStyle}
   data-wide=""
   onkeydown={handleFigureKeydown}
 >
@@ -458,16 +481,12 @@
       layers={compiled.scene.layers}
       activeStepIndex={snapshot.activeStepIndex}
       activeStep={snapshot.activeStep}
-      pinnedPart={snapshot.pinnedPart}
-      traceMode={snapshot.traceMode}
       hiddenLayers={snapshot.hiddenLayers}
       labels={uiLabels}
       onPrevStep={handlePrevStep}
       onNextStep={handleNextStep}
       onGoToStep={handleGoToStep}
       onResetStep={handleResetStep}
-      onTraceMode={handleTraceMode}
-      onClearPin={handleClearPin}
       onToggleLayer={handleToggleLayer}
     />
   {/if}
@@ -476,7 +495,9 @@
     <InspectorBar
       info={inspectorInfo}
       pinned={snapshot.pinnedPart === inspectorInfo.id}
+      traceMode={snapshot.traceMode}
       labels={uiLabels}
+      onTraceMode={handleTraceMode}
       onJumpPart={handleJumpPart}
       onClearPin={handleClearPin}
     />
@@ -489,6 +510,9 @@
     svgHtml={fullscreenSvgHtml}
     title={accessibleTitle}
     {variant}
+    {theme}
+    {accent}
+    {customThemes}
     {snapshot}
     {interactive}
     labels={uiLabels}
@@ -507,7 +531,15 @@
   .bp-figure {
     --_ink: var(--bp-ink, light-dark(#1e1e1e, #e4e4e4));
     --_paper: var(--bp-paper, light-dark(#ffffff, #181818));
-    --_accent: var(--bp-accent, light-dark(#2563eb, #60a5fa));
+    --bp-ansi-black: light-dark(#6e6d68, #92918b);
+    --bp-ansi-red: light-dark(#9a5255, #dc8789);
+    --bp-ansi-green: light-dark(#6a7038, #a0a77b);
+    --bp-ansi-yellow: light-dark(#8d6135, #bd9976);
+    --bp-ansi-blue: light-dark(#696685, #a19ec2);
+    --bp-ansi-magenta: light-dark(#975172, #c88da5);
+    --bp-ansi-cyan: light-dark(#4c7663, #7dad96);
+    --bp-ansi-white: light-dark(#535248, #c1bfb3);
+    --_accent: var(--bp-accent, var(--bp-ansi-magenta));
     --_border: var(
       --bp-border,
       color-mix(in oklab, var(--_ink) 22%, transparent)
@@ -580,14 +612,16 @@
     transition: border-color var(--_dur) var(--_ease);
   }
 
-  .bp-canvas:hover .bp-expand,
+  .bp-canvas:hover .bp-expand {
+    opacity: 0.85;
+  }
+
   .bp-expand:is(:hover, :focus-visible) {
     opacity: 1;
-    color: var(--_ink);
+    color: var(--_accent);
     outline: none;
   }
 
-  .bp-canvas:hover .bp-expand-chip,
   .bp-expand:is(:hover, :focus-visible) .bp-expand-chip {
     border-color: var(--_accent);
   }
