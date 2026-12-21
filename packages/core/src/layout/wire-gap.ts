@@ -8,6 +8,7 @@ import { UNIT, wirePillWidthPx } from '#src/route'
 
 const VERTICAL_LABEL_GAP = 2.5
 const LABEL_SIDE_SLACK_PX = 34
+const MULTI_WIRE_LABEL_SLACK_PX = 48
 
 export { wirePillWidthPx }
 
@@ -62,17 +63,32 @@ function resolve_wire_pair(
   return pair_key(u, v)
 }
 
-function record_wire_gap(
+interface _PairGapStat {
+  readonly maxWidth: number
+  readonly count: number
+}
+
+function record_wire_stat(
   wire: ResolvedWire,
   owners: ReadonlyMap<string, number>,
-  horizontal: boolean,
-  gaps: Map<string, number>,
+  stats: Map<string, _PairGapStat>,
 ): void {
   if (!wire.label) return
   const key = resolve_wire_pair(wire, owners)
   if (!key) return
-  const needed = requiredLabelGap(wire.label, horizontal)
-  gaps.set(key, Math.max(gaps.get(key) ?? 0, needed))
+  const width = wirePillWidthPx(wire.label)
+  const prev = stats.get(key) ?? { maxWidth: 0, count: 0 }
+  stats.set(key, {
+    maxWidth: Math.max(prev.maxWidth, width),
+    count: prev.count + 1,
+  })
+}
+
+function pair_stat_gap(stat: _PairGapStat, horizontal: boolean): number {
+  if (!horizontal) return VERTICAL_LABEL_GAP
+  const slack =
+    stat.count >= 2 ? MULTI_WIRE_LABEL_SLACK_PX : LABEL_SIDE_SLACK_PX
+  return Math.ceil((stat.maxWidth + slack) / UNIT)
 }
 
 /**
@@ -86,9 +102,13 @@ export function buildLabeledPairGaps(
   horizontal: boolean,
 ): Map<string, number> {
   const owners = buildSiblingOwnerMap(children)
-  const gaps = new Map<string, number>()
+  const stats = new Map<string, _PairGapStat>()
   for (const wire of wires) {
-    record_wire_gap(wire, owners, horizontal, gaps)
+    record_wire_stat(wire, owners, stats)
+  }
+  const gaps = new Map<string, number>()
+  for (const [key, stat] of stats) {
+    gaps.set(key, pair_stat_gap(stat, horizontal))
   }
   return gaps
 }

@@ -214,7 +214,9 @@ function group_ports_by_side(
 }
 
 function fan_out_along(index: number, count: number): number {
-  if (count <= 3) return (index + 1) / (count + 1)
+  if (count <= 1) return 0.5
+  if (count === 2) return 0.25 + index * 0.5
+  if (count === 3) return (index + 1) / 4
   return MIN_ALONG + (index / (count - 1)) * (MAX_ALONG - MIN_ALONG)
 }
 

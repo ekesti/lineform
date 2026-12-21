@@ -34,7 +34,7 @@ import { clampAlong, computeStraightOverlapAlong } from './ports'
 const ALL_SIDES: readonly Side[] = ['n', 'e', 's', 'w']
 const GROUP_BORDER_CLEARANCE = 6
 const ALL_GROUP_BORDER_CLEARANCE = 14
-const BORDER_PUSH_PX = 16
+const BORDER_TRUNK_OFFSETS: readonly number[] = [16, 24, 32]
 const PARALLEL_CHANNEL_STEP = 14
 const ASYM_STUB_PX = 18
 
@@ -42,12 +42,14 @@ const SCORE_OBSTACLE = 100_000
 const SCORE_GROUP_BORDER = 50_000
 const SCORE_CROSSING = 5_000
 const SCORE_PILL = 4_000
+const SCORE_LABEL_OBSTRUCTED = 800
 const SCORE_CONGESTION = 300
 const SCORE_BEND = 180
 const SCORE_NON_DEFAULT = 25
 const SCORE_INTERNAL_DETOUR = 60
 const SCORE_NON_CANONICAL_ENTRY = 400
 const SCORE_FORK_BREAK = 300
+const SCORE_WRONG_TRUNK_SIDE = 40
 
 /**
  * Full context needed for joint multi-side candidate routing of one wire.
@@ -254,21 +256,27 @@ function strictly_between(val: number, a: number, b: number): boolean {
   return val >= lo && val <= hi
 }
 
+function dedupe_coords(coords: readonly number[]): number[] {
+  const out: number[] = []
+  for (const c of coords) {
+    if (!out.some((prev) => Math.abs(prev - c) < 1)) out.push(c)
+  }
+  return out
+}
+
 function border_escape_coords(
   startC: number,
   endC: number,
   borderC: number,
 ): number[] {
   const dir = endC >= startC ? 1 : -1
-  const outMid = (borderC + endC) / 2
-  const inMid = (startC + borderC) / 2
   const raw = [
-    outMid,
-    borderC + dir * BORDER_PUSH_PX,
-    borderC - dir * BORDER_PUSH_PX,
-    inMid,
+    ...BORDER_TRUNK_OFFSETS.map((off) => borderC - dir * off),
+    ...BORDER_TRUNK_OFFSETS.map((off) => borderC + dir * off),
+    (borderC + endC) / 2,
+    (startC + borderC) / 2,
   ]
-  return raw.filter((c) => strictly_between(c, startC, endC))
+  return dedupe_coords(raw.filter((c) => strictly_between(c, startC, endC)))
 }
 
 function collect_border_cleared_hh(
@@ -451,7 +459,7 @@ function count_pill_overlaps(
 ): number {
   if (placedPills.length === 0) return 0
   const segHits = count_segment_rect_hits(points, placedPills, (a, b, r) =>
-    segmentIntersectsRect(a, b, r, 0),
+    segmentIntersectsRect(a, b, inflateRect(r, 2), 0),
   )
   return segHits + count_label_box_overlaps(labelAt, label, placedPills)
 }
@@ -614,6 +622,194 @@ function is_ideal_straight(
   return clean && crossings === 0 && pillHits === 0 && pointCount === 2
 }
 
+function pill_hits_group_border(pill: Rect, rect: Rect): boolean {
+  const x2 = rect.x + rect.w
+  const y2 = rect.y + rect.h
+  const edges: readonly (readonly [Point, Point])[] = [
+    [
+      [rect.x, rect.y],
+      [x2, rect.y],
+    ],
+    [
+      [rect.x, y2],
+      [x2, y2],
+    ],
+    [
+      [rect.x, rect.y],
+      [rect.x, y2],
+    ],
+    [
+      [x2, rect.y],
+      [x2, y2],
+    ],
+  ]
+  return edges.some(([a, b]) => segmentIntersectsRect(a, b, pill, 0.5))
+}
+
+function in_1d_range(v: number, a: number, b: number): boolean {
+  return v >= Math.min(a, b) - 0.5 && v <= Math.max(a, b) + 0.5
+}
+
+function point_on_horizontal(pt: Point, a: Point, b: Point): boolean {
+  return (
+    Math.abs(a[1] - b[1]) <= 0.5 &&
+    Math.abs(pt[1] - a[1]) <= 0.5 &&
+    in_1d_range(pt[0], a[0], b[0])
+  )
+}
+
+function point_on_vertical(pt: Point, a: Point, b: Point): boolean {
+  return (
+    Math.abs(a[0] - b[0]) <= 0.5 &&
+    Math.abs(pt[0] - a[0]) <= 0.5 &&
+    in_1d_range(pt[1], a[1], b[1])
+  )
+}
+
+function point_on_segment(pt: Point, a: Point, b: Point): boolean {
+  return point_on_horizontal(pt, a, b) || point_on_vertical(pt, a, b)
+}
+
+function other_segment_hits_pill(
+  a: Point | undefined,
+  b: Point | undefined,
+  labelAt: Point,
+  pill: Rect,
+): boolean {
+  if (!a || !b || point_on_segment(labelAt, a, b)) return false
+  return segmentIntersectsRect(a, b, pill, 0)
+}
+
+function pill_hits_own_other_segment(
+  pill: Rect,
+  labelAt: Point,
+  points: readonly Point[],
+): boolean {
+  for (let i = 0; i < points.length - 1; i += 1) {
+    if (other_segment_hits_pill(points[i], points[i + 1], labelAt, pill)) {
+      return true
+    }
+  }
+  return false
+}
+
+function pill_hits_any_group_or_wire(
+  pill: Rect,
+  padded: Rect,
+  allGroups: readonly Rect[],
+  placedSegments: readonly (readonly [Point, Point])[],
+): boolean {
+  if (allGroups.some((g) => pill_hits_group_border(pill, g))) return true
+  return placedSegments.some(([a, b]) =>
+    segmentIntersectsRect(a, b, padded, 0),
+  )
+}
+
+function label_obstruction_penalty(
+  points: readonly Point[],
+  labelAt: Point | undefined,
+  label: string | undefined,
+  allGroups: readonly Rect[],
+  placedSegments: readonly (readonly [Point, Point])[],
+): number {
+  if (!label || !labelAt) return 0
+  const pill = wirePillRect(labelAt, label)
+  const padded = inflateRect(pill, 2)
+  const blocked =
+    pill_hits_any_group_or_wire(pill, padded, allGroups, placedSegments) ||
+    pill_hits_own_other_segment(padded, labelAt, points)
+  return blocked ? SCORE_LABEL_OBSTRUCTED : 0
+}
+
+function is_corridor_vertical_segment(
+  a: Point,
+  b: Point,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+): boolean {
+  if (Math.abs(a[0] - b[0]) > 0.5) return false
+  if (a[0] <= minX + 12 || a[0] >= maxX - 12) return false
+  return (
+    Math.max(a[1], b[1]) >= minY - 120 && Math.min(a[1], b[1]) <= maxY + 120
+  )
+}
+
+function prior_corridor_trunk_x(
+  start: Point,
+  end: Point,
+  placedSegments: readonly (readonly [Point, Point])[],
+): number | undefined {
+  const minX = Math.min(start[0], end[0])
+  const maxX = Math.max(start[0], end[0])
+  const minY = Math.min(start[1], end[1])
+  const maxY = Math.max(start[1], end[1])
+  let sum = 0
+  let count = 0
+  for (const [a, b] of placedSegments) {
+    if (!is_corridor_vertical_segment(a, b, minX, maxX, minY, maxY)) {
+      continue
+    }
+    sum += a[0]
+    count += 1
+  }
+  return count > 0 ? sum / count : undefined
+}
+
+function is_orthogonal_hh_quad(
+  p0: Point,
+  p1: Point,
+  p2: Point,
+  p3: Point,
+): boolean {
+  return (
+    Math.abs(p0[1] - p1[1]) <= 0.5 &&
+    Math.abs(p1[0] - p2[0]) <= 0.5 &&
+    Math.abs(p2[1] - p3[1]) <= 0.5
+  )
+}
+
+function hh_elbow_bend_x(points: readonly Point[]): number | undefined {
+  if (points.length !== 4) return undefined
+  const [p0, p1, p2, p3] = points as readonly [Point, Point, Point, Point]
+  return is_orthogonal_hh_quad(p0, p1, p2, p3) ? p1[0] : undefined
+}
+
+function default_trunk_dir(
+  start: Point,
+  end: Point,
+  ctx: CandidateRouteContext,
+): number {
+  const fromFanned = is_fanned_side(
+    ctx.defaultEnds.from,
+    ctx.defaultEnds.from.side,
+  )
+  const toFanned = is_fanned_side(
+    ctx.defaultEnds.to,
+    ctx.defaultEnds.to.side,
+  )
+  return fromFanned && !toFanned ? start[0] - end[0] : end[0] - start[0]
+}
+
+function corridor_trunk_side_penalty(
+  points: readonly Point[],
+  start: Point,
+  end: Point,
+  ctx: CandidateRouteContext,
+): number {
+  if (!ctx.wire.label) return 0
+  const bendX = hh_elbow_bend_x(points)
+  if (bendX === undefined) return 0
+  const midX = (start[0] + end[0]) / 2
+  const priorX = prior_corridor_trunk_x(start, end, ctx.placedSegments)
+  const targetDir =
+    priorX !== undefined
+      ? priorX - midX
+      : default_trunk_dir(start, end, ctx)
+  return (bendX - midX) * targetDir < -1 ? SCORE_WRONG_TRUNK_SIDE : 0
+}
+
 function score_polyline(
   points: readonly Point[],
   startSide: Side,
@@ -656,6 +852,14 @@ function score_polyline(
     Math.max(0, points.length - 2) * SCORE_BEND +
     polyline_length(points) * 0.5 +
     label_arm_penalty(points, labelAt, ctx.wire.label) +
+    label_obstruction_penalty(
+      points,
+      labelAt,
+      ctx.wire.label,
+      ctx.allGroups,
+      ctx.placedSegments,
+    ) +
+    corridor_trunk_side_penalty(points, start, end, ctx) +
     internal_group_detour_penalty(points, start, end, ctx.allGroups) +
     rightward_vertical_entry_penalty(ctx, startSide, endSide) +
     fanned_fork_break_penalty(ctx, startSide) +

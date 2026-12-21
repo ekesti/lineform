@@ -1223,4 +1223,175 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       expect(v).toBeLessThan(store.rect.y + store.rect.h * 0.4)
     }
   })
+
+  test('aligns inter-column corridor wire pills on one axis with zero sibling wire or pill overlaps', () => {
+    const inputs = container(
+      'inputs',
+      'group',
+      [
+        container(
+          'inputs.col',
+          'col',
+          [
+            shape('inputs.spec', 'box', { label: 'prophecy.toml' }),
+            shape('inputs.docs', 'box', { label: 'content/*.md' }),
+            shape('inputs.ext', 'box', { label: 'Plugins & Brands' }),
+          ],
+          { gap: 1, align: 'stretch' },
+        ),
+      ],
+      { label: 'Authoring Inputs', badge: 'DATA' },
+    )
+    const compiler = container(
+      'compiler',
+      'group',
+      [
+        container(
+          'compiler.auto',
+          'auto',
+          [
+            shape('compiler.parse', 'box', { label: 'Comark + Limn' }),
+            shape('compiler.bp', 'box', { label: 'Blueprint + Mermaid' }),
+            shape('compiler.idx', 'box', { label: 'Search Index' }),
+          ],
+          { dir: 'tb', gap: 1 },
+        ),
+      ],
+      { label: 'Build Pipeline', badge: 'v0.2' },
+    )
+    const outputs = container(
+      'outputs',
+      'group',
+      [
+        container(
+          'outputs.col',
+          'col',
+          [
+            shape('outputs.html', 'store', { label: 'Static HTML' }),
+            shape('outputs.md', 'store', { label: 'Per-Page .md' }),
+            shape('outputs.disco', 'store', {
+              label: 'llms.txt & Sitemap',
+            }),
+          ],
+          { gap: 1, align: 'stretch' },
+        ),
+      ],
+      { label: 'Generated Artifacts', badge: 'STATIC' },
+    )
+    const root = container('row', 'row', [inputs, compiler, outputs], {
+      gap: 2,
+      align: 'center',
+    })
+    const scene = layoutBlueprint(
+      make_analyzed([root], {
+        wires: [
+          wire('c1', 'compiler.parse', 'compiler.bp'),
+          wire('c2', 'compiler.bp', 'compiler.idx'),
+          wire('validate', 'inputs.spec', 'compiler.parse', {
+            label: 'validate',
+          }),
+          wire('parse', 'inputs.docs', 'compiler.parse', {
+            label: 'parse',
+          }),
+          wire('extend', 'inputs.ext', 'compiler.parse', {
+            label: 'extend',
+          }),
+          wire('prerender', 'compiler.bp', 'outputs.html', {
+            label: 'prerender',
+          }),
+          wire('chunk', 'compiler.idx', 'outputs.html', { label: 'chunk' }),
+          wire('mirror', 'compiler.parse', 'outputs.md', {
+            label: 'mirror',
+          }),
+          wire('index', 'compiler.parse', 'outputs.disco', {
+            label: 'index',
+          }),
+        ],
+      }),
+    )
+
+    const labeled = scene.wires.filter((w) => Boolean(w.label && w.labelAt))
+    const byId = new Map(labeled.map((w) => [w.id, w]))
+    const c1Xs = ['validate', 'parse', 'extend'].map(
+      (id) => must(byId.get(id)?.labelAt, id)[0],
+    )
+    const c2Xs = ['mirror', 'index', 'prerender', 'chunk'].map(
+      (id) => must(byId.get(id)?.labelAt, id)[0],
+    )
+    expect(Math.max(...c1Xs) - Math.min(...c1Xs)).toBeLessThanOrEqual(0.5)
+    expect(Math.max(...c2Xs) - Math.min(...c2Xs)).toBeLessThanOrEqual(0.5)
+
+    const assert_pill_clear_of_wire = (
+      pill: Rect,
+      otherPts: readonly Point[],
+    ) => {
+      for (let i = 0; i < otherPts.length - 1; i += 1) {
+        const a = must(otherPts[i], 'seg a')
+        const b = must(otherPts[i + 1], 'seg b')
+        expect(segmentIntersectsRect(a, b, pill, 0)).toBe(false)
+      }
+    }
+    const assert_pill_clear_of_all = (
+      w: (typeof labeled)[number],
+      all: typeof scene.wires,
+    ) => {
+      const pill = wirePillRect(must(w.labelAt, w.id), w.label)
+      for (const other of all) {
+        if (other.id !== w.id) assert_pill_clear_of_wire(pill, other.points)
+      }
+    }
+    const assert_no_pill_pair_overlap = (pills: readonly Rect[]) => {
+      for (let i = 0; i < pills.length; i += 1) {
+        for (let j = i + 1; j < pills.length; j += 1) {
+          expect(
+            rectsOverlap(must(pills[i], 'a'), must(pills[j], 'b'), 0),
+          ).toBe(false)
+        }
+      }
+    }
+    for (const w of labeled) assert_pill_clear_of_all(w, scene.wires)
+    assert_no_pill_pair_overlap(
+      labeled.map((w) => wirePillRect(must(w.labelAt, w.id), w.label)),
+    )
+  })
+
+  test('aligns 1-to-3 fan-out corridor pills cleanly on the uncrowded destination side', () => {
+    const src = container(
+      'src',
+      'group',
+      [shape('src.hub', 'box', { label: 'Router' })],
+      { label: 'Dispatcher', badge: 'HUB' },
+    )
+    const dst = container(
+      'dst',
+      'group',
+      [
+        container(
+          'dst.col',
+          'col',
+          [
+            shape('dst.a', 'box', { label: 'Worker A' }),
+            shape('dst.b', 'box', { label: 'Worker B' }),
+            shape('dst.c', 'box', { label: 'Worker C' }),
+          ],
+          { gap: 1 },
+        ),
+      ],
+      { label: 'Workers', badge: 'POOL' },
+    )
+    const scene = layoutBlueprint(
+      make_analyzed(
+        [container('row', 'row', [src, dst], { gap: 2, align: 'center' })],
+        {
+          wires: [
+            wire('a', 'src.hub', 'dst.a', { label: 'alpha' }),
+            wire('b', 'src.hub', 'dst.b', { label: 'beta' }),
+            wire('c', 'src.hub', 'dst.c', { label: 'gamma' }),
+          ],
+        },
+      ),
+    )
+    const xs = scene.wires.map((w) => must(w.labelAt, w.id)[0])
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(0.5)
+  })
 })

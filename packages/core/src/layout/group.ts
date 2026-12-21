@@ -71,9 +71,18 @@ function group_size(
     : { w: naturalW, h: naturalH }
 }
 
+function extra_x_offset(
+  align: ResolvedContainerNode['align'],
+  extra: number,
+): number {
+  if (extra <= 0 || align === 'start') return 0
+  return align === 'end' ? extra : extra / 2
+}
+
 /**
  * Measures a `group` frame around its children, reserving padding and top
- * header space for `label`/`badge`.
+ * header space for `label`/`badge`, and aligning children horizontally when
+ * the frame is widened past its inner content.
  */
 export function measureGroup(
   node: ResolvedContainerNode,
@@ -84,9 +93,10 @@ export function measureGroup(
   const padTop = pad + (hasHeader ? HEADER_HEIGHT : 0)
   const inner = measure_inner_content(node, ctx)
   const { w, h } = group_size(node, inner.w, inner.h, pad, padTop)
+  const extraX = extra_x_offset(node.align, w - pad * 2 - inner.w)
   const children = inner.children.map((child) => ({
     ...child,
-    x: child.x + pad,
+    x: child.x + pad + extraX,
     y: child.y + padTop,
   }))
   return { node, w, h, children }

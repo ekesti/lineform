@@ -15,6 +15,7 @@ import type {
 
 import { routeAStar, segmentKey } from './astar'
 import { buildFastPolylines, selectBestMultiSideRoute } from './candidates'
+import { alignCorridorLabels } from './corridor'
 import { buildSelfLoop, buildSmoothCurve, pickSelfLoopSide } from './curves'
 import {
   ISO_STORE_LIFT,
@@ -161,7 +162,7 @@ interface _LabelCandidate {
 }
 
 const LABEL_T_SAMPLES: readonly number[] = [
-  0.5, 0.4, 0.6, 0.3, 0.7, 0.25, 0.75,
+  0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8,
 ]
 
 function pill_hits_parts(pill: Rect, obstacles: readonly Rect[]): boolean {
@@ -228,17 +229,68 @@ function pill_hits_groups(
   return false
 }
 
-function score_label_tier(
-  point: Point,
-  label: string | undefined,
-  obstacles: readonly Rect[],
-  groups: readonly PlannedPart[],
-  placedPills: readonly Rect[],
-): number {
-  const pill = wirePillRect(point, label)
-  if (pill_hits_parts(pill, obstacles)) return 0
-  if (pill_hits_existing_pills(pill, placedPills)) return 1
-  return pill_hits_groups(pill, groups) ? 2 : 3
+interface _LabelEvalContext {
+  readonly points: readonly Point[]
+  readonly segIndex: number
+  readonly label: string | undefined
+  readonly obstacles: readonly Rect[]
+  readonly groups: readonly PlannedPart[]
+  readonly placedPills: readonly Rect[]
+  readonly otherSegments: readonly (readonly [Point, Point])[]
+}
+
+function pill_hits_other_segments(
+  pill: Rect,
+  otherSegments: readonly (readonly [Point, Point])[],
+): boolean {
+  const padded = inflateRect(pill, 2)
+  for (const [a, b] of otherSegments) {
+    if (segmentIntersectsRect(a, b, padded, 0)) return true
+  }
+  return false
+}
+
+function seg_pair_hits_rect(
+  a: Point | undefined,
+  b: Point | undefined,
+  rect: Rect,
+): boolean {
+  return Boolean(a && b && segmentIntersectsRect(a, b, rect, 0))
+}
+
+function pill_hits_own_bends(
+  pill: Rect,
+  points: readonly Point[],
+  segIndex: number,
+): boolean {
+  const padded = inflateRect(pill, 2)
+  for (let i = 0; i < points.length - 1; i += 1) {
+    if (
+      i !== segIndex &&
+      seg_pair_hits_rect(points[i], points[i + 1], padded)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+function pill_hits_wire_geometry(
+  pill: Rect,
+  ctx: _LabelEvalContext,
+): boolean {
+  return (
+    pill_hits_other_segments(pill, ctx.otherSegments) ||
+    pill_hits_own_bends(pill, ctx.points, ctx.segIndex)
+  )
+}
+
+function score_label_tier(point: Point, ctx: _LabelEvalContext): number {
+  const pill = wirePillRect(point, ctx.label)
+  if (pill_hits_parts(pill, ctx.obstacles)) return 0
+  if (pill_hits_existing_pills(pill, ctx.placedPills)) return 1
+  if (pill_hits_groups(pill, ctx.groups)) return 2
+  return pill_hits_wire_geometry(pill, ctx) ? 3 : 4
 }
 
 function is_better_candidate(
@@ -266,24 +318,15 @@ function segment_horiz_fit(
 function eval_segment_samples(
   a: Point,
   b: Point,
-  label: string | undefined,
-  obstacles: readonly Rect[],
-  groups: readonly PlannedPart[],
-  placedPills: readonly Rect[],
+  ctx: _LabelEvalContext,
   best: _LabelCandidate | undefined,
 ): _LabelCandidate | undefined {
   const len = distance(a, b)
-  const horizFit = segment_horiz_fit(a, b, label)
+  const horizFit = segment_horiz_fit(a, b, ctx.label)
   let current = best
   for (const t of LABEL_T_SAMPLES) {
     const point = lerp(a, b, t)
-    const tier = score_label_tier(
-      point,
-      label,
-      obstacles,
-      groups,
-      placedPills,
-    )
+    const tier = score_label_tier(point, ctx)
     const centered = Math.abs(t - 0.5) < 0.01 ? 1 : 0
     const cand: _LabelCandidate = { point, tier, horizFit, centered, len }
     if (is_better_candidate(cand, current)) current = cand
@@ -292,32 +335,30 @@ function eval_segment_samples(
 }
 
 function eval_segment_at(
-  points: readonly Point[],
-  index: number,
-  label: string | undefined,
-  obstacles: readonly Rect[],
-  groups: readonly PlannedPart[],
-  placedPills: readonly Rect[],
+  ctx: _LabelEvalContext,
   best: _LabelCandidate | undefined,
 ): _LabelCandidate | undefined {
-  const a = points[index]
-  const b = points[index + 1]
+  const a = ctx.points[ctx.segIndex]
+  const b = ctx.points[ctx.segIndex + 1]
   if (!a || !b) return best
-  return eval_segment_samples(
-    a,
-    b,
-    label,
-    obstacles,
-    groups,
-    placedPills,
-    best,
-  )
+  return eval_segment_samples(a, b, ctx, best)
+}
+
+function scan_label_segments(
+  base: Omit<_LabelEvalContext, 'segIndex'>,
+): _LabelCandidate | undefined {
+  let best: _LabelCandidate | undefined
+  for (let i = 0; i < base.points.length - 1; i += 1) {
+    best = eval_segment_at({ ...base, segIndex: i }, best)
+  }
+  return best
 }
 
 /**
  * Picks the cleanest unobstructed segment point for a wire label,
  * preferring horizontal arms wide enough for the pill whose full bounding
- * box clears all parts, existing pills, and group borders.
+ * box clears all parts, existing pills, group borders, and other wire
+ * segments.
  */
 export function pickLabelPoint(
   points: readonly Point[],
@@ -325,20 +366,16 @@ export function pickLabelPoint(
   label?: string,
   groups: readonly PlannedPart[] = [],
   placedPills: readonly Rect[] = [],
+  otherSegments: readonly (readonly [Point, Point])[] = [],
 ): Point | undefined {
-  let best: _LabelCandidate | undefined
-  for (let i = 0; i < points.length - 1; i += 1) {
-    best = eval_segment_at(
-      points,
-      i,
-      label,
-      obstacles,
-      groups,
-      placedPills,
-      best,
-    )
-  }
-  return best?.point
+  return scan_label_segments({
+    points,
+    label,
+    obstacles,
+    groups,
+    placedPills,
+    otherSegments,
+  })?.point
 }
 
 function record_used_segments(
@@ -870,6 +907,7 @@ function plan_explicit_via_wire(
   const points = simplifyPolyline([ends.from.at, ...viaPx, ends.to.at])
   bump_side_usage(state.sideUsage, wire.from.nodeId, ends.from.side)
   bump_side_usage(state.sideUsage, wire.to.nodeId, ends.to.side)
+  const prevSegments = [...state.placedSegments]
   record_used_segments(points, state.usedSegments, state.placedSegments)
   const labelAt = pickLabelPoint(
     points,
@@ -877,6 +915,7 @@ function plan_explicit_via_wire(
     wire.label,
     groups,
     state.placedPills,
+    prevSegments,
   )
   if (wire.label && labelAt) {
     state.placedPills.push(wirePillRect(labelAt, wire.label))
@@ -942,6 +981,7 @@ function build_routed_multi_side_wire(
       wire.label,
       ctx.groups,
       state.placedPills,
+      state.placedSegments,
     )
   const chosen = selectBestMultiSideRoute({
     wire,
@@ -1081,7 +1121,8 @@ export function planWires(ctx: PlanWiresContext): PlannedWire[] {
     const planned = plan_single_wire(wire, ctx, partRects, state)
     if (planned) out.push(planned)
   }
-  return out
+  if (ctx.iso || ctx.sequenceWireRoutes) return out
+  return alignCorridorLabels(out, partRects, ctx.groups)
 }
 
 export type { EndpointPosition }

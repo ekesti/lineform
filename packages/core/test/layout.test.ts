@@ -1158,4 +1158,84 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
     const botGap = p.rect.y + p.rect.h - (ch.rect.y + ch.rect.h)
     expect(botGap).toBeGreaterThan(topGap)
   })
+
+  test('centers children symmetrically inside group frames widened by label + badge headers', () => {
+    const inputs = container(
+      'inputs',
+      'group',
+      [
+        container(
+          'inputs.col',
+          'col',
+          [
+            shape('inputs.spec', 'box', { label: 'prophecy.toml' }),
+            shape('inputs.docs', 'box', { label: 'content/*.md' }),
+            shape('inputs.ext', 'box', { label: 'Plugins & Brands' }),
+          ],
+          { gap: 1, align: 'stretch' },
+        ),
+      ],
+      { label: 'Authoring Inputs', badge: 'DATA' },
+    )
+    const outputs = container(
+      'outputs',
+      'group',
+      [
+        container(
+          'outputs.col',
+          'col',
+          [
+            shape('outputs.html', 'store', { label: 'Static HTML' }),
+            shape('outputs.md', 'store', { label: 'Per-Page .md' }),
+            shape('outputs.disco', 'store', {
+              label: 'llms.txt & Sitemap',
+            }),
+          ],
+          { gap: 1, align: 'stretch' },
+        ),
+      ],
+      { label: 'Generated Artifacts', badge: 'STATIC' },
+    )
+    const startAligned = container(
+      'lefty',
+      'group',
+      [shape('lefty.a', 'box', { size: [4, 2] })],
+      { label: 'Very Long Group Header', badge: 'ALIGN', align: 'start' },
+    )
+    const scene = layoutBlueprint(
+      make_analyzed([
+        container('root', 'row', [inputs, outputs, startAligned], {
+          gap: 2,
+        }),
+      ]),
+    )
+    const inGrp = must(
+      scene.groups.find((g) => g.scopedId === 'inputs'),
+      'inputs group',
+    )
+    const spec = find_part(scene, 'inputs.spec')
+    const inLeft = spec.rect.x - inGrp.rect.x
+    const inRight =
+      inGrp.rect.x + inGrp.rect.w - (spec.rect.x + spec.rect.w)
+    expect(Math.abs(inLeft - inRight)).toBeLessThan(1)
+    expect(inLeft).toBeGreaterThan(UNIT)
+
+    const outGrp = must(
+      scene.groups.find((g) => g.scopedId === 'outputs'),
+      'outputs group',
+    )
+    const html = find_part(scene, 'outputs.html')
+    const outLeft = html.rect.x - outGrp.rect.x
+    const outRight =
+      outGrp.rect.x + outGrp.rect.w - (html.rect.x + html.rect.w)
+    expect(Math.abs(outLeft - outRight)).toBeLessThan(1)
+    expect(outLeft).toBeGreaterThan(UNIT)
+
+    const leftGrp = must(
+      scene.groups.find((g) => g.scopedId === 'lefty'),
+      'lefty group',
+    )
+    const leftChild = find_part(scene, 'lefty.a')
+    expect(leftChild.rect.x - leftGrp.rect.x).toBeCloseTo(UNIT, 1)
+  })
 })
