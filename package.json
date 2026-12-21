@@ -28,7 +28,9 @@
     "typescript": "npm:typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2"
   },
   "overrides": {
+    "@ekesti/prophecy": "file:../prophecy/packages/prophecy",
     "@lineform/svelte": "workspace:*",
+    "comark-toml": "file:../prophecy/packages/comark-toml",
     "lineform": "workspace:*",
     "typescript": "$typescript"
   },
