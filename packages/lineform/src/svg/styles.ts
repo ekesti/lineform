@@ -355,12 +355,29 @@ ${BUILTIN_THEMES_CSS}
   fill: var(--_color);
 }
 
+.lf-part {
+  --_stroke: var(--lf-line);
+  --_stroke-w: calc(1.25 * var(--lf-sw));
+  --_surface: var(--_paper);
+  cursor: pointer;
+  outline: none;
+}
+
 .lf-face {
-  fill: var(--_paper);
-  stroke: var(--lf-line);
-  stroke-width: calc(1.25 * var(--lf-sw));
+  fill: var(--_surface, var(--_paper));
+  stroke: var(--_stroke, var(--lf-line));
+  stroke-width: var(--_stroke-w, calc(1.25 * var(--lf-sw)));
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.lf-face.is-surface {
+  stroke: none;
+}
+
+.lf-face.is-frame {
+  fill: none;
+  pointer-events: none;
 }
 
 .lf-fill {
@@ -392,29 +409,34 @@ ${BUILTIN_THEMES_CSS}
   stroke-width: calc(0.9 * var(--lf-sw));
 }
 
-.lf-store-cap,
+.lf-store-cap {
+  fill: none;
+  stroke: var(--_stroke, var(--lf-line));
+  stroke-width: calc(1.15 * var(--lf-sw));
+  stroke-linecap: round;
+}
+
 .lf-bus-stripe,
 .lf-chip-pin {
   fill: none;
-  stroke: var(--lf-line);
+  stroke: var(--_stroke, var(--lf-line));
   stroke-width: calc(1 * var(--lf-sw));
   stroke-linecap: round;
 }
 
 .lf-chip-notch {
-  fill: var(--lf-soft);
+  fill: color-mix(in oklab, var(--_stroke, var(--lf-soft)) 75%, var(--_paper));
   stroke: none;
 }
 
 /* New shapes: region, cards, state circles, record, packet */
-.lf-part.is-region .lf-face {
-  fill: color-mix(in oklab, var(--_ink) 2.5%, var(--_paper));
-  stroke: var(--lf-soft);
-  stroke-dasharray: 5 4;
+.lf-part.is-region {
+  --_stroke: var(--lf-soft);
+  --_surface: color-mix(in oklab, var(--_ink) 2.5%, var(--_paper));
 }
 
-.lf-part.is-region:not(.fill-solid) :is(.lf-label, .lf-note) {
-  --_halo: color-mix(in oklab, var(--_ink) 2.5%, var(--_paper));
+.lf-part.is-region .lf-face {
+  stroke-dasharray: 5 4;
 }
 
 .lf-part.is-region.is-solid-border .lf-face {
@@ -426,20 +448,39 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .lf-cards-back {
-  fill: color-mix(in oklab, var(--_ink) 3%, var(--_paper));
-  stroke: var(--lf-soft);
+  fill: color-mix(in oklab, var(--_stroke, var(--_ink)) 4%, var(--_paper));
+  stroke: color-mix(in oklab, var(--_stroke, var(--lf-soft)) 65%, var(--_paper));
   stroke-width: calc(1.1 * var(--lf-sw));
 }
 
+.lf-cards-back.is-surface {
+  stroke: none;
+}
+
+.lf-cards-back.is-frame {
+  fill: none;
+  pointer-events: none;
+}
+
+.lf-part.is-state-initial {
+  --_stroke: var(--_color, var(--_ink));
+  --_surface: var(--_color, var(--_ink));
+}
+
+.lf-part.is-state-terminal {
+  --_stroke: var(--_color, var(--_ink));
+  --_stroke-w: calc(1.5 * var(--lf-sw));
+}
+
 .lf-state-dot {
-  fill: var(--_ink);
-  stroke: var(--_ink);
+  fill: var(--_stroke, var(--_ink));
+  stroke: var(--_stroke, var(--_ink));
 }
 
 .lf-state-ring {
   fill: var(--_paper);
-  stroke: var(--_ink);
-  stroke-width: calc(1.5 * var(--lf-sw));
+  stroke: var(--_stroke, var(--_ink));
+  stroke-width: var(--_stroke-w, calc(1.5 * var(--lf-sw)));
 }
 
 .lf-record-header {
@@ -456,13 +497,13 @@ ${BUILTIN_THEMES_CSS}
 .lf-record-sep,
 .lf-packet-sep {
   fill: none;
-  stroke: var(--lf-line);
+  stroke: color-mix(in oklab, var(--_stroke, var(--lf-line)) 78%, var(--_paper));
   stroke-width: calc(1 * var(--lf-sw));
 }
 
 .lf-record-row-sep {
   fill: none;
-  stroke: var(--_border);
+  stroke: color-mix(in oklab, var(--_stroke, var(--_ink)) 22%, transparent);
   stroke-width: calc(0.75 * var(--lf-sw));
 }
 
@@ -483,7 +524,7 @@ ${BUILTIN_THEMES_CSS}
 
 .lf-packet-tick {
   fill: none;
-  stroke: var(--lf-soft);
+  stroke: color-mix(in oklab, var(--_stroke, var(--lf-soft)) 65%, var(--_paper));
   stroke-width: calc(0.85 * var(--lf-sw));
 }
 
@@ -594,7 +635,7 @@ ${BUILTIN_THEMES_CSS}
 
 .lf-port-pin {
   fill: var(--_paper);
-  stroke: var(--lf-line);
+  stroke: var(--_stroke, var(--lf-line));
   stroke-width: calc(1.1 * var(--lf-sw));
 }
 
@@ -608,7 +649,7 @@ ${BUILTIN_THEMES_CSS}
 
 .lf-link-cue {
   fill: none;
-  stroke: var(--lf-soft);
+  stroke: color-mix(in oklab, var(--_stroke, var(--lf-soft)) 75%, var(--_paper));
   stroke-width: calc(1.15 * var(--lf-sw));
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -619,80 +660,58 @@ ${BUILTIN_THEMES_CSS}
   text-decoration: none;
 }
 
-.fill-solid .lf-face {
-  fill: var(--_ink);
+.lf-part.fill-solid {
+  --_surface: var(--_ink);
 }
 
-.fill-solid :is(.lf-label, .lf-note) {
+.fill-solid :is(.lf-label, .lf-note, .lf-record-name, .lf-packet-name) {
   fill: var(--_paper);
-  --_halo: var(--_ink);
 }
 
-.fill-solid :is(.lf-store-cap, .lf-bus-stripe, .lf-link-cue) {
+.fill-solid .lf-record-header {
+  fill: color-mix(in oklab, var(--_paper) 10%, var(--_ink));
+}
+
+.fill-solid :is(.lf-store-cap, .lf-bus-stripe, .lf-link-cue, .lf-record-sep, .lf-packet-sep) {
   stroke: var(--_paper);
 }
 
-.lf-part.is-accent .lf-face {
-  stroke: var(--_accent);
-  stroke-width: calc(1.65 * var(--lf-sw));
+.lf-part.is-accent {
+  --_stroke: var(--_accent);
+  --_stroke-w: calc(1.65 * var(--lf-sw));
 }
 
-.lf-part.is-accent:not(.fill-solid) .lf-face {
-  fill: color-mix(in oklab, var(--_accent) 6%, var(--_paper));
+.lf-part.is-accent:not(.fill-solid):not(.is-state-initial) {
+  --_surface: color-mix(in oklab, var(--_accent) 6%, var(--_paper));
 }
 
-.lf-part.is-accent:not(.fill-solid) :is(.lf-label, .lf-note) {
-  --_halo: color-mix(in oklab, var(--_accent) 6%, var(--_paper));
+.lf-part.has-color {
+  --_stroke: var(--_color);
+  --_stroke-w: calc(1.65 * var(--lf-sw));
 }
 
-.lf-part.is-accent :is(.lf-slab, .lf-slab-wall) {
-  fill: color-mix(in oklab, var(--_accent) 32%, var(--_paper));
+.lf-part.has-color:not(.fill-solid):not(.is-state-initial) {
+  --_surface: color-mix(in oklab, var(--_color) 6%, var(--_paper));
 }
 
-.lf-part.is-accent :is(.lf-slab, .lf-slab-edge) {
-  stroke: var(--_accent);
+.lf-part:is(.is-accent, .has-color):not(.fill-solid) .lf-record-header {
+  fill: color-mix(in oklab, var(--_stroke) 12%, var(--_paper));
 }
 
-.lf-part.is-accent .lf-iso-band {
-  stroke: color-mix(in oklab, var(--_accent) 65%, var(--_paper));
+.lf-part:is(.is-accent, .has-color) :is(.lf-slab, .lf-slab-wall) {
+  fill: color-mix(in oklab, var(--_stroke) 32%, var(--_paper));
 }
 
-.lf-part.has-color .lf-face {
-  stroke: var(--_color);
-  stroke-width: calc(1.65 * var(--lf-sw));
+.lf-part:is(.is-accent, .has-color) :is(.lf-slab, .lf-slab-edge) {
+  stroke: var(--_stroke);
 }
 
-.lf-part.has-color:not(.fill-solid) .lf-face {
-  fill: color-mix(in oklab, var(--_color) 6%, var(--_paper));
+.lf-part:is(.is-accent, .has-color) .lf-iso-band {
+  stroke: color-mix(in oklab, var(--_stroke) 65%, var(--_paper));
 }
 
-.lf-part.has-color:not(.fill-solid) :is(.lf-label, .lf-note) {
-  --_halo: color-mix(in oklab, var(--_color) 6%, var(--_paper));
-}
-
-.lf-part.has-color .lf-record-header {
-  fill: color-mix(in oklab, var(--_color) 12%, var(--_paper));
-}
-
-.lf-part.has-color :is(.lf-slab, .lf-slab-wall) {
-  fill: color-mix(in oklab, var(--_color) 32%, var(--_paper));
-}
-
-.lf-part.has-color :is(.lf-slab, .lf-slab-edge) {
-  stroke: var(--_color);
-}
-
-.lf-part.has-color .lf-iso-band {
-  stroke: color-mix(in oklab, var(--_color) 65%, var(--_paper));
-}
-
-.lf-part.has-color .lf-state-dot {
-  fill: var(--_color);
-  stroke: var(--_color);
-}
-
-.lf-part.has-color .lf-state-ring {
-  stroke: var(--_color);
+.lf-part :is(.lf-label, .lf-note) {
+  --_halo: var(--_surface, var(--_paper));
 }
 
 .lf-label {
@@ -823,6 +842,17 @@ ${BUILTIN_THEMES_CSS}
 
 .lf-face,
 .lf-part-shape,
+.lf-record-header,
+.lf-record-sep,
+.lf-record-row-sep,
+.lf-packet-sep,
+.lf-packet-tick,
+.lf-store-cap,
+.lf-bus-stripe,
+.lf-chip-pin,
+.lf-cards-back,
+.lf-port-pin,
+.lf-link-cue,
 .lf-wire path,
 .lf-wire-path,
 .lf-link path,
@@ -864,6 +894,17 @@ ${BUILTIN_THEMES_CSS}
   :is(
     .lf-face,
     .lf-part-shape,
+    .lf-record-header,
+    .lf-record-sep,
+    .lf-record-row-sep,
+    .lf-packet-sep,
+    .lf-packet-tick,
+    .lf-store-cap,
+    .lf-bus-stripe,
+    .lf-chip-pin,
+    .lf-cards-back,
+    .lf-port-pin,
+    .lf-link-cue,
     .lf-draw,
     .lf-wire-path,
     .lf-wire-pill,
@@ -878,72 +919,62 @@ ${BUILTIN_THEMES_CSS}
   transition-duration: var(--_dur-in);
 }
 
-.lf-part {
-  cursor: pointer;
-  outline: none;
-}
-
-.lf-part:focus-visible .lf-face {
-  stroke: var(--_color, var(--_accent));
-  stroke-width: calc(2.1 * var(--lf-sw));
-  filter: drop-shadow(
-    0 0 3px color-mix(in oklab, var(--_color, var(--_accent)) 55%, transparent)
-  );
-}
-
 /* Connected lit parts keep 100% of their original color */
-.lf-part.is-lit .lf-face {
-  stroke-width: calc(1.65 * var(--lf-sw));
+.lf-part.is-lit {
+  --_stroke-w: calc(1.65 * var(--lf-sw));
 }
 
-.lf-part.has-color.is-lit .lf-face {
-  stroke: var(--_color);
+.lf-part.has-color.is-lit {
+  --_stroke: var(--_color);
 }
 
-.lf-part.has-color.is-lit:not(.fill-solid):not(.is-state-initial) .lf-face {
-  fill: color-mix(in oklab, var(--_color) 11%, var(--_paper));
+.lf-part.has-color.is-lit:not(.fill-solid):not(.is-state-initial) {
+  --_surface: color-mix(in oklab, var(--_color) 11%, var(--_paper));
 }
 
-.lf-part.has-color.is-lit:not(.fill-solid):not(.is-state-initial)
-  :is(.lf-label, .lf-note) {
-  --_halo: color-mix(in oklab, var(--_color) 11%, var(--_paper));
+.lf-part:not(.has-color).is-lit {
+  --_stroke: var(--_ink);
 }
 
-.lf-part:not(.has-color).is-lit .lf-face {
-  stroke: var(--_ink);
-}
-
-.lf-part:not(.has-color).is-lit:not(.fill-solid):not(.is-state-initial)
-  .lf-face {
-  fill: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
-}
-
-.lf-part:not(.has-color).is-lit:not(.fill-solid):not(.is-state-initial)
-  :is(.lf-label, .lf-note) {
-  --_halo: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
+.lf-part:not(.has-color).is-lit:not(.fill-solid):not(.is-state-initial) {
+  --_surface: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
 }
 
 /* Directly hovered/pinned target emphasizes in its own color */
-.lf-part:is(.is-pinned, .is-target) .lf-face {
-  stroke: var(--_color, var(--_accent));
-  stroke-width: calc(2 * var(--lf-sw));
+.lf-part:is(.is-pinned, .is-target),
+.lf-part.has-color:is(.is-pinned, .is-target) {
+  --_stroke: var(--_color, var(--_accent));
+  --_stroke-w: calc(2 * var(--lf-sw));
 }
 
-.lf-part:is(.is-pinned, .is-target):not(.fill-solid):not(.is-state-initial)
-  .lf-face {
-  fill: color-mix(
+.lf-part:is(.is-pinned, .is-target):not(.fill-solid):not(.is-state-initial),
+.lf-part.has-color:is(.is-pinned, .is-target):not(.fill-solid):not(
+    .is-state-initial
+  ) {
+  --_surface: color-mix(
     in oklab,
     var(--_color, var(--_accent)) 14%,
     var(--_paper)
   );
 }
 
-.lf-part:is(.is-pinned, .is-target):not(.fill-solid):not(.is-state-initial)
-  :is(.lf-label, .lf-note) {
-  --_halo: color-mix(
+.lf-part:is(.is-pinned, .is-target):not(.fill-solid) .lf-record-header {
+  fill: color-mix(
     in oklab,
-    var(--_color, var(--_accent)) 14%,
+    var(--_color, var(--_accent)) 18%,
     var(--_paper)
+  );
+}
+
+.lf-part:focus-visible,
+.lf-part.has-color:focus-visible {
+  --_stroke: var(--_color, var(--_accent));
+  --_stroke-w: calc(2.1 * var(--lf-sw));
+}
+
+.lf-part:focus-visible .lf-face:not(.is-surface) {
+  filter: drop-shadow(
+    0 0 3px color-mix(in oklab, var(--_color, var(--_accent)) 55%, transparent)
   );
 }
 
@@ -1102,7 +1133,7 @@ ${BUILTIN_THEMES_CSS}
     infinite;
 }
 
-.is-live.is-iso .lf-part:not(.is-accent) .lf-face {
+.is-live.is-iso .lf-part:not(.is-accent) .lf-face:not(.is-surface) {
   animation: lf-scan 7s linear calc(var(--k, 0) * 450ms + 2.2s) infinite;
 }
 
@@ -1185,6 +1216,17 @@ ${BUILTIN_THEMES_CSS}
   .lf-wire-pill,
   .lf-face,
   .lf-part-shape,
+  .lf-record-header,
+  .lf-record-sep,
+  .lf-record-row-sep,
+  .lf-packet-sep,
+  .lf-packet-tick,
+  .lf-store-cap,
+  .lf-bus-stripe,
+  .lf-chip-pin,
+  .lf-cards-back,
+  .lf-port-pin,
+  .lf-link-cue,
   .lf-group-frame,
   .lf-riser-pin,
   .lf-lifeline-rail,
@@ -1215,7 +1257,7 @@ ${BUILTIN_THEMES_CSS}
   }
   .is-live .lf-pulse,
   .is-live .lf-ping,
-  .is-live.is-iso .lf-part:not(.is-accent) .lf-face,
+  .is-live.is-iso .lf-part:not(.is-accent) .lf-face:not(.is-surface),
   .is-live.is-iso .lf-part.is-accent .lf-fill,
   .is-live .lf-satellite {
     animation: none;

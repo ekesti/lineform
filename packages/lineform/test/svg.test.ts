@@ -666,7 +666,13 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
       '.lf-svg.is-armed.is-live.is-iso .lf-part.is-hidden-layer',
     )
     expect(LINEFORM_CSS).toContain(
-      '.fill-solid :is(.lf-label, .lf-note) {\n  fill: var(--_paper);\n  --_halo: var(--_ink);\n}',
+      '.lf-part.fill-solid {\n  --_surface: var(--_ink);\n}',
+    )
+    expect(LINEFORM_CSS).toContain(
+      '.fill-solid :is(.lf-label, .lf-note, .lf-record-name, .lf-packet-name) {\n  fill: var(--_paper);\n}',
+    )
+    expect(LINEFORM_CSS).toContain(
+      '.lf-part :is(.lf-label, .lf-note) {\n  --_halo: var(--_surface, var(--_paper));\n}',
     )
     expect(LINEFORM_CSS).not.toContain(
       '.fill-solid :is(.lf-label, .lf-note, .lf-port-label)',
@@ -1656,21 +1662,21 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
   })
 
   test('preserves original element colors on hover/pin focus instead of overriding to accent', () => {
-    // .is-lit must NEVER force stroke: var(--_accent) on colored elements
+    // .is-lit must NEVER force --_stroke / stroke to var(--_accent) on colored elements
     expect(LINEFORM_CSS).not.toMatch(
-      /\.lf-part\.is-lit\s+\.lf-face[^{]*\{[^}]*stroke:\s*var\(--_accent\)/,
+      /\.lf-part\.is-lit[^{]*\{[^}]*(?:--_)?stroke:\s*var\(--_accent\)/,
     )
     expect(LINEFORM_CSS).not.toMatch(
       /\.lf-wire\.is-lit\s+\.lf-draw[^{]*\{[^}]*stroke:\s*var\(--_accent\)/,
     )
     expect(LINEFORM_CSS).toContain(
-      '.lf-part.has-color.is-lit .lf-face {\n  stroke: var(--_color);\n}',
+      '.lf-part.has-color.is-lit {\n  --_stroke: var(--_color);\n}',
     )
     expect(LINEFORM_CSS).toContain(
       '.lf-wire.has-color.is-lit .lf-draw {\n  stroke: var(--_color);\n}',
     )
     expect(LINEFORM_CSS).toContain(
-      '.lf-part:is(.is-pinned, .is-target) .lf-face {\n  stroke: var(--_color, var(--_accent));\n  stroke-width: calc(2 * var(--lf-sw));\n}',
+      '.lf-part:is(.is-pinned, .is-target),\n.lf-part.has-color:is(.is-pinned, .is-target) {\n  --_stroke: var(--_color, var(--_accent));\n  --_stroke-w: calc(2 * var(--lf-sw));\n}',
     )
     expect(LINEFORM_CSS).toContain('.is-dim {\n  opacity: 0.22;\n}')
 
@@ -1785,6 +1791,115 @@ docs.s -> out.ai.n "mirrors"
     )
     expect(svg).toMatch(
       /<text class="lf-group-label lf-halo"[^>]*>Compiled Site<\/text>/,
+    )
+  })
+
+  test('renders unified surface -> interior -> frame paint order and inherits --_stroke across interior chrome', () => {
+    const extract_part = (svg: string, id: string): string => {
+      const start = svg.indexOf(`data-lf-id="${id}"`)
+      expect(start).toBeGreaterThan(-1)
+      const nextPart = svg.indexOf('data-lf-id="', start + 1)
+      const end = nextPart === -1 ? svg.length : nextPart
+      return svg.slice(start, end)
+    }
+    const expect_order = (
+      body: string,
+      tokens: readonly string[],
+    ): void => {
+      let prev = -1
+      for (const token of tokens) {
+        const idx = body.indexOf(token)
+        expect(idx).toBeGreaterThan(prev)
+        prev = idx
+      }
+    }
+
+    const dsl = `
+row gap=1.5 {
+  rec: record "DSL / Spec" color=blue fields=["syntax: drafting DSL", "spec: LineformSpec"]
+  pkt: packet "Header" color=cyan fields=["ver:4", "flags:4", "len:8"]
+  db: store "CSS Tokens" fill=hatch color=yellow
+  box1: box "Patterned" fill=dots color=green
+}
+`
+    const { svg } = compileLineform(dsl)
+
+    expect_order(extract_part(svg, 'rec'), [
+      'class="lf-face is-surface"',
+      'class="lf-record-header"',
+      'class="lf-record-sep"',
+      'class="lf-record-row-sep"',
+      'class="lf-face is-frame"',
+      'class="lf-label lf-record-title',
+    ])
+    expect_order(extract_part(svg, 'db'), [
+      'class="lf-face is-surface"',
+      'class="lf-fill"',
+      'class="lf-store-cap"',
+      'class="lf-face is-frame"',
+    ])
+    expect_order(extract_part(svg, 'pkt'), [
+      'class="lf-face is-surface"',
+      'class="lf-packet-sep"',
+      'class="lf-face is-frame"',
+      'class="lf-packet-name"',
+    ])
+    expect_order(extract_part(svg, 'box1'), [
+      'class="lf-face is-surface"',
+      'class="lf-fill"',
+      'class="lf-face is-frame"',
+    ])
+
+    // Tinted packet cells clip to the rounded outer rect and sit strictly under .lf-face.is-frame
+    const tintedPktSvg = renderSvg(
+      make_rich_scene({
+        parts: [
+          {
+            key: 'tpkt',
+            scopedId: 'tpkt',
+            shape: 'packet',
+            rect: { x: 20, y: 20, w: 200, h: 60 },
+            fill: 'none',
+            accent: false,
+            color: 'cyan',
+            label: 'Packet',
+            parsedFields: [
+              { name: 'ver', bits: 4, color: 'blue' },
+              { name: 'len', bits: 12, color: 'green' },
+            ],
+            ports: [],
+          },
+        ],
+        groups: [],
+        wires: [],
+        dims: [],
+        notes: [],
+        marks: [],
+      }),
+    )
+    expect_order(extract_part(tintedPktSvg, 'tpkt'), [
+      'class="lf-face is-surface"',
+      '<clipPath id=',
+      'class="lf-packet-cell-tint has-color color-blue"',
+      'class="lf-packet-sep"',
+      'class="lf-face is-frame"',
+      'class="lf-packet-name"',
+    ])
+
+    const { svg: sketchSvg } = compileLineform(dsl, { variant: 'sketch' })
+    expect(sketchSvg).toContain('class="lf-face is-surface"')
+    expect(sketchSvg).toContain('class="lf-face is-frame"')
+    expect(sketchSvg).not.toContain('class="lf-face" stroke="none"')
+    expect(sketchSvg).not.toContain('fill="none" />')
+
+    expect(LINEFORM_CSS).toContain(
+      '.lf-record-sep,\n.lf-packet-sep {\n  fill: none;\n  stroke: color-mix(in oklab, var(--_stroke, var(--lf-line)) 78%, var(--_paper));',
+    )
+    expect(LINEFORM_CSS).toContain(
+      '.lf-store-cap {\n  fill: none;\n  stroke: var(--_stroke, var(--lf-line));',
+    )
+    expect(LINEFORM_CSS).toContain(
+      '.lf-port-pin {\n  fill: var(--_paper);\n  stroke: var(--_stroke, var(--lf-line));',
     )
   })
 })

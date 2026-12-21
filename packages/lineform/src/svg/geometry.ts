@@ -87,6 +87,15 @@ function render_iso_store_fill(
     : ''
 }
 
+function render_layered(
+  surface: string,
+  underFrame: string,
+  frame: string,
+  overFrame = '',
+): string {
+  return `${surface}${underFrame}${frame}${overFrame}`
+}
+
 function render_iso_store_top_face(
   part: PlannedPart,
   ctx: GeometryContext,
@@ -95,7 +104,13 @@ function render_iso_store_top_face(
   const { x, y, w, h } = part.rect
   const r = isoCornerRadius(part)
   const fillEl = render_iso_store_fill(part, ctx, r, rand)
-  return `<rect class="lf-face" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" />${fillEl}`
+  const geom = `x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}"`
+  if (!fillEl) return `<rect class="lf-face" ${geom} />`
+  return render_layered(
+    `<rect class="lf-face is-surface" ${geom} />`,
+    fillEl,
+    `<rect class="lf-face is-frame" ${geom} />`,
+  )
 }
 
 function store_outline_path(rect: Rect): {
@@ -140,11 +155,11 @@ function render_store_geometry(
           rand,
         )
       : fillEl
-  return [
-    `<path class="lf-face" d="${body}" />`,
-    hatchOverlay,
-    `<path class="lf-store-cap" d="${cap}" />`,
-  ].join('')
+  return render_layered(
+    `<path class="lf-face is-surface" d="${body}" />`,
+    `${hatchOverlay}<path class="lf-store-cap" d="${cap}" />`,
+    `<path class="lf-face is-frame" d="${body}" />`,
+  )
 }
 
 /* ---------- Circle & State Machine Initial/Terminal Markers -------------- */
@@ -200,11 +215,18 @@ function render_circle_geometry(
   const r = Math.min(w, h) / 2
   if (part.state !== undefined) return render_state_circle(part, cx, cy, r)
   const fillEl = render_circle_fill(part, ctx, cx, cy, r, rand)
-  if (ctx.variant.handDrawn) {
-    const d = sketchCircle(cx, cy, r, rand)
-    return `<circle class="lf-face" cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}" stroke="none" />${fillEl}<path class="lf-face" d="${d}" fill="none" />`
+  const geom = `cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}"`
+  if (!ctx.variant.handDrawn && !fillEl) {
+    return `<circle class="lf-face" ${geom} />`
   }
-  return `<circle class="lf-face" cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(r)}" />${fillEl}`
+  const frame = ctx.variant.handDrawn
+    ? `<path class="lf-face is-frame" d="${sketchCircle(cx, cy, r, rand)}" />`
+    : `<circle class="lf-face is-frame" ${geom} />`
+  return render_layered(
+    `<circle class="lf-face is-surface" ${geom} />`,
+    fillEl,
+    frame,
+  )
 }
 
 /* ---------- Diamond (Decision Rhombus) ----------------------------------- */
@@ -263,6 +285,26 @@ function sketch_diamond_outline(rect: Rect, rand: () => number): string {
     .join(' ')
 }
 
+function render_diamond_fill(
+  part: PlannedPart,
+  ctx: GeometryContext,
+  d: string,
+  rand: () => number,
+): string {
+  if (ctx.variant.handDrawn && part.fill === 'hatch') {
+    const clipId = `${ctx.prefix}-clip-${sanitize_clip_key(part.key)}`
+    return render_clipped_sketch_fill(
+      clipId,
+      `<path d="${d}" />`,
+      part.rect,
+      part.accent,
+      rand,
+    )
+  }
+  const pat = pattern_url(part.fill, ctx.prefix)
+  return pat ? `<path class="lf-fill" d="${d}" fill="${pat}" />` : ''
+}
+
 function render_diamond_geometry(
   part: PlannedPart,
   ctx: GeometryContext,
@@ -270,25 +312,18 @@ function render_diamond_geometry(
 ): string {
   const cornerR = Math.min(4, ctx.variant.cornerRadius)
   const d = diamond_path(part.rect, cornerR)
-  const pat = pattern_url(part.fill, ctx.prefix)
-  const clipId = `${ctx.prefix}-clip-${sanitize_clip_key(part.key)}`
-  const fillEl =
-    ctx.variant.handDrawn && part.fill === 'hatch'
-      ? render_clipped_sketch_fill(
-          clipId,
-          `<path d="${d}" />`,
-          part.rect,
-          part.accent,
-          rand,
-        )
-      : pat
-        ? `<path class="lf-fill" d="${d}" fill="${pat}" />`
-        : ''
-  if (ctx.variant.handDrawn) {
-    const outline = sketch_diamond_outline(part.rect, rand)
-    return `<path class="lf-face" d="${d}" stroke="none" />${fillEl}<path class="lf-face" d="${outline}" fill="none" />`
+  const fillEl = render_diamond_fill(part, ctx, d, rand)
+  if (!ctx.variant.handDrawn && !fillEl) {
+    return `<path class="lf-face" d="${d}" />`
   }
-  return `<path class="lf-face" d="${d}" />${fillEl}`
+  const frame = ctx.variant.handDrawn
+    ? `<path class="lf-face is-frame" d="${sketch_diamond_outline(part.rect, rand)}" />`
+    : `<path class="lf-face is-frame" d="${d}" />`
+  return render_layered(
+    `<path class="lf-face is-surface" d="${d}" />`,
+    fillEl,
+    frame,
+  )
 }
 
 /* ---------- Cards (3-Layer Stacked Deck) --------------------------------- */
@@ -300,11 +335,12 @@ function render_cards_layer(
   rand: () => number,
 ): string {
   const { x, y, w, h } = rect
+  const geom = `x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}"`
   if (handDrawn) {
     const d = sketchRect(x, y, w, h, rand, { doubleStroke: false })
-    return `<rect class="lf-cards-back" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" stroke="none" /><path class="lf-cards-back" d="${d}" fill="none" />`
+    return `<rect class="lf-cards-back is-surface" ${geom} /><path class="lf-cards-back is-frame" d="${d}" />`
   }
-  return `<rect class="lf-cards-back" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
+  return `<rect class="lf-cards-back" ${geom} />`
 }
 
 function render_cards_geometry(
@@ -350,7 +386,7 @@ function top_rounded_band_path(rect: Rect, h: number, rx: number): string {
   ].join(' ')
 }
 
-function render_record_header(
+function render_record_header_under(
   part: PlannedPart,
   headerH: number,
   rx: number,
@@ -359,7 +395,16 @@ function render_record_header(
   const { x, y, w } = part.rect
   const band = `<path class="lf-record-header" d="${top_rounded_band_path(part.rect, headerH, rx)}" />`
   const sep = `<path class="lf-record-sep" d="M ${fmt(x)} ${fmt(y + headerH)} H ${fmt(x + w)}" />`
-  const title = renderGlyphText({
+  return `${band}${sep}`
+}
+
+function render_record_header_title(
+  part: PlannedPart,
+  headerH: number,
+): string {
+  if (!part.label || headerH <= 0) return ''
+  const { x, y, w } = part.rect
+  return renderGlyphText({
     text: part.label,
     x: x + w / 2,
     y: y + headerH / 2,
@@ -368,27 +413,30 @@ function render_record_header(
     anchor: 'middle',
     halo: false,
   })
-  return `${band}${sep}${title}`
 }
 
-function render_record_row(
+function render_record_row_sep(
+  rect: Rect,
+  rowTop: number,
+  index: number,
+): string {
+  if (index <= 0) return ''
+  return `<path class="lf-record-row-sep" d="M ${fmt(rect.x)} ${fmt(rowTop)} H ${fmt(rect.x + rect.w)}" />`
+}
+
+function render_record_row_text(
   field: FieldEntry,
   rect: Rect,
   rowTop: number,
   rowH: number,
-  index: number,
 ): string {
   const { x, w } = rect
   const midY = fmt(rowTop + rowH / 2)
-  const sep =
-    index > 0
-      ? `<path class="lf-record-row-sep" d="M ${fmt(x + 1)} ${fmt(rowTop)} H ${fmt(x + w - 1)}" />`
-      : ''
   const name = `<text class="lf-record-name" x="${fmt(x + 10)}" y="${midY}">${escapeXml(field.name)}</text>`
   const type = field.type
     ? `<text class="lf-record-type" x="${fmt(x + w - 10)}" y="${midY}">${escapeXml(field.type)}</text>`
     : ''
-  return `${sep}${name}${type}`
+  return `${name}${type}`
 }
 
 function render_record_geometry(
@@ -397,25 +445,41 @@ function render_record_geometry(
   rand: () => number,
 ): string {
   const rx = ctx.variant.cornerRadius
-  const base = render_rect_box(part.rect, part, ctx, rx, rand)
   const fields = part.parsedFields ?? []
   const headerRows = part.label ? 1.25 : 0
   const totalRows = Math.max(1, headerRows + fields.length)
   const rowH = part.rect.h / totalRows
   const headerH = headerRows * rowH
-  const header = render_record_header(part, headerH, rx)
-  const rows = fields
-    .map((field, idx) =>
-      render_record_row(
-        field,
+  const rowSeps = fields
+    .map((_, idx) =>
+      render_record_row_sep(
         part.rect,
         part.rect.y + headerH + idx * rowH,
-        rowH,
         idx,
       ),
     )
     .join('')
-  return `${base}${header}${rows}`
+  const rowTexts = fields
+    .map((field, idx) =>
+      render_record_row_text(
+        field,
+        part.rect,
+        part.rect.y + headerH + idx * rowH,
+        rowH,
+      ),
+    )
+    .join('')
+  const underFrame = `${render_record_header_under(part, headerH, rx)}${rowSeps}`
+  const overFrame = `${render_record_header_title(part, headerH)}${rowTexts}`
+  return render_rect_box(
+    part.rect,
+    part,
+    ctx,
+    rx,
+    rand,
+    underFrame,
+    overFrame,
+  )
 }
 
 /* ---------- Packet (Proportional Bitfield Protocol Frame) ---------------- */
@@ -449,7 +513,7 @@ function render_packet_cell_wash(
     ? `lf-packet-cell-tint has-color ${cls}`
     : 'lf-packet-cell-tint has-color'
   const styleAttr = style ? ` style="${escapeXml(style)}"` : ''
-  return `<rect class="${className}"${styleAttr} x="${fmt(cx + 0.5)}" y="${fmt(topY + 0.5)}" width="${fmt(Math.max(1, cw - 1))}" height="${fmt(Math.max(1, cellH - 1))}" />`
+  return `<rect class="${className}"${styleAttr} x="${fmt(cx)}" y="${fmt(topY)}" width="${fmt(Math.max(1, cw))}" height="${fmt(Math.max(1, cellH))}" />`
 }
 
 function render_packet_cell_labels(
@@ -468,27 +532,13 @@ function render_packet_cell_labels(
   return `${nameEl}${bitsEl}`
 }
 
-function render_packet_cell(
-  field: FieldEntry,
-  cx: number,
-  cw: number,
-  topY: number,
-  cellH: number,
-  index: number,
+function render_packet_header_sep(
+  part: PlannedPart,
+  hasHeader: boolean,
 ): string {
-  const sep =
-    index > 0
-      ? `<path class="lf-packet-sep" d="M ${fmt(cx)} ${fmt(topY)} V ${fmt(topY + cellH)}" />`
-      : ''
-  const wash = render_packet_cell_wash(field, cx, cw, topY, cellH)
-  const labels = render_packet_cell_labels(
-    field,
-    cx + cw / 2,
-    topY + cellH / 2,
-    cw,
-    cellH,
-  )
-  return `${wash}${sep}${labels}`
+  if (!part.label || !hasHeader) return ''
+  const { x, y, w } = part.rect
+  return `<path class="lf-packet-sep" d="M ${fmt(x)} ${fmt(y + 18)} H ${fmt(x + w)}" />`
 }
 
 function render_packet_caption(
@@ -498,7 +548,7 @@ function render_packet_caption(
   if (!part.label) return ''
   const { x, y, w, h } = part.rect
   if (hasHeader) {
-    return `<text class="lf-packet-title" x="${fmt(x + w / 2)}" y="${fmt(y + 9)}">${escapeXml(part.label)}</text><path class="lf-packet-sep" d="M ${fmt(x)} ${fmt(y + 18)} H ${fmt(x + w)}" />`
+    return `<text class="lf-packet-title" x="${fmt(x + w / 2)}" y="${fmt(y + 9)}">${escapeXml(part.label)}</text>`
   }
   return renderGlyphText({
     text: part.label,
@@ -509,27 +559,67 @@ function render_packet_caption(
   })
 }
 
+function wrap_clipped_washes(
+  washes: string,
+  part: PlannedPart,
+  rx: number,
+  prefix: string,
+): string {
+  if (!washes || rx <= 0) return washes
+  const { x, y, w, h } = part.rect
+  const clipId = `${prefix}-pkt-${sanitize_clip_key(part.key)}`
+  return `<clipPath id="${clipId}"><rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" /></clipPath><g clip-path="url(#${clipId})">${washes}</g>`
+}
+
 function render_packet_cells(
   part: PlannedPart,
   fields: readonly FieldEntry[],
   cellTop: number,
   cellH: number,
-): string {
+  rx: number,
+  prefix: string,
+): { readonly underFrame: string; readonly overFrame: string } {
   const { x, y, w } = part.rect
   const totalBits = fields.reduce((acc, f) => acc + (f.bits ?? 1), 0)
-  const out: string[] = []
+  const washes: string[] = []
+  const seps: string[] = []
+  const over: string[] = []
   let bitAcc = 0
   for (let i = 0; i < fields.length; i += 1) {
     const field = fields[i] as FieldEntry
     const bits = field.bits ?? 1
     const cx = x + (bitAcc / totalBits) * w
     const cw = (bits / totalBits) * w
-    out.push(render_packet_offset_tick(cx, y, bitAcc))
-    out.push(render_packet_cell(field, cx, cw, cellTop, cellH, i))
+    const wash = render_packet_cell_wash(field, cx, cw, cellTop, cellH)
+    if (wash) washes.push(wash)
+    if (i > 0) {
+      seps.push(
+        `<path class="lf-packet-sep" d="M ${fmt(cx)} ${fmt(cellTop)} V ${fmt(cellTop + cellH)}" />`,
+      )
+    }
+    over.push(render_packet_offset_tick(cx, y, bitAcc))
+    over.push(
+      render_packet_cell_labels(
+        field,
+        cx + cw / 2,
+        cellTop + cellH / 2,
+        cw,
+        cellH,
+      ),
+    )
     bitAcc += bits
   }
-  out.push(render_packet_offset_tick(x + w, y, bitAcc))
-  return out.join('')
+  over.push(render_packet_offset_tick(x + w, y, bitAcc))
+  const clippedWashes = wrap_clipped_washes(
+    washes.join(''),
+    part,
+    rx,
+    prefix,
+  )
+  return {
+    underFrame: `${clippedWashes}${seps.join('')}`,
+    overFrame: over.join(''),
+  }
 }
 
 function render_packet_geometry(
@@ -538,7 +628,6 @@ function render_packet_geometry(
   rand: () => number,
 ): string {
   const rx = Math.min(3, ctx.variant.cornerRadius)
-  const base = render_rect_box(part.rect, part, ctx, rx, rand)
   const fields = part.parsedFields ?? []
   if (fields.length === 0) {
     const words = renderWordsInBox(
@@ -548,11 +637,29 @@ function render_packet_geometry(
       'center',
       PATTERN_FILLS.has(part.fill),
     )
-    return `${base}${words}`
+    return render_rect_box(part.rect, part, ctx, rx, rand, '', words)
   }
   const hasHeader = Boolean(part.label) && part.rect.h >= 54
   const headerOffset = hasHeader ? 18 : 0
-  return `${base}${render_packet_caption(part, hasHeader)}${render_packet_cells(part, fields, part.rect.y + headerOffset, part.rect.h - headerOffset)}`
+  const cells = render_packet_cells(
+    part,
+    fields,
+    part.rect.y + headerOffset,
+    part.rect.h - headerOffset,
+    rx,
+    ctx.prefix,
+  )
+  const underFrame = `${cells.underFrame}${render_packet_header_sep(part, hasHeader)}`
+  const overFrame = `${render_packet_caption(part, hasHeader)}${cells.overFrame}`
+  return render_rect_box(
+    part.rect,
+    part,
+    ctx,
+    rx,
+    rand,
+    underFrame,
+    overFrame,
+  )
 }
 
 /* ---------- Rect-Based Shapes (`box`, `plate`, `bus`, `chip`, `bar`, `region`) */
@@ -566,7 +673,7 @@ function rect_radius(
   return variant.cornerRadius
 }
 
-function render_rect_box(
+function render_rect_fill(
   rect: Rect,
   part: PlannedPart,
   ctx: GeometryContext,
@@ -574,25 +681,61 @@ function render_rect_box(
   rand: () => number,
 ): string {
   const { x, y, w, h } = rect
+  if (ctx.variant.handDrawn && part.fill === 'hatch') {
+    return render_sketch_fill(rect, part.accent, rand)
+  }
   const pat = pattern_url(part.fill, ctx.prefix)
-  const fillOverlay =
-    ctx.variant.handDrawn && part.fill === 'hatch'
-      ? render_sketch_fill(rect, part.accent, rand)
-      : pat
-        ? `<rect class="lf-fill" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" fill="${pat}" />`
-        : ''
+  return pat
+    ? `<rect class="lf-fill" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" fill="${pat}" />`
+    : ''
+}
 
+function render_rect_frame(
+  rect: Rect,
+  part: PlannedPart,
+  ctx: GeometryContext,
+  rx: number,
+  rand: () => number,
+): string {
+  const { x, y, w, h } = rect
   if (ctx.variant.handDrawn) {
     const outline = sketchRect(x, y, w, h, rand, {
       doubleStroke: part.shape !== 'region',
     })
-    return [
-      `<rect class="lf-face" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" stroke="none" />`,
-      fillOverlay,
-      `<path class="lf-face" d="${outline}" fill="none" />`,
-    ].join('')
+    return `<path class="lf-face is-frame" d="${outline}" />`
   }
-  return `<rect class="lf-face" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />${fillOverlay}`
+  return `<rect class="lf-face is-frame" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
+}
+
+function needs_layered_rect(
+  handDrawn: boolean,
+  interior: string,
+  overFrame: string,
+): boolean {
+  return handDrawn || interior.length > 0 || overFrame.length > 0
+}
+
+function render_rect_box(
+  rect: Rect,
+  part: PlannedPart,
+  ctx: GeometryContext,
+  rx: number,
+  rand: () => number,
+  underFrame = '',
+  overFrame = '',
+): string {
+  const { x, y, w, h } = rect
+  const geom = `x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}"`
+  const interior = `${render_rect_fill(rect, part, ctx, rx, rand)}${underFrame}`
+  if (!needs_layered_rect(ctx.variant.handDrawn, interior, overFrame)) {
+    return `<rect class="lf-face" ${geom} />`
+  }
+  return render_layered(
+    `<rect class="lf-face is-surface" ${geom} />`,
+    interior,
+    render_rect_frame(rect, part, ctx, rx, rand),
+    overFrame,
+  )
 }
 
 function render_bus_stripes(
@@ -673,6 +816,6 @@ export function renderShapeBody(
   const special = SPECIAL_SHAPES[part.shape]
   if (special) return special(part, ctx, rand)
   const rx = rect_radius(part, ctx.variant)
-  const base = render_rect_box(part.rect, part, ctx, rx, rand)
-  return `${base}${render_rect_accent(part, ctx.variant.handDrawn, rand)}`
+  const accent = render_rect_accent(part, ctx.variant.handDrawn, rand)
+  return render_rect_box(part.rect, part, ctx, rx, rand, accent)
 }
