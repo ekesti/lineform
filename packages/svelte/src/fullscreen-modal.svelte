@@ -583,13 +583,12 @@
   }
 
   .lf-fs-card-inner {
-    position: relative;
+    position: absolute;
+    inset: 1px;
     z-index: 1;
     display: flex;
     flex-direction: column;
-    width: 100%;
-    height: 100%;
-    border-radius: inherit;
+    border-radius: max(0px, calc(var(--_radius) - 1px));
     overflow: hidden;
   }
 
@@ -711,7 +710,7 @@
 
   .lf-fs-stage-grid {
     position: absolute;
-    inset: 0;
+    inset: 1px;
     z-index: 0;
     background-image:
       linear-gradient(to right, var(--_grid-major) 1px, transparent 1px),
@@ -724,6 +723,46 @@
       20px 20px,
       20px 20px;
     background-position: center center;
+    -webkit-mask-image:
+      linear-gradient(
+        to right,
+        transparent 0,
+        transparent 2px,
+        #000 24px,
+        #000 calc(100% - 24px),
+        transparent calc(100% - 2px),
+        transparent 100%
+      ),
+      linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent 2px,
+        #000 20px,
+        #000 calc(100% - 20px),
+        transparent calc(100% - 2px),
+        transparent 100%
+      );
+    -webkit-mask-composite: source-in;
+    mask-image:
+      linear-gradient(
+        to right,
+        transparent 0,
+        transparent 2px,
+        #000 24px,
+        #000 calc(100% - 24px),
+        transparent calc(100% - 2px),
+        transparent 100%
+      ),
+      linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent 2px,
+        #000 20px,
+        #000 calc(100% - 20px),
+        transparent calc(100% - 2px),
+        transparent 100%
+      );
+    mask-composite: intersect;
     pointer-events: none;
   }
 
