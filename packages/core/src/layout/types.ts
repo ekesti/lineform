@@ -5,9 +5,12 @@
 import type {
   Diagnostic,
   Point,
+  Rect,
   ResolvedNode,
   ResolvedWire,
+  SequenceFrameKind,
   Span,
+  Tone,
 } from '#src/ir/index.ts'
 
 /**
@@ -37,6 +40,53 @@ export interface LaneAxisSpec {
 }
 
 /**
+ * Local grid-unit lifeline specification emitted by a `sequence` container.
+ */
+export interface SequenceLifelineSpec {
+  readonly partId: string
+  readonly x: number
+  readonly y1: number
+  readonly y2: number
+  readonly tone?: Tone
+  readonly layer?: string
+}
+
+/**
+ * Local grid-unit combined fragment frame emitted by a `sequence`
+ * container.
+ */
+export interface SequenceFrameLayoutSpec {
+  readonly key: string
+  readonly kind: SequenceFrameKind
+  readonly rect: Rect
+  readonly label?: string
+  readonly dividerYs?: readonly number[]
+  readonly dividerLabels?: readonly string[]
+  readonly tone?: Tone
+  readonly layer?: string
+}
+
+/**
+ * Local grid-unit horizontal message row emitted by a `sequence` container.
+ */
+export interface SequenceWireLayoutSpec {
+  readonly wireId: string
+  readonly fromX: number
+  readonly toX: number
+  readonly y: number
+  readonly isSelf: boolean
+}
+
+/**
+ * Complete sequence layout metadata produced during Pass 1 measurement.
+ */
+export interface SequenceLayoutMeta {
+  readonly lifelines: readonly SequenceLifelineSpec[]
+  readonly frames: readonly SequenceFrameLayoutSpec[]
+  readonly wireRows: readonly SequenceWireLayoutSpec[]
+}
+
+/**
  * Optional container-specific metadata produced during Pass 1 measurement
  * and consumed during Pass 2 placement.
  */
@@ -44,6 +94,7 @@ export interface MeasuredMeta {
   readonly laneHeaders?: readonly LaneHeaderSpec[]
   readonly laneAxis?: LaneAxisSpec
   readonly isoStack?: boolean
+  readonly sequence?: SequenceLayoutMeta
 }
 
 /**

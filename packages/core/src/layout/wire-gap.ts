@@ -10,11 +10,11 @@ const VERTICAL_LABEL_GAP = 2.5
 const LABEL_SIDE_SLACK_PX = 34
 
 /**
- * Estimates the rendered pixel width of a wire label pill, matching the SVG
- * renderer (`Math.max(24, label.length * 6.5 + 12)`).
+ * Estimates the rendered pixel width of a wire label pill (`label.length *
+ * 6.8 + 16`).
  */
 export function wirePillWidthPx(label: string): number {
-  return Math.max(24, label.length * 6.5 + 12)
+  return Math.max(24, label.length * 6.8 + 16)
 }
 
 /**

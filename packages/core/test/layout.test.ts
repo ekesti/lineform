@@ -16,6 +16,8 @@ import type {
 } from '#src/ir/index.ts'
 import {
   MARGIN,
+  RECORD_HEADER_H,
+  RECORD_ROW_H,
   UNIT,
   layoutBlueprint,
   measureShapeSize,
@@ -758,5 +760,350 @@ describe('visual quality regressions — labeled-wire auto-gaps, lanes, iso stac
     const techScene = layoutBlueprint(techAnalyzed)
     expect(techScene.field.x).toBeGreaterThan(MARGIN)
     expect(techScene.field.y).toBeGreaterThan(MARGIN)
+  })
+})
+
+describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group, lanes, sequence & iso', () => {
+  test('measures region, diamond, cards, state circles, record, packet, bar+note, and href padding', () => {
+    const region = measureShapeSize(shape('r', 'region', { label: 'Zone' }))
+    expect(region[0]).toBeGreaterThanOrEqual(4)
+    expect(region[1]).toBeGreaterThanOrEqual(2)
+
+    const diamond = measureShapeSize(
+      shape('d', 'diamond', { label: 'Cache Hit?' }),
+    )
+    expect(diamond[0]).toBeGreaterThanOrEqual(6)
+    expect(diamond[1]).toBeGreaterThanOrEqual(3)
+
+    const plainBox = measureShapeSize(shape('b', 'box', { label: 'Pool' }))
+    const cards = measureShapeSize(shape('c', 'cards', { label: 'Pool' }))
+    expect(cards[0]).toBeGreaterThan(plainBox[0])
+    expect(cards[1]).toBeGreaterThan(plainBox[1])
+
+    expect(
+      measureShapeSize(shape('s0', 'circle', { state: 'initial' })),
+    ).toEqual([1, 1])
+    expect(
+      measureShapeSize(shape('s1', 'circle', { state: 'terminal' })),
+    ).toEqual([1, 1])
+
+    const barNoted = measureShapeSize(
+      shape('bn', 'bar', { from: 0, to: 5, label: 'Draw', note: '4.2ms' }),
+    )
+    expect(barNoted[1]).toBeCloseTo(2.25, 3)
+
+    const rec = measureShapeSize(
+      shape('rec', 'record', {
+        label: 'User',
+        parsedFields: [
+          { name: 'id', type: 'uuid' },
+          { name: 'email', type: 'text' },
+          { name: 'role', type: 'enum' },
+        ],
+      }),
+    )
+    expect(rec[1]).toBeGreaterThanOrEqual(
+      RECORD_HEADER_H + 3 * RECORD_ROW_H,
+    )
+
+    const pkt = measureShapeSize(
+      shape('pkt', 'packet', {
+        label: 'ETCHFRM2',
+        parsedFields: [
+          { name: 'magic', bits: 16 },
+          { name: 'ver', bits: 8 },
+          { name: 'flags', bits: 8 },
+          { name: 'len', bits: 32 },
+        ],
+      }),
+    )
+    expect(pkt[0]).toBeGreaterThanOrEqual(12)
+    expect(pkt[0]).toBeLessThanOrEqual(28)
+    expect(pkt[1]).toBe(2.5)
+
+    const noHref = measureShapeSize(
+      shape('nh', 'box', { label: 'Longer Service Name' }),
+    )
+    const withHref = measureShapeSize(
+      shape('wh', 'box', {
+        label: 'Longer Service Name',
+        href: 'https://example.com',
+      }),
+    )
+    expect(withHref[0]).toBeGreaterThan(noHref[0])
+  })
+
+  test('positions record field ports at exact row Y centers on east and west sides', () => {
+    const leftRec = shape('user', 'record', {
+      label: 'User',
+      parsedFields: [
+        { name: 'id', type: 'uuid' },
+        { name: 'email', type: 'text' },
+        { name: 'role', type: 'enum' },
+      ],
+      ports: [{ id: 'id' }, { id: 'email' }, { id: 'role' }],
+    })
+    const rightRec = shape('session', 'record', {
+      label: 'Session',
+      parsedFields: [
+        { name: 'id', type: 'uuid' },
+        { name: 'user_id', type: 'uuid' },
+      ],
+      ports: [{ id: 'id' }, { id: 'user_id' }],
+    })
+    const root = container('r', 'row', [leftRec, rightRec], { gap: 4 })
+    const scene = layoutBlueprint(
+      makeAnalyzed([root], {
+        wires: [
+          {
+            id: 'fk',
+            from: { raw: 'user.id', nodeId: 'user', portId: 'id' },
+            to: {
+              raw: 'session.user_id',
+              nodeId: 'session',
+              portId: 'user_id',
+            },
+            style: 'line',
+            arrow: 'end',
+            accent: false,
+          },
+        ],
+      }),
+    )
+    const user = findPart(scene, 'user')
+    const session = findPart(scene, 'session')
+    const w = must(scene.wires[0], 'fk wire')
+    const headerPx = RECORD_HEADER_H * UNIT
+    const userRowH = (user.rect.h - headerPx) / 3
+    const sessRowH = (session.rect.h - headerPx) / 2
+    expect(w.points[0]?.[0]).toBeCloseTo(user.rect.x + user.rect.w, 1)
+    expect(w.points[0]?.[1]).toBeCloseTo(
+      user.rect.y + headerPx + 0.5 * userRowH,
+      1,
+    )
+    expect(w.points.at(-1)?.[0]).toBeCloseTo(session.rect.x, 1)
+    expect(w.points.at(-1)?.[1]).toBeCloseTo(
+      session.rect.y + headerPx + 1.5 * sessRowH,
+      1,
+    )
+  })
+
+  test('aligns connected peers straight across Sugiyama ranks and reserves skip-edge channels', () => {
+    const dag = container(
+      'dag',
+      'auto',
+      [
+        shape('a', 'box', { size: [4, 2] }),
+        shape('b', 'box', { size: [4, 2] }),
+        shape('c', 'box', { size: [4, 2] }),
+        shape('d', 'box', { size: [4, 2] }),
+      ],
+      { dir: 'lr', gap: 2 },
+    )
+    const scene = layoutBlueprint(
+      makeAnalyzed([dag], {
+        wires: [
+          wire('w1', 'a', 'c'),
+          wire('w2', 'c', 'd'),
+          wire('skip', 'a', 'd'),
+        ],
+      }),
+    )
+    const a = findPart(scene, 'a')
+    const b = findPart(scene, 'b')
+    const c = findPart(scene, 'c')
+    const d = findPart(scene, 'd')
+    expect(Math.abs(a.rect.y - c.rect.y)).toBeLessThan(1)
+    expect(Math.abs(c.rect.y - d.rect.y)).toBeLessThan(1)
+    expect(b.rect.y).not.toBe(a.rect.y)
+    expect(c.rect.x - (a.rect.x + a.rect.w)).toBeGreaterThanOrEqual(
+      2.25 * UNIT,
+    )
+  })
+
+  test('defaults group inner align to center and reserves badge top overhang in bounds', () => {
+    const grp = container(
+      'g',
+      'group',
+      [
+        shape('g.wide', 'box', { size: [8, 2] }),
+        shape('g.narrow', 'box', { size: [4, 2] }),
+      ],
+      { label: 'Core', badge: 'V2', padding: 1 },
+    )
+    const scene = layoutBlueprint(makeAnalyzed([grp]))
+    const wide = findPart(scene, 'g.wide')
+    const narrow = findPart(scene, 'g.narrow')
+    expect(wide.rect.x + wide.rect.w / 2).toBeCloseTo(
+      narrow.rect.x + narrow.rect.w / 2,
+      2,
+    )
+    const gp = must(scene.groups[0], 'group')
+    expect(gp.rect.y - 8).toBeGreaterThanOrEqual(MARGIN)
+  })
+
+  test('supports region spans in lanes and expands cross-lane gaps for labeled wires', () => {
+    const tl = container(
+      'tl',
+      'lanes',
+      [
+        container(
+          'cpu',
+          'lane',
+          [
+            shape('work', 'bar', {
+              from: 0,
+              to: 10,
+              label: 'Work',
+              note: '4ms',
+            }),
+            shape('idle', 'region', {
+              from: 10,
+              to: 20,
+              label: 'Headroom',
+            }),
+          ],
+          { label: 'CPU' },
+        ),
+        container(
+          'gpu',
+          'lane',
+          [shape('draw', 'bar', { from: 10, to: 20, label: 'Draw' })],
+          { label: 'GPU' },
+        ),
+      ],
+      { ticks: ['0ms', '10ms', '20ms'], gap: 1 },
+    )
+    const scene = layoutBlueprint(
+      makeAnalyzed([tl], {
+        wires: [wire('fence', 'work', 'draw', { label: 'fence' })],
+      }),
+    )
+    const work = findPart(scene, 'work')
+    const idle = findPart(scene, 'idle')
+    const draw = findPart(scene, 'draw')
+    expect(work.rect.h).toBeCloseTo(2.25 * UNIT, 1)
+    expect(idle.rect.x).toBeCloseTo(work.rect.x + work.rect.w, 1)
+    expect(idle.rect.w).toBeCloseTo(work.rect.w, 1)
+    expect(
+      draw.rect.y - (work.rect.y + work.rect.h),
+    ).toBeGreaterThanOrEqual(2.5 * UNIT)
+  })
+
+  test('lays out sequence participants, lifelines, straight messages, self-calls, and alt/else frames', () => {
+    const seq = container(
+      'seq',
+      'sequence',
+      [
+        shape('ui', 'box', { label: 'UI Tree' }),
+        shape('l1', 'box', { label: 'L1 Layout' }),
+        shape('rdg', 'box', { label: 'RDG' }),
+      ],
+      {
+        frames: [
+          {
+            id: 'f1',
+            kind: 'alt',
+            label: 'dirty',
+            wireIds: ['w3', 'w4'],
+            frames: [],
+          },
+          {
+            id: 'f2',
+            kind: 'else',
+            label: 'cached',
+            wireIds: ['w5'],
+            frames: [],
+          },
+        ],
+      },
+    )
+    const scene = layoutBlueprint(
+      makeAnalyzed([seq], {
+        wires: [
+          wire('w1', 'ui', 'l1', { label: 'measure()' }),
+          wire('w2', 'l1', 'l1', { label: 'resolve flex' }),
+          wire('w3', 'l1', 'rdg', { label: 'compile pass' }),
+          wire('w4', 'rdg', 'ui', {
+            label: 'frame ready',
+            style: 'dashed',
+          }),
+          wire('w5', 'l1', 'ui', { label: 'reuse list', style: 'dashed' }),
+        ],
+      }),
+    )
+    expect(scene.lifelines).toHaveLength(3)
+    expect(scene.frames).toHaveLength(1)
+    const frame = must(scene.frames?.[0], 'alt frame')
+    expect(frame.kind).toBe('alt')
+    expect(frame.label).toBe('dirty')
+    expect(frame.dividerYs).toHaveLength(1)
+    expect(frame.dividerLabels).toEqual(['cached'])
+
+    const w1 = must(
+      scene.wires.find((w) => w.id === 'w1'),
+      'w1',
+    )
+    const w2 = must(
+      scene.wires.find((w) => w.id === 'w2'),
+      'w2',
+    )
+    const w3 = must(
+      scene.wires.find((w) => w.id === 'w3'),
+      'w3',
+    )
+    const w5 = must(
+      scene.wires.find((w) => w.id === 'w5'),
+      'w5',
+    )
+    const divY = must(frame.dividerYs?.[0], 'dividerY')
+    expect(w1.points).toHaveLength(2)
+    expect(must(w1.points[0], 'w1p0')[1]).toBe(
+      must(w1.points[1], 'w1p1')[1],
+    )
+    expect(w2.points).toHaveLength(4)
+    expect(must(w2.points[1], 'w2p1')[0]).toBeGreaterThan(
+      must(w2.points[0], 'w2p0')[0],
+    )
+    expect(must(w3.points[0], 'w3p0')[1]).toBeGreaterThan(frame.rect.y)
+    expect(must(w5.points[0], 'w5p0')[1]).toBeGreaterThan(divY)
+    expect(must(w5.points[0], 'w5p0')[1]).toBeLessThan(
+      frame.rect.y + frame.rect.h,
+    )
+  })
+
+  test('gives iso box shapes with z a drop slab and preserves plate bottom title padding', () => {
+    const isoBoxes = container('m', 'manual', [
+      shape('layer0', 'box', {
+        at: [0, 0],
+        size: [8, 4],
+        z: 0,
+        label: 'Metal',
+      }),
+      shape('layer1', 'box', {
+        at: [0, 0],
+        size: [8, 4],
+        z: 4,
+        label: 'RDG',
+      }),
+    ])
+    const isoScene = layoutBlueprint(
+      makeAnalyzed([isoBoxes], { projection: 'iso' }),
+    )
+    expect(findPart(isoScene, 'layer0').drop).toBeGreaterThan(0)
+    expect(findPart(isoScene, 'layer1').drop).toBeGreaterThan(0)
+
+    const compPlate = shape('p', 'plate', {
+      label: 'Data Plane',
+      children: [shape('child', 'box', { size: [4, 2] })],
+    })
+    const plateScene = layoutBlueprint(
+      makeAnalyzed([compPlate], { projection: 'iso' }),
+    )
+    const p = findPart(plateScene, 'p')
+    const ch = findPart(plateScene, 'child')
+    const topGap = ch.rect.y - p.rect.y
+    const botGap = p.rect.y + p.rect.h - (ch.rect.y + ch.rect.h)
+    expect(botGap).toBeGreaterThan(topGap)
   })
 })

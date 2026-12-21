@@ -6,10 +6,12 @@
 
 import type {
   PlannedDim,
+  PlannedLifeline,
   PlannedMark,
   PlannedNote,
   PlannedPart,
   PlannedPort,
+  PlannedSequenceFrame,
   PlannedWire,
   Point,
   Rect,
@@ -45,6 +47,8 @@ export interface SceneElements {
   readonly dims: readonly PlannedDim[]
   readonly notes: readonly PlannedNote[]
   readonly marks: readonly PlannedMark[]
+  readonly lifelines?: readonly PlannedLifeline[]
+  readonly frames?: readonly PlannedSequenceFrame[]
   readonly origin: Point
   readonly minGrid?: Point
   readonly margin?: number
@@ -63,6 +67,8 @@ export interface FittedScene {
   readonly dims: readonly PlannedDim[]
   readonly notes: readonly PlannedNote[]
   readonly marks: readonly PlannedMark[]
+  readonly lifelines?: readonly PlannedLifeline[]
+  readonly frames?: readonly PlannedSequenceFrame[]
 }
 
 function emptyBounds(): BoxBounds {
@@ -88,13 +94,40 @@ function includeRect(bounds: BoxBounds, rect: Rect): void {
   bounds.maxY = Math.max(bounds.maxY, rect.y + rect.h)
 }
 
+const GROUP_BADGE_OVERHANG = 8
+
 function includeParts(
   bounds: BoxBounds,
   parts: readonly PlannedPart[],
   origin: Point,
 ): void {
   for (const part of parts) {
-    includeRect(bounds, partScreenRect(part, origin))
+    const rect = partScreenRect(part, origin)
+    includeRect(bounds, rect)
+    if (part.isGroup && part.badge) {
+      includePoint(bounds, [rect.x, rect.y - GROUP_BADGE_OVERHANG])
+    }
+  }
+}
+
+function includeLifelines(
+  bounds: BoxBounds,
+  lifelines: readonly PlannedLifeline[] | undefined,
+): void {
+  if (!lifelines) return
+  for (const line of lifelines) {
+    includePoint(bounds, [line.x, line.y1])
+    includePoint(bounds, [line.x, line.y2])
+  }
+}
+
+function includeFrames(
+  bounds: BoxBounds,
+  frames: readonly PlannedSequenceFrame[] | undefined,
+): void {
+  if (!frames) return
+  for (const frame of frames) {
+    includeRect(bounds, frame.rect)
   }
 }
 
@@ -159,6 +192,8 @@ function computeSceneBounds(el: SceneElements): BoxBounds {
   includeDims(bounds, el.dims)
   includeNotes(bounds, el.notes)
   includeMarks(bounds, el.marks)
+  includeLifelines(bounds, el.lifelines)
+  includeFrames(bounds, el.frames)
   return bounds
 }
 
@@ -201,15 +236,31 @@ function shiftPart(
   }
 }
 
+function smoothCubicPath(points: readonly Point[]): string | undefined {
+  if (points.length !== 4) return undefined
+  const p0 = points[0]!
+  const c1 = points[1]!
+  const c2 = points[2]!
+  const p3 = points[3]!
+  return `M ${formatPoint(p0)} C ${formatPoint(c1)} ${formatPoint(c2)} ${formatPoint(p3)}`
+}
+
+function straightRiserPath(
+  wire: PlannedWire,
+  points: readonly Point[],
+): string | undefined {
+  const [a, b] = points
+  if (!wire.under || points.length !== 2 || !a || !b) return undefined
+  return `M ${formatPoint(a)} L ${formatPoint(b)}`
+}
+
 function wirePathForShift(
   wire: PlannedWire,
   points: readonly Point[],
 ): string {
-  const [a, b] = points
-  if (wire.under && points.length === 2 && a && b) {
-    return `M ${formatPoint(a)} L ${formatPoint(b)}`
-  }
-  return roundedPath(points)
+  const smooth =
+    wire.curve === 'smooth' ? smoothCubicPath(points) : undefined
+  return smooth ?? straightRiserPath(wire, points) ?? roundedPath(points)
 }
 
 function shiftWire(wire: PlannedWire, dx: number, dy: number): PlannedWire {
@@ -253,6 +304,32 @@ function shiftMark(mark: PlannedMark, dx: number, dy: number): PlannedMark {
   }
 }
 
+function shiftLifeline(
+  line: PlannedLifeline,
+  dx: number,
+  dy: number,
+): PlannedLifeline {
+  return { ...line, x: line.x + dx, y1: line.y1 + dy, y2: line.y2 + dy }
+}
+
+function shiftFrame(
+  frame: PlannedSequenceFrame,
+  dx: number,
+  dy: number,
+): PlannedSequenceFrame {
+  const dividerYs = frame.dividerYs?.map((y) => y + dy)
+  return {
+    ...frame,
+    rect: {
+      x: frame.rect.x + dx,
+      y: frame.rect.y + dy,
+      w: frame.rect.w,
+      h: frame.rect.h,
+    },
+    ...(dividerYs ? { dividerYs } : {}),
+  }
+}
+
 function computeShift(bounds: BoxBounds, margin: number): Point {
   const extra = Math.max(0, margin - MARGIN)
   if (!Number.isFinite(bounds.minX)) return [extra, extra]
@@ -292,6 +369,35 @@ function computeFieldColsRows(
   return [cols, rows]
 }
 
+function buildShiftedScene(
+  el: SceneElements,
+  width: number,
+  height: number,
+  field: Rect,
+  dx: number,
+  dy: number,
+): FittedScene {
+  const shiftedOrigin: Point = [
+    el.origin[0] + dx / UNIT,
+    el.origin[1] + dy / UNIT,
+  ]
+  const lifelines = el.lifelines?.map((l) => shiftLifeline(l, dx, dy))
+  const frames = el.frames?.map((f) => shiftFrame(f, dx, dy))
+  return {
+    width,
+    height,
+    field,
+    parts: el.parts.map((p) => shiftPart(p, dx, dy, shiftedOrigin)),
+    groups: el.groups.map((g) => shiftPart(g, dx, dy, shiftedOrigin)),
+    wires: el.wires.map((w) => shiftWire(w, dx, dy)),
+    dims: el.dims.map((d) => shiftDim(d, dx, dy)),
+    notes: el.notes.map((n) => shiftNote(n, dx, dy)),
+    marks: el.marks.map((m) => shiftMark(m, dx, dy)),
+    ...optional('lifelines', lifelines),
+    ...optional('frames', frames),
+  }
+}
+
 /**
  * Auto-fits canvas bounds around all scene elements, shifting coordinates
  * into the field if any element extends past the north/west margin, and
@@ -327,21 +433,9 @@ export function fitSceneBounds(el: SceneElements): FittedScene {
       dims: el.dims,
       notes: el.notes,
       marks: el.marks,
+      ...optional('lifelines', el.lifelines),
+      ...optional('frames', el.frames),
     }
   }
-  const shiftedOrigin: Point = [
-    el.origin[0] + dx / UNIT,
-    el.origin[1] + dy / UNIT,
-  ]
-  return {
-    width,
-    height,
-    field,
-    parts: el.parts.map((p) => shiftPart(p, dx, dy, shiftedOrigin)),
-    groups: el.groups.map((g) => shiftPart(g, dx, dy, shiftedOrigin)),
-    wires: el.wires.map((w) => shiftWire(w, dx, dy)),
-    dims: el.dims.map((d) => shiftDim(d, dx, dy)),
-    notes: el.notes.map((n) => shiftNote(n, dx, dy)),
-    marks: el.marks.map((m) => shiftMark(m, dx, dy)),
-  }
+  return buildShiftedScene(el, width, height, field, dx, dy)
 }

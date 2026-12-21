@@ -233,4 +233,56 @@ describe('layout + routing performance benchmarks', () => {
     expect(scene.wires.length).toBeGreaterThan(140)
     expect(elapsed).toBeLessThan(100)
   })
+
+  test('sequence + multi-side routing + smooth curves executes in under 15ms', () => {
+    const seq: ResolvedContainerNode = {
+      nodeType: 'container',
+      layout: 'sequence',
+      scopedId: 'seq',
+      children: [
+        shape('p1'),
+        shape('p2'),
+        shape('p3'),
+        shape('p4'),
+        shape('p5'),
+      ],
+      frames: [
+        {
+          id: 'f1',
+          kind: 'alt',
+          label: 'hit',
+          wireIds: ['m3', 'm4'],
+          frames: [],
+        },
+        {
+          id: 'f2',
+          kind: 'else',
+          label: 'miss',
+          wireIds: ['m5'],
+          frames: [],
+        },
+      ],
+      fill: 'none',
+      accent: false,
+      ports: [],
+    }
+    const analyzed = buildAnalyzed(
+      [seq],
+      [
+        wire('m1', 'p1', 'p2'),
+        wire('m2', 'p2', 'p2'),
+        wire('m3', 'p2', 'p4'),
+        wire('m4', 'p4', 'p1'),
+        wire('m5', 'p2', 'p5'),
+      ],
+    )
+    const start = performance.now()
+    const scene = layoutBlueprint(analyzed)
+    const elapsed = performance.now() - start
+
+    expect(scene.lifelines).toHaveLength(5)
+    expect(scene.frames).toHaveLength(1)
+    expect(scene.wires).toHaveLength(5)
+    expect(elapsed).toBeLessThan(15)
+  })
 })

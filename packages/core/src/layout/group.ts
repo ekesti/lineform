@@ -44,7 +44,7 @@ function measureInnerContent(
       ...node,
       layout: innerFlowLayout(node.dir),
       gap: node.gap ?? DEFAULT_INNER_GAP,
-      align: node.align ?? 'start',
+      align: node.align ?? 'center',
     },
     ctx,
   )

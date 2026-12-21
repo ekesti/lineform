@@ -10,9 +10,11 @@ import type {
   Diagnostic,
   LayoutKind,
   PlannedLayer,
+  PlannedLifeline,
   PlannedMark,
   PlannedMarkTick,
   PlannedPart,
+  PlannedSequenceFrame,
   PlannedStep,
   Point,
   Rect,
@@ -20,6 +22,7 @@ import type {
   ResolvedNode,
   ResolvedShapeNode,
 } from '#src/ir/index.ts'
+import type { SequenceWireRoute } from '#src/route/index.ts'
 import {
   MARGIN,
   SLAB_DROP,
@@ -32,7 +35,7 @@ import {
   partScreenRect,
   planDim,
   planMark,
-  planNote,
+  planNotes,
   planWires,
   px,
   toPx,
@@ -45,6 +48,7 @@ import { measureLanes, measureStandaloneLane } from './lanes.ts'
 import { measureLinear } from './linear.ts'
 import { measureManual } from './manual.ts'
 import { measureShape } from './measure.ts'
+import { measureSequence } from './sequence.ts'
 import { measureStack } from './stack.ts'
 import { measureAuto } from './sugiyama.ts'
 import type {
@@ -52,6 +56,7 @@ import type {
   LaneHeaderSpec,
   MeasureContext,
   MeasuredNode,
+  SequenceLayoutMeta,
 } from './types.ts'
 
 const TECHNICAL_MARGIN = MARGIN + 12
@@ -84,7 +89,7 @@ const CONTAINER_MEASURERS: Record<LayoutKind, ContainerMeasurer> = {
   stack: (node, ctx) => measureStack(node, ctx),
   auto: (node, ctx) => measureAuto(node, ctx),
   manual: (node, ctx, isRoot) => measureManual(node, ctx, isRoot),
-  sequence: (node, ctx) => measureLinear({ ...node, layout: 'row' }, ctx),
+  sequence: (node, ctx) => measureSequence(node, ctx),
 }
 
 function measureContainer(
@@ -112,6 +117,17 @@ function createMeasureContext(
   return ctx
 }
 
+function hasIsoSlab(node: ResolvedShapeNode): boolean {
+  return (
+    node.shape === 'plate' || (node.shape === 'box' && node.z !== undefined)
+  )
+}
+
+function isIsoElevatedNode(node: ResolvedNode): boolean {
+  if (node.nodeType !== 'shape') return false
+  return hasIsoSlab(node)
+}
+
 function inferRootLayout(
   nodes: readonly ResolvedNode[],
   iso: boolean,
@@ -120,10 +136,8 @@ function inferRootLayout(
     (n) => n.at !== undefined || n.anchor !== undefined,
   )
   if (anyPositioned) return 'manual'
-  const allPlates = nodes.every(
-    (n) => n.nodeType === 'shape' && n.shape === 'plate',
-  )
-  return iso && allPlates ? 'stack' : 'col'
+  const allElevated = nodes.every(isIsoElevatedNode)
+  return iso && allElevated ? 'stack' : 'col'
 }
 
 function syntheticRoot(
@@ -177,7 +191,7 @@ function recordIsoShapeBound(
     w: measured.w * UNIT,
     h: measured.h * UNIT,
   }
-  const drop = measured.node.shape === 'plate' ? SLAB_DROP * UNIT : 0
+  const drop = hasIsoSlab(measured.node) ? SLAB_DROP * UNIT : 0
   const screen = isoScreenRect(rectPx, z, [0, 0], drop)
   acc.minX = Math.min(acc.minX, screen.x)
   acc.minY = Math.min(acc.minY, screen.y)
@@ -233,6 +247,9 @@ interface PlaceContext {
   readonly parts: PlannedPart[]
   readonly groups: PlannedPart[]
   readonly extraMarks: PlannedMark[]
+  readonly lifelines: PlannedLifeline[]
+  readonly frames: PlannedSequenceFrame[]
+  readonly sequenceWireRoutes: Map<string, SequenceWireRoute>
   readonly ancestors: Map<string, Set<string>>
 }
 
@@ -309,7 +326,7 @@ function buildShapePart(
   origin: Point,
 ): PlannedPart {
   if (inIso) {
-    const drop = node.shape === 'plate' ? SLAB_DROP * UNIT : undefined
+    const drop = hasIsoSlab(node) ? SLAB_DROP * UNIT : undefined
     return {
       ...commonPartFields(node),
       ...shapeExtraFields(node),
@@ -431,6 +448,72 @@ function nextAncestors(
   return isGroup || isPlate ? [...ancestorIds, node.scopedId] : ancestorIds
 }
 
+function emitSequenceFrames(
+  frames: SequenceLayoutMeta['frames'],
+  wx: number,
+  wy: number,
+  ctx: PlaceContext,
+): void {
+  for (const frame of frames) {
+    const dividerYs = frame.dividerYs?.map((y) => px(wy + y))
+    ctx.frames.push({
+      key: frame.key,
+      kind: frame.kind,
+      rect: {
+        x: px(wx + frame.rect.x),
+        y: px(wy + frame.rect.y),
+        w: frame.rect.w * UNIT,
+        h: frame.rect.h * UNIT,
+      },
+      ...optional('label', frame.label),
+      ...optional('dividerYs', dividerYs),
+      ...optional('dividerLabels', frame.dividerLabels),
+      ...optional('tone', frame.tone),
+      ...optional('layer', frame.layer),
+    })
+  }
+}
+
+function emitSequenceMeta(
+  seq: SequenceLayoutMeta | undefined,
+  wx: number,
+  wy: number,
+  ctx: PlaceContext,
+): void {
+  if (!seq) return
+  for (const line of seq.lifelines) {
+    ctx.lifelines.push({
+      partId: line.partId,
+      x: px(wx + line.x),
+      y1: px(wy + line.y1),
+      y2: px(wy + line.y2),
+      ...optional('tone', line.tone),
+      ...optional('layer', line.layer),
+    })
+  }
+  emitSequenceFrames(seq.frames, wx, wy, ctx)
+  for (const row of seq.wireRows) {
+    ctx.sequenceWireRoutes.set(row.wireId, {
+      fromX: px(wx + row.fromX),
+      toX: px(wx + row.toX),
+      y: px(wy + row.y),
+      isSelf: row.isSelf,
+    })
+  }
+}
+
+function emitContainerExtras(
+  meta: MeasuredNode['meta'],
+  wx: number,
+  wy: number,
+  ctx: PlaceContext,
+): void {
+  if (!meta) return
+  emitLaneHeaders(meta.laneHeaders, wx, wy, ctx)
+  emitLaneAxis(meta.laneAxis, wx, wy, ctx)
+  emitSequenceMeta(meta.sequence, wx, wy, ctx)
+}
+
 function emitNodeSelf(
   measured: MeasuredNode,
   wx: number,
@@ -449,8 +532,7 @@ function emitNodeSelf(
   if (node.layout === 'group') {
     ctx.groups.push(buildGroupPart(node, wx, wy, w, h))
   }
-  emitLaneHeaders(measured.meta?.laneHeaders, wx, wy, ctx)
-  emitLaneAxis(measured.meta?.laneAxis, wx, wy, ctx)
+  emitContainerExtras(measured.meta, wx, wy, ctx)
 }
 
 function placeChildren(
@@ -575,6 +657,9 @@ function placeSceneParts(
     parts: [],
     groups: [],
     extraMarks: [],
+    lifelines: [],
+    frames: [],
+    sequenceWireRoutes: new Map(),
     ancestors: new Map(),
   }
   if (root) {
@@ -583,23 +668,25 @@ function placeSceneParts(
   return ctx
 }
 
-/**
- * Runs the complete two-pass composable layout engine, obstacle-aware
- * orthogonal/isometric wire router, and semantic attachment planner on an
- * {@link AnalyzedBlueprint}, producing a render-ready {@link BlueprintScene}.
- */
-export function layoutBlueprint(
-  analyzed: AnalyzedBlueprint,
-): BlueprintScene {
-  const iso =
+function nonEmpty<T>(items: readonly T[]): readonly T[] | undefined {
+  return items.length > 0 ? items : undefined
+}
+
+function isIsoScene(analyzed: AnalyzedBlueprint): boolean {
+  return (
     analyzed.projection === 'iso' ||
     analyzed.analysis.hasIso ||
     containsStack(analyzed.nodes)
-  const diagnostics: Diagnostic[] = [...analyzed.diagnostics]
-  const measureCtx = createMeasureContext(analyzed, iso, diagnostics)
-  const root = measureRoot(analyzed, measureCtx, iso)
-  const origin = computeIsoOrigin(analyzed, root, iso)
-  const placed = placeSceneParts(root, iso, origin)
+  )
+}
+
+function routeAndFitScene(
+  analyzed: AnalyzedBlueprint,
+  placed: PlaceContext,
+  iso: boolean,
+  origin: Point,
+  diagnostics: Diagnostic[],
+): BlueprintScene {
   const orderedParts = iso ? sortIsoParts(placed.parts) : placed.parts
   const { rectMap } = buildPartMaps(orderedParts, placed.groups)
   const { portsByPart, wireEnds } = computePorts(
@@ -610,7 +697,10 @@ export function layoutBlueprint(
   const partsWithPorts = attachPorts(orderedParts, portsByPart)
   const groupsWithPorts = attachPorts(placed.groups, portsByPart)
   const { partMap } = buildPartMaps(partsWithPorts, groupsWithPorts)
-
+  const seqRoutes =
+    placed.sequenceWireRoutes.size > 0
+      ? placed.sequenceWireRoutes
+      : undefined
   const wires = planWires({
     wires: analyzed.wires,
     wireEnds,
@@ -620,35 +710,32 @@ export function layoutBlueprint(
     ancestors: placed.ancestors,
     iso,
     origin,
+    ...optional('sequenceWireRoutes', seqRoutes),
   })
-  const screenObs = partsWithPorts.map((p) => partScreenRect(p, origin))
-  const groupObs = groupsWithPorts.map((g) => partScreenRect(g, origin))
   const attachCtx = {
     partMap,
-    obstacles: screenObs,
-    groups: groupObs,
+    obstacles: partsWithPorts.map((p) => partScreenRect(p, origin)),
+    groups: groupsWithPorts.map((g) => partScreenRect(g, origin)),
     origin,
   }
-  const dims = analyzed.dims.map((d) => planDim(d, attachCtx))
-  const notes = analyzed.notes.map((n) => planNote(n, attachCtx))
-  const marks = [
-    ...placed.extraMarks,
-    ...analyzed.marks.map((m) => planMark(m, attachCtx)),
-  ]
   const margin =
     analyzed.variant === 'technical' ? TECHNICAL_MARGIN : MARGIN
   const fitted = fitSceneBounds({
     parts: partsWithPorts,
     groups: groupsWithPorts,
     wires,
-    dims,
-    notes,
-    marks,
+    dims: analyzed.dims.map((d) => planDim(d, attachCtx)),
+    notes: planNotes(analyzed.notes, attachCtx),
+    marks: [
+      ...placed.extraMarks,
+      ...analyzed.marks.map((m) => planMark(m, attachCtx)),
+    ],
+    ...optional('lifelines', nonEmpty(placed.lifelines)),
+    ...optional('frames', nonEmpty(placed.frames)),
     origin,
     margin,
     ...optional('minGrid', analyzed.grid),
   })
-
   return {
     width: fitted.width,
     height: fitted.height,
@@ -662,6 +749,8 @@ export function layoutBlueprint(
     dims: fitted.dims,
     notes: fitted.notes,
     marks: fitted.marks,
+    ...optional('lifelines', fitted.lifelines),
+    ...optional('frames', fitted.frames),
     steps: mapSteps(analyzed),
     layers: mapLayers(analyzed),
     analysis: analyzed.analysis,
@@ -670,4 +759,21 @@ export function layoutBlueprint(
     ...optional('label', analyzed.label),
     ...optional('portLabels', analyzed.portLabels),
   }
+}
+
+/**
+ * Runs the complete two-pass composable layout engine, obstacle-aware
+ * orthogonal/isometric wire router, and semantic attachment planner on an
+ * {@link AnalyzedBlueprint}, producing a render-ready {@link BlueprintScene}.
+ */
+export function layoutBlueprint(
+  analyzed: AnalyzedBlueprint,
+): BlueprintScene {
+  const iso = isIsoScene(analyzed)
+  const diagnostics: Diagnostic[] = [...analyzed.diagnostics]
+  const measureCtx = createMeasureContext(analyzed, iso, diagnostics)
+  const root = measureRoot(analyzed, measureCtx, iso)
+  const origin = computeIsoOrigin(analyzed, root, iso)
+  const placed = placeSceneParts(root, iso, origin)
+  return routeAndFitScene(analyzed, placed, iso, origin, diagnostics)
 }

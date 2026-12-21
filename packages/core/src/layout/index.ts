@@ -11,6 +11,8 @@ import { measureLinear } from './linear.ts'
 import { measureManual } from './manual.ts'
 import {
   MARGIN,
+  RECORD_HEADER_H,
+  RECORD_ROW_H,
   UNIT,
   estimateTextWidth,
   measureShape,
@@ -18,6 +20,7 @@ import {
   snapHalf,
   snapUnit,
 } from './measure.ts'
+import { measureSequence } from './sequence.ts'
 import { measureStack } from './stack.ts'
 import { measureAuto } from './sugiyama.ts'
 
@@ -25,6 +28,8 @@ export const LAYOUT_ENGINE_VERSION = 1 as const
 
 export {
   MARGIN,
+  RECORD_HEADER_H,
+  RECORD_ROW_H,
   UNIT,
   estimateTextWidth,
   fitSceneBounds,
@@ -35,6 +40,7 @@ export {
   measureLanes,
   measureLinear,
   measureManual,
+  measureSequence,
   measureShape,
   measureShapeSize,
   measureStack,
@@ -51,4 +57,8 @@ export type {
   MeasuredChild,
   MeasuredMeta,
   MeasuredNode,
+  SequenceFrameLayoutSpec,
+  SequenceLayoutMeta,
+  SequenceLifelineSpec,
+  SequenceWireLayoutSpec,
 } from './types.ts'

@@ -19,6 +19,7 @@ import type {
   MeasuredChild,
   MeasuredNode,
 } from './types.ts'
+import { buildLabeledPairGaps, pairGapBetween } from './wire-gap.ts'
 
 const DEFAULT_LANE_GAP = 1
 const HEADER_GAP = 1
@@ -35,8 +36,16 @@ interface Scale {
   readonly trackW: number
 }
 
-function isBarNode(node: ResolvedNode): node is ResolvedShapeNode {
-  return node.nodeType === 'shape' && node.shape === 'bar'
+function isSpanRegion(node: ResolvedShapeNode): boolean {
+  return (
+    node.shape === 'region' &&
+    (node.from !== undefined || node.to !== undefined)
+  )
+}
+
+function isTimelineSpanNode(node: ResolvedNode): node is ResolvedShapeNode {
+  if (node.nodeType !== 'shape') return false
+  return node.shape === 'bar' || isSpanRegion(node)
 }
 
 function parseLeadingNumber(text: string): number | undefined {
@@ -60,7 +69,7 @@ function parseNumericTicks(
 }
 
 function collectBars(node: ResolvedNode, out: ResolvedShapeNode[]): void {
-  if (isBarNode(node)) {
+  if (isTimelineSpanNode(node)) {
     out.push(node)
     return
   }
@@ -191,7 +200,7 @@ function placeLaneChildren(
   const placed: PlacedBar[] = []
   for (const child of lane.children) {
     const measured = ctx.measure(child, false)
-    const span = isBarNode(child)
+    const span = isTimelineSpanNode(child)
       ? mapBarHorizontal(child, scale)
       : { x: scale.trackX, w: measured.w }
     const row = assignSubRow(rowEnds, span.x, span.w)
@@ -313,28 +322,34 @@ function layoutLanesRows(
   scale: Scale,
   headerW: number,
   gap: number,
+  pairGaps: ReadonlyMap<string, number>,
   ctx: MeasureContext,
 ): {
   children: MeasuredChild[]
   headers: LaneHeaderSpec[]
-  cursorY: number
+  endY: number
 } {
   const children: MeasuredChild[] = []
   const headers: LaneHeaderSpec[] = []
   let cursorY = 0
-  for (const child of node.children) {
+  let endY = 0
+  for (let i = 0; i < node.children.length; i += 1) {
+    const child = node.children[i]
+    if (!child) continue
     const entry = measureLaneEntry(child, cursorY, scale, headerW, ctx)
     children.push(entry.placed)
     if (entry.header) headers.push(entry.header)
-    cursorY += entry.height + gap
+    endY = cursorY + entry.height
+    const rowGap = pairGapBetween(i, i + 1, gap, pairGaps)
+    cursorY = endY + rowGap
   }
-  return { children, headers, cursorY }
+  return { children, headers, endY }
 }
 
 /**
  * Measures a `lanes` timeline container, aligning lane headers on the left,
- * positioning `bar` shapes along a calibrated horizontal scale, and
- * scheduling a timeline `axis` mark.
+ * positioning `bar` and spanned `region` shapes along a calibrated
+ * horizontal scale, and scheduling a timeline `axis` mark.
  */
 export function measureLanes(
   node: ResolvedContainerNode,
@@ -349,14 +364,16 @@ export function measureLanes(
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
   const trackW = computeTrackWidth(node, node.ticks, headerW)
   const scale: Scale = { domainMin, span, trackX, trackW }
-  const { children, headers, cursorY } = layoutLanesRows(
+  const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, false)
+  const { children, headers, endY } = layoutLanesRows(
     node,
     scale,
     headerW,
     gap,
+    pairGaps,
     ctx,
   )
-  const axisY = cursorY > 0 ? cursorY - gap + 0.75 : 0.75
+  const axisY = endY > 0 ? endY + 0.75 : 0.75
   const totalH = axisY + AXIS_HEIGHT
   const axisMark = buildAxisSpec(node, scale, axisY)
   return {
