@@ -69,7 +69,6 @@ export interface ExpandRotateParams {
   readonly rotateDeg?: number
   readonly duration?: number
   readonly startScale?: number
-  readonly direction?: 'in' | 'out'
   readonly originRect?: MorphRect
   readonly getOriginRect?: () => MorphRect | undefined
   readonly diagramWidth?: number
@@ -199,37 +198,28 @@ function ease_out_quart(t: number): number {
   return 1 - (1 - t) ** 4
 }
 
-function ease_in_quart(t: number): number {
-  return t ** 4
-}
-
-function resolve_quart_easing(direction: 'in' | 'out' | undefined) {
-  return direction === 'out' ? ease_in_quart : ease_out_quart
-}
-
 /**
- * Smooth opacity fade for fullscreen scrims and card chrome layers, using
- * symmetric fast-takeoff / cushioned-settle easing on enter and exit.
+ * Smooth opacity fade for fullscreen scrims and card chrome layers. Svelte
+ * 5 evaluates `t = t1 + (t2 - t1) * easing(progress)` forward on both intro
+ * and outro, so `ease_out_quart` delivers an immediate, lag-free takeoff
+ * and cushioned settle in both directions.
  */
 export function backdropFade(
   _node: Element,
-  {
-    duration: rawDuration = 240,
-    direction,
-  }: { readonly duration?: number; readonly direction?: 'in' | 'out' } = {},
+  { duration: rawDuration = 220 }: { readonly duration?: number } = {},
 ): TransitionConfig {
   const duration = motionDuration(rawDuration)
   if (duration === 0) return { duration: 0 }
   return {
     duration,
-    easing: resolve_quart_easing(direction),
+    easing: ease_out_quart,
     css: (t) => `opacity: ${t};`,
   }
 }
 
 const DEFAULT_EXPAND_ROTATE = {
   rotateDeg: 0,
-  duration: 340,
+  duration: 300,
   startScale: 0.9,
 }
 
@@ -364,7 +354,7 @@ export function expandAndRotate(
   })
   return {
     duration,
-    easing: resolve_quart_easing(opts.direction),
+    easing: ease_out_quart,
     css: (t, u) =>
       format_expand_rotate_css(t, u, delta, opts.rotateDeg, hasOrigin),
   }

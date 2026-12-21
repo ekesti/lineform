@@ -346,8 +346,7 @@
   <div
     class="lf-fs-backdrop"
     aria-hidden="true"
-    in:backdropFade|global={{ duration: 280, direction: 'in' }}
-    out:backdropFade|global={{ duration: 240, direction: 'out' }}
+    transition:backdropFade|global={{ duration: 220 }}
   ></div>
 
   <div
@@ -359,38 +358,26 @@
       class="lf-fs-card"
       style:width="{cardBox.cardW}px"
       style:height="{cardBox.cardH}px"
-      in:expandAndRotate|global={{
-        originRect,
-        getOriginRect,
-        diagramWidth: cardBox.diagramW,
-        diagramHeight: cardBox.diagramH,
-        headerHeight: HEADER_H,
-        duration: 360,
-        direction: 'in',
-      }}
-      out:expandAndRotate|global={{
+      transition:expandAndRotate|global={{
         originRect,
         getOriginRect,
         diagramWidth: cardBox.diagramW,
         diagramHeight: cardBox.diagramH,
         headerHeight: HEADER_H,
         duration: 300,
-        direction: 'out',
       }}
       onoutroend={onOutroEnd}
     >
       <div
         class="lf-fs-card-chrome"
         aria-hidden="true"
-        in:backdropFade|global={{ duration: 220, direction: 'in' }}
-        out:backdropFade|global={{ duration: 220, direction: 'out' }}
+        transition:backdropFade|global={{ duration: 200 }}
       ></div>
 
       <div class="lf-fs-card-inner">
         <div
           class="lf-fs-header"
-          in:backdropFade|global={{ duration: 220, direction: 'in' }}
-          out:backdropFade|global={{ duration: 180, direction: 'out' }}
+          transition:backdropFade|global={{ duration: 180 }}
         >
           <div class="lf-fs-badge">
             {#if title}
@@ -478,8 +465,7 @@
           <div
             class="lf-fs-stage-grid"
             aria-hidden="true"
-            in:backdropFade|global={{ duration: 240, direction: 'in' }}
-            out:backdropFade|global={{ duration: 180, direction: 'out' }}
+            transition:backdropFade|global={{ duration: 180 }}
           ></div>
 
           <div
@@ -522,8 +508,8 @@
     );
     --_shadow: var(
       --lf-shadow,
-      0 24px 64px -20px rgb(0 0 0 / 0.45),
-      0 2px 10px -2px rgb(0 0 0 / 0.2)
+      0 18px 42px -18px rgb(0 0 0 / 0.42),
+      0 2px 8px -2px rgb(0 0 0 / 0.18)
     );
     --_accent: var(--lf-accent, light-dark(#975172, #c88da5));
     --_border: var(
@@ -554,6 +540,7 @@
     inset: 0;
     z-index: 0;
     background: var(--_scrim);
+    will-change: opacity;
   }
 
   .lf-fs-viewport {
@@ -585,6 +572,7 @@
     background: var(--_paper);
     box-shadow: var(--_shadow);
     pointer-events: none;
+    will-change: opacity;
   }
 
   .lf-fs-card-inner {
