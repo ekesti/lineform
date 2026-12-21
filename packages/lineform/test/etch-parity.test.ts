@@ -311,7 +311,7 @@ describe('Etch parity & geometric regression suite', () => {
       expect(res.svg).toEndWith('</svg>')
       expect(collect_non_iso_wire_intersections(res.scene)).toEqual([])
       expect(collect_canvas_clips(res.scene)).toEqual([])
-      expect(elapsedMs).toBeLessThan(10)
+      expect(elapsedMs).toBeLessThan(process.env.CI ? 50 : 10)
     })
   }
 

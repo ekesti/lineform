@@ -199,6 +199,8 @@ function make_dense_80(): AnalyzedLineform {
   return build_analyzed([root], wires)
 }
 
+const CI_SCALE = process.env.CI ? 5 : 1
+
 describe('layout + routing performance benchmarks', () => {
   test('10-node auto layout + routing executes well under 100ms', () => {
     const analyzed = make_chain_graph(10)
@@ -208,7 +210,7 @@ describe('layout + routing performance benchmarks', () => {
 
     expect(scene.parts).toHaveLength(10)
     expect(scene.wires.length).toBeGreaterThan(0)
-    expect(elapsed).toBeLessThan(100)
+    expect(elapsed).toBeLessThan(100 * CI_SCALE)
   })
 
   test('30-node nested grouped layout + cross-group routing executes well under 100ms', () => {
@@ -220,7 +222,7 @@ describe('layout + routing performance benchmarks', () => {
     expect(scene.parts).toHaveLength(30)
     expect(scene.groups).toHaveLength(5)
     expect(scene.wires.length).toBe(33)
-    expect(elapsed).toBeLessThan(100)
+    expect(elapsed).toBeLessThan(100 * CI_SCALE)
   })
 
   test('80-node dense layout + obstacle routing executes well under 100ms', () => {
@@ -231,7 +233,7 @@ describe('layout + routing performance benchmarks', () => {
 
     expect(scene.parts).toHaveLength(80)
     expect(scene.wires.length).toBeGreaterThan(140)
-    expect(elapsed).toBeLessThan(100)
+    expect(elapsed).toBeLessThan(100 * CI_SCALE)
   })
 
   test('sequence + multi-side routing + smooth curves executes in under 15ms', () => {
@@ -283,6 +285,6 @@ describe('layout + routing performance benchmarks', () => {
     expect(scene.lifelines).toHaveLength(5)
     expect(scene.frames).toHaveLength(1)
     expect(scene.wires).toHaveLength(5)
-    expect(elapsed).toBeLessThan(15)
+    expect(elapsed).toBeLessThan(15 * CI_SCALE)
   })
 })

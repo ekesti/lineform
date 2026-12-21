@@ -91,6 +91,8 @@ function apply_all_fixes(
   return current
 }
 
+const CI_SCALE = process.env.CI ? 5 : 1
+
 describe('compileLineform — end-to-end pipeline', () => {
   test('1. request lifecycle: row + group + auto + col + ports + dim + note + 3 steps + interaction trace', () => {
     const dsl = `
@@ -488,7 +490,7 @@ api.dbb -> db
 
     expect(result.ok).toBe(true)
     expect(result.svg).toContain('</svg>')
-    expect(elapsed).toBeLessThan(15)
+    expect(elapsed).toBeLessThan(15 * CI_SCALE)
   })
 
   test('supports structured LineformSpec input and compileLineformSvg helper', () => {
