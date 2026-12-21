@@ -91,6 +91,11 @@ const SHAPE_METRICS: Record<ShapeKind, ShapeBaseMetric> = {
   circle: { minW: 2.5, minH: 2.5, padX: 1.0, noteExtraH: 0.5 },
   bar: { minW: 4, minH: 1.5, padX: 0.8, noteExtraH: 0 },
   label: { minW: 2, minH: 1, padX: 0.5, noteExtraH: 0.5 },
+  region: { minW: 4, minH: 2, padX: 1.2, noteExtraH: 0.5 },
+  diamond: { minW: 3.5, minH: 2.5, padX: 1.8, noteExtraH: 0.5 },
+  cards: { minW: 4.5, minH: 2.5, padX: 1.4, noteExtraH: 0.5 },
+  record: { minW: 5, minH: 2.5, padX: 1.4, noteExtraH: 0.5 },
+  packet: { minW: 6, minH: 2, padX: 1.2, noteExtraH: 0.5 },
 }
 
 function textWidthForNode(node: ResolvedShapeNode): number {

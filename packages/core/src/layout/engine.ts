@@ -84,6 +84,7 @@ const CONTAINER_MEASURERS: Record<LayoutKind, ContainerMeasurer> = {
   stack: (node, ctx) => measureStack(node, ctx),
   auto: (node, ctx) => measureAuto(node, ctx),
   manual: (node, ctx, isRoot) => measureManual(node, ctx, isRoot),
+  sequence: (node, ctx) => measureLinear({ ...node, layout: 'row' }, ctx),
 }
 
 function measureContainer(
@@ -255,11 +256,16 @@ function commonPartFields(
   | 'parentId'
   | 'fill'
   | 'accent'
+  | 'tone'
   | 'label'
   | 'note'
   | 'detail'
   | 'href'
   | 'layer'
+  | 'align'
+  | 'border'
+  | 'badge'
+  | 'portLabels'
   | 'span'
 > {
   return {
@@ -267,6 +273,7 @@ function commonPartFields(
     scopedId: node.scopedId,
     fill: node.fill,
     accent: node.accent,
+    ...optional('tone', node.tone),
     ...optional('shortId', node.shortId),
     ...optional('parentId', node.parentId),
     ...optional('label', node.label),
@@ -274,7 +281,20 @@ function commonPartFields(
     ...optional('detail', node.detail),
     ...optional('href', node.href),
     ...optional('layer', node.layer),
+    ...optional('align', node.align),
+    ...optional('border', node.border),
+    ...optional('badge', node.badge),
+    ...optional('portLabels', node.portLabels),
     ...optional('span', node.span),
+  }
+}
+
+function shapeExtraFields(
+  node: ResolvedShapeNode,
+): Pick<PlannedPart, 'state' | 'parsedFields'> {
+  return {
+    ...optional('state', node.state),
+    ...optional('parsedFields', node.parsedFields),
   }
 }
 
@@ -292,6 +312,7 @@ function buildShapePart(
     const drop = node.shape === 'plate' ? SLAB_DROP * UNIT : undefined
     return {
       ...commonPartFields(node),
+      ...shapeExtraFields(node),
       shape: node.shape,
       rect: { x: x * UNIT, y: y * UNIT, w: w * UNIT, h: h * UNIT },
       ports: [],
@@ -302,6 +323,7 @@ function buildShapePart(
   }
   return {
     ...commonPartFields(node),
+    ...shapeExtraFields(node),
     shape: node.shape,
     rect: { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT },
     ports: [],
@@ -646,5 +668,6 @@ export function layoutBlueprint(
     diagnostics,
     ...optional('title', analyzed.title),
     ...optional('label', analyzed.label),
+    ...optional('portLabels', analyzed.portLabels),
   }
 }

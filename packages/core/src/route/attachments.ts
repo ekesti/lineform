@@ -275,6 +275,7 @@ export function planDim(
   }
   return {
     ...base,
+    ...optional('tone', dim.tone),
     ...(dim.label ? { label: dim.label } : {}),
     ...(dim.layer ? { layer: dim.layer } : {}),
   }
@@ -502,6 +503,7 @@ export function planMark(
     r: (mark.r ?? 1) * UNIT,
     ticks: buildAxisTicks(at, to, tickCount, labels),
     accent: mark.accent,
+    ...optional('tone', mark.tone),
     ...optional('to', to),
     ...optional('layer', mark.layer),
   }

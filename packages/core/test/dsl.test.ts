@@ -411,3 +411,239 @@ describe('formatBlueprint round-trip', () => {
     expect(stripSpans(reparsed.spec)).toEqual(original)
   })
 })
+
+describe('parseBlueprint — Wave A shapes, tones, fields, curves & sequence', () => {
+  test('parses new shapes, aliases, tones, badges, borders, align, curve & port_labels', () => {
+    const src = `
+port_labels false
+
+row [tone=muted, badge="V2"] {
+  s: start [tone=ok]
+  diamond check "Valid?" [tone=warn, badge="GATE"]
+  cards pool "Workers" [tone=info, align=start, border=solid]
+  record user "User" ["id: uuid", "email: text", tone=accent]
+  packet hdr "ETCHFRM2" [fields=["magic:16", "ver:8", "flags:8", "len:32"]]
+  e: end [tone=danger, port_labels=true]
+}
+
+lanes timeline [ticks=["0ms", "8ms"]] {
+  lane gpu "GPU" {
+    bar work "Render" [from=0, to=5, tone=ok]
+    region idle "Headroom" [from=5, to=8, border=dashed, tone=muted]
+  }
+}
+
+s -> check "init" [curve=smooth, tone=ok]
+check -> pool [curve=smooth, style=signal] "ok"
+dim s .. e "Span" [tone=info]
+mark orbit check [r=2, tone=warn]
+`
+    const { spec, diagnostics } = parseBlueprint(src)
+    expect(diagnostics).toHaveLength(0)
+    expect(spec.portLabels).toBe(false)
+
+    const row = spec.nodes[0] as ContainerNodeSpec
+    expect(row.tone).toBe('muted')
+    expect(row.badge).toBe('V2')
+
+    const [startNode, diamond, cards, rec, pkt, endNode] =
+      row.children as ShapeNodeSpec[]
+    expect(startNode).toMatchObject({
+      id: 's',
+      shape: 'circle',
+      state: 'initial',
+      tone: 'ok',
+    })
+    expect(diamond).toMatchObject({
+      id: 'check',
+      shape: 'diamond',
+      tone: 'warn',
+      badge: 'GATE',
+    })
+    expect(cards).toMatchObject({
+      id: 'pool',
+      shape: 'cards',
+      tone: 'info',
+      align: 'start',
+      border: 'solid',
+    })
+    expect(rec).toMatchObject({
+      id: 'user',
+      shape: 'record',
+      fields: ['id: uuid', 'email: text'],
+      tone: 'accent',
+    })
+    expect(pkt).toMatchObject({
+      id: 'hdr',
+      shape: 'packet',
+      fields: ['magic:16', 'ver:8', 'flags:8', 'len:32'],
+    })
+    expect(endNode).toMatchObject({
+      id: 'e',
+      shape: 'circle',
+      state: 'terminal',
+      tone: 'danger',
+      portLabels: true,
+    })
+
+    const lanes = spec.nodes[1] as ContainerNodeSpec
+    const lane = lanes.children[0] as ContainerNodeSpec
+    const region = lane.children[1] as ShapeNodeSpec
+    expect(region).toMatchObject({
+      id: 'idle',
+      shape: 'region',
+      from: 5,
+      to: 8,
+      border: 'dashed',
+      tone: 'muted',
+    })
+
+    const wires = spec.wires!
+    expect(wires[0]).toMatchObject({
+      from: 's',
+      to: 'check',
+      label: 'init',
+      curve: 'smooth',
+      tone: 'ok',
+    })
+    expect(wires[1]).toMatchObject({
+      from: 'check',
+      to: 'pool',
+      label: 'ok',
+      curve: 'smooth',
+      style: 'signal',
+    })
+    expect(spec.dims![0]!.tone).toBe('info')
+    expect(spec.marks![0]!.tone).toBe('warn')
+  })
+
+  test('parses sequence container with participants, inline wire labels & alt/else/loop/opt frames', () => {
+    const src = `
+sequence frame {
+  ui:  participant "UI Tree"
+  l1:  participant "L1 Layout" [tone=info]
+  rdg: participant "RDG" [accent]
+
+  ui -> l1 "measure()"
+  l1 -> l1 "resolve flex"
+  alt "dirty" {
+    l1 -> rdg "compile pass" [style=signal]
+    loop "each pass" {
+      rdg -> rdg "draw"
+    }
+    rdg -> ui "frame ready" [style=dashed]
+  } else "cached" {
+    opt "debug" {
+      l1 -> ui "trace"
+    }
+    l1 -> ui "reuse list" [style=dashed]
+  }
+}
+`
+    const { spec, diagnostics } = parseBlueprint(src)
+    expect(diagnostics).toHaveLength(0)
+
+    const seq = spec.nodes[0] as ContainerNodeSpec
+    expect(seq.layout).toBe('sequence')
+    expect(seq.id).toBe('frame')
+    expect(seq.children).toHaveLength(3)
+    expect((seq.children[0] as ShapeNodeSpec).shape).toBe('box')
+    expect((seq.children[1] as ShapeNodeSpec).tone).toBe('info')
+    expect((seq.children[2] as ShapeNodeSpec).accent).toBe(true)
+
+    const seqWires = seq.wires!
+    expect(seqWires).toHaveLength(2)
+    expect(seqWires[0]).toMatchObject({
+      from: 'ui',
+      to: 'l1',
+      label: 'measure()',
+    })
+    expect(seqWires[1]).toMatchObject({
+      from: 'l1',
+      to: 'l1',
+      label: 'resolve flex',
+    })
+
+    const frames = seq.frames!
+    expect(frames).toHaveLength(2)
+    const [altFrame, elseFrame] = frames
+    expect(altFrame).toMatchObject({ kind: 'alt', label: 'dirty' })
+    expect(altFrame!.wires).toHaveLength(2)
+    expect(altFrame!.frames![0]).toMatchObject({
+      kind: 'loop',
+      label: 'each pass',
+    })
+    expect(elseFrame).toMatchObject({ kind: 'else', label: 'cached' })
+    expect(elseFrame!.frames![0]).toMatchObject({
+      kind: 'opt',
+      label: 'debug',
+    })
+  })
+
+  test('reports BP1012 with Levenshtein fixes for mistyped tone, curve, and state', () => {
+    const src = [
+      'box a "A" [tone=green]',
+      'box b "B" [tone=wrn]',
+      'circle c "C" [state=init]',
+      'a -> b [curve=smoth]',
+    ].join('\n')
+
+    const { diagnostics } = parseBlueprint(src)
+    expect(diagnostics.filter((d) => d.code === 'BP1012')).toHaveLength(4)
+
+    const greenDiag = diagnostics[0]!
+    expect(greenDiag.hint).toContain('accent')
+    expect(greenDiag.hint).toContain('muted')
+
+    const warnDiag = diagnostics[1]!
+    expect(warnDiag.hint).toContain('warn')
+    expect(applyFix(src, warnDiag.fix!)).toContain('[tone=warn]')
+
+    const curveDiag = diagnostics[3]!
+    expect(curveDiag.hint).toContain('smooth')
+    expect(applyFix(src, curveDiag.fix!)).toContain('[curve=smooth]')
+  })
+
+  test('formatBlueprint round-trips all Wave A constructs losslessly', () => {
+    const src = `
+port_labels false
+
+row [tone=info, badge="SCHEMA"] {
+  record user "User" [fields=["id: uuid", "email: text"], tone=ok]
+  packet hdr "Frame" [fields=["magic:16", "ver:8"]]
+  diamond gate "Branch" [tone=warn, align=center]
+  cards workers "Workers" [border=solid]
+  circle s [state=initial]
+  circle e [state=terminal]
+  region r "Zone" [border=dashed, tone=muted]
+}
+
+sequence flow {
+  box ui "UI"
+  box rdg "RDG" [accent]
+  ui -> rdg "render" [curve=smooth, tone=info]
+  alt "dirty" {
+    rdg -> ui "present" [style=dashed]
+  }
+  else "clean" {
+    rdg -> ui "skip" [style=dashed]
+  }
+  loop "frame" {
+    opt "metrics" {
+      rdg -> rdg "sample"
+    }
+  }
+}
+
+dim user .. hdr "Schema" [tone=muted]
+mark cross gate [tone=warn]
+`
+    const first = parseBlueprint(src)
+    expect(first.diagnostics).toHaveLength(0)
+
+    const formatted = formatBlueprint(first.spec)
+    const second = parseBlueprint(formatted)
+    expect(second.diagnostics).toHaveLength(0)
+    expect(stripSpans(second.spec)).toEqual(stripSpans(first.spec))
+  })
+})

@@ -16,6 +16,7 @@ import type {
   Point,
   PortSpec,
   RelativeAnchor,
+  SequenceFrameSpec,
   ShapeNodeSpec,
   StepSpec,
   WireSpec,
@@ -80,6 +81,7 @@ function formatPort(port: PortSpec): string {
 
 function formatAnchorAttrs(
   anchor: RelativeAnchor | undefined,
+  usePrefixedAlign: boolean,
   isContainer: boolean,
   out: string[],
 ): void {
@@ -92,7 +94,7 @@ function formatAnchorAttrs(
   pushIf(
     out,
     anchor.align,
-    (v) => `${isContainer ? 'anchor_align' : 'align'}=${v}`,
+    (v) => `${usePrefixedAlign ? 'anchor_align' : 'align'}=${v}`,
   )
   pushIf(
     out,
@@ -111,9 +113,19 @@ function collectCommonAttrs(
   pushIf(out, node.nudge, (v) => `nudge=${formatPoint(v)}`)
   pushIf(out, node.colSpan, (v) => `col_span=${v}`)
   pushIf(out, node.rowSpan, (v) => `row_span=${v}`)
-  formatAnchorAttrs(node.anchor, isContainer, out)
+  formatAnchorAttrs(
+    node.anchor,
+    isContainer || node.align !== undefined,
+    isContainer,
+    out,
+  )
   pushIf(out, node.fill, (v) => `fill=${v}`)
   pushFlag(out, node.accent, 'accent')
+  pushIf(out, node.tone, (v) => `tone=${v}`)
+  pushIf(out, node.border, (v) => `border=${v}`)
+  pushIf(out, node.badge, (v) => `badge=${quoteString(v)}`)
+  if (!isContainer) pushIf(out, node.align, (v) => `align=${v}`)
+  pushIf(out, node.portLabels, (v) => `port_labels=${v}`)
   pushList(
     out,
     node.ports,
@@ -130,6 +142,12 @@ function collectShapeAttrs(node: ShapeNodeSpec): string[] {
   pushIf(out, node.z, (v) => `z=${v}`)
   pushIf(out, node.from, (v) => `from=${v}`)
   pushIf(out, node.to, (v) => `to=${v}`)
+  pushIf(out, node.state, (v) => `state=${v}`)
+  pushList(
+    out,
+    node.fields,
+    (fs) => `fields=[${fs.map(quoteString).join(', ')}]`,
+  )
   collectCommonAttrs(node, false, out)
   return out
 }
@@ -149,8 +167,6 @@ function collectContainerAttrs(node: ContainerNodeSpec): string[] {
     node.ticks,
     (ts) => `ticks=[${ts.map(quoteString).join(', ')}]`,
   )
-  pushIf(out, node.border, (v) => `border=${v}`)
-  pushIf(out, node.badge, (v) => `badge=${quoteString(v)}`)
   collectCommonAttrs(node, true, out)
   return out
 }
@@ -199,6 +215,26 @@ function formatShapeNode(
   return `${indent}${header} {\n${inner.join('\n')}\n${indent}}`
 }
 
+function formatSequenceFrame(
+  frame: SequenceFrameSpec,
+  indent: string,
+): string {
+  const label =
+    frame.label !== undefined ? ` ${quoteString(frame.label)}` : ''
+  const header = `${frame.kind}${label}`
+  const childIndent = `${indent}  `
+  const body = [
+    ...(frame.wires ?? []).map(
+      (wire) => `${childIndent}${formatWire(wire)}`,
+    ),
+    ...(frame.frames ?? []).map((child) =>
+      formatSequenceFrame(child, childIndent),
+    ),
+  ]
+  if (body.length === 0) return `${indent}${header} {}`
+  return `${indent}${header} {\n${body.join('\n')}\n${indent}}`
+}
+
 function formatContainerNode(
   node: ContainerNodeSpec,
   indent: string,
@@ -210,6 +246,9 @@ function formatContainerNode(
     ...node.children.map((child) => formatNode(child, childIndent, false)),
     ...(node.wires ?? []).map(
       (wire) => `${childIndent}${formatWire(wire)}`,
+    ),
+    ...(node.frames ?? []).map((frame) =>
+      formatSequenceFrame(frame, childIndent),
     ),
   ]
   if (bodyLines.length === 0) return `${indent}${header} {}`
@@ -238,6 +277,7 @@ function collectWireAttrs(wire: WireSpec): string[] {
   const out: string[] = []
   pushIf(out, wire.id, (v) => `id=${formatIdentOrString(v)}`)
   pushIf(out, wire.style, (v) => `style=${v}`)
+  pushIf(out, wire.curve, (v) => `curve=${v}`)
   pushList(
     out,
     wire.via,
@@ -246,6 +286,7 @@ function collectWireAttrs(wire: WireSpec): string[] {
   pushIf(out, wire.at, (v) => `at=${formatPoint(v)}`)
   pushIf(out, wire.layer, (v) => `layer=${formatIdentOrString(v)}`)
   pushFlag(out, wire.accent, 'accent')
+  pushIf(out, wire.tone, (v) => `tone=${v}`)
   return out
 }
 
@@ -262,6 +303,7 @@ function formatDim(dim: DimSpec): string {
   const attrs: string[] = []
   pushIf(attrs, dim.offset, (v) => `offset=${v}`)
   pushFlag(attrs, dim.accent, 'accent')
+  pushIf(attrs, dim.tone, (v) => `tone=${v}`)
   pushIf(attrs, dim.layer, (v) => `layer=${formatIdentOrString(v)}`)
   return `dim ${formatTarget(dim.from)} .. ${formatTarget(dim.to)}${label}${formatBracketAttrs(attrs)}`
 }
@@ -291,6 +333,7 @@ function formatMark(mark: MarkSpec): string {
     (ls) => `labels=[${ls.map(quoteString).join(', ')}]`,
   )
   pushFlag(attrs, mark.accent, 'accent')
+  pushIf(attrs, mark.tone, (v) => `tone=${v}`)
   pushIf(attrs, mark.layer, (v) => `layer=${formatIdentOrString(v)}`)
   return `mark ${mark.kind} ${formatTarget(mark.at)}${formatBracketAttrs(attrs)}`
 }
@@ -323,6 +366,7 @@ function collectDirectives(spec: BlueprintSpec): string[] {
   pushIf(lines, spec.grid, (v) => `grid ${formatPoint(v)}`)
   pushIf(lines, spec.origin, (v) => `origin ${formatPoint(v)}`)
   pushIf(lines, spec.seed, (v) => `seed ${v}`)
+  pushIf(lines, spec.portLabels, (v) => `port_labels ${v}`)
   return lines
 }
 

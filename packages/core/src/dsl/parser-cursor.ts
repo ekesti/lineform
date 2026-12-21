@@ -331,6 +331,22 @@ function parseObjectValue(cursor: ParserCursor): AttrValue {
   return { kind: 'object', entries, span: mergeSpans(open.span, endSpan) }
 }
 
+function readIdentColonSuffix(
+  cursor: ParserCursor,
+  ep: Spanned<string>,
+): AttrValue {
+  if (cursor.at('colon') && cursor.peek(1).kind === 'ident') {
+    cursor.advance()
+    const rhs = cursor.advance()
+    return {
+      kind: 'ident',
+      value: `${ep.value}:${rhs.value}`,
+      span: mergeSpans(ep.span, rhs.span),
+    }
+  }
+  return { kind: 'ident', value: ep.value, span: ep.span }
+}
+
 function parseIdentOrWireAttr(cursor: ParserCursor): AttrValue {
   const ep = parseEndpoint(cursor)!
   if (ep.value === 'true' || ep.value === 'false') {
@@ -347,7 +363,7 @@ function parseIdentOrWireAttr(cursor: ParserCursor): AttrValue {
       }
     }
   }
-  return { kind: 'ident', value: ep.value, span: ep.span }
+  return readIdentColonSuffix(cursor, ep)
 }
 
 function parseCompoundAttrValue(
@@ -384,34 +400,56 @@ export function parseAttrValue(
   return parseCompoundAttrValue(cursor, tok)
 }
 
+function parseBareStringBracketAttr(
+  cursor: ParserCursor,
+  out: ParsedAttr[],
+): boolean {
+  const strTok = cursor.advance()
+  out.push({
+    key: 'fields',
+    rawKey: 'fields',
+    keySpan: strTok.span,
+    value: { kind: 'string', value: strTok.value, span: strTok.span },
+  })
+  return true
+}
+
+function parseNamedBracketAttr(
+  cursor: ParserCursor,
+  out: ParsedAttr[],
+): void {
+  const keyTok = cursor.advance()
+  const key = normalizeAttrKey(keyTok.value)
+  if (!cursor.match('equals')) {
+    out.push({
+      key,
+      rawKey: keyTok.value,
+      keySpan: keyTok.span,
+      value: { kind: 'boolean', value: true, span: keyTok.span },
+    })
+    return
+  }
+  const value = parseAttrValue(cursor)
+  if (value) {
+    out.push({ key, rawKey: keyTok.value, keySpan: keyTok.span, value })
+  }
+}
+
 function parseOneBracketAttr(
   cursor: ParserCursor,
   out: ParsedAttr[],
 ): boolean {
-  if (!cursor.at('ident')) {
-    cursor.error(
-      'BP1010',
-      `expected attribute name inside '[...]', found '${cursor.peek().value || cursor.peek().kind}'`,
-      cursor.peek().span,
-    )
-    cursor.advance()
+  if (cursor.at('string')) return parseBareStringBracketAttr(cursor, out)
+  if (cursor.at('ident')) {
+    parseNamedBracketAttr(cursor, out)
     return true
   }
-  const keyTok = cursor.advance()
-  const key = normalizeAttrKey(keyTok.value)
-  if (cursor.match('equals')) {
-    const value = parseAttrValue(cursor)
-    if (value) {
-      out.push({ key, rawKey: keyTok.value, keySpan: keyTok.span, value })
-    }
-    return true
-  }
-  out.push({
-    key,
-    rawKey: keyTok.value,
-    keySpan: keyTok.span,
-    value: { kind: 'boolean', value: true, span: keyTok.span },
-  })
+  const tok = cursor.advance()
+  cursor.error(
+    'BP1010',
+    `expected attribute name inside '[...]', found '${tok.value || tok.kind}'`,
+    tok.span,
+  )
   return true
 }
 

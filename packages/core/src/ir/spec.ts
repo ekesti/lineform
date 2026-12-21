@@ -15,6 +15,14 @@ export type Projection = 'plan' | 'iso'
 
 export type Fill = 'none' | 'hatch' | 'dots' | 'grid' | 'solid' | 'accent'
 
+export type Tone = 'accent' | 'ok' | 'warn' | 'danger' | 'info' | 'muted'
+
+export type WireCurve = 'ortho' | 'smooth'
+
+export type StateKind = 'initial' | 'terminal'
+
+export type SequenceFrameKind = 'alt' | 'else' | 'loop' | 'opt'
+
 export type ShapeKind =
   | 'box'
   | 'plate'
@@ -24,6 +32,11 @@ export type ShapeKind =
   | 'circle'
   | 'bar'
   | 'label'
+  | 'region'
+  | 'diamond'
+  | 'cards'
+  | 'record'
+  | 'packet'
 
 export type LayoutKind =
   | 'row'
@@ -35,6 +48,7 @@ export type LayoutKind =
   | 'stack'
   | 'auto'
   | 'manual'
+  | 'sequence'
 
 export type Align = 'start' | 'center' | 'end' | 'stretch'
 
@@ -81,6 +95,29 @@ export interface PortObjectSpec {
 export type PortSpec = string | PortObjectSpec
 
 /**
+ * A parsed structured field entry on a `record` (`"id: uuid"`) or `packet`
+ * (`"magic:16"`) shape.
+ */
+export interface FieldEntry {
+  readonly name: string
+  readonly type?: string
+  readonly bits?: number
+  readonly tone?: Tone
+}
+
+/**
+ * A combined fragment block (`alt`, `else`, `loop`, `opt`) inside a
+ * `sequence` container.
+ */
+export interface SequenceFrameSpec {
+  readonly kind: SequenceFrameKind
+  readonly label?: string
+  readonly wires?: readonly WireSpec[]
+  readonly frames?: readonly SequenceFrameSpec[]
+  readonly span?: Span
+}
+
+/**
  * Fields common to every shape and container node in a blueprint tree.
  */
 export interface NodeCommonSpec {
@@ -98,14 +135,19 @@ export interface NodeCommonSpec {
   readonly rowSpan?: number
   readonly fill?: Fill
   readonly accent?: boolean
+  readonly tone?: Tone
+  readonly badge?: string
+  readonly align?: Align
+  readonly border?: GroupBorder
+  readonly portLabels?: boolean
   readonly ports?: readonly PortSpec[]
   readonly span?: Span
 }
 
 /**
  * A visual primitive node (`box`, `plate`, `store`, `bus`, `chip`,
- * `circle`, `bar`, or `label`). Isometric `plate` nodes may host nested 2D
- * children.
+ * `circle`, `bar`, `label`, `region`, `diamond`, `cards`, `record`, or
+ * `packet`). Isometric `plate` nodes may host nested 2D children.
  */
 export interface ShapeNodeSpec extends NodeCommonSpec {
   readonly nodeType: 'shape'
@@ -115,13 +157,23 @@ export interface ShapeNodeSpec extends NodeCommonSpec {
    */
   readonly z?: number
   /**
-   * Start coordinate along a timeline lane (`bar` shape).
+   * Start coordinate along a timeline lane (`bar` or `region` shape).
    */
   readonly from?: number
   /**
-   * End coordinate along a timeline lane (`bar` shape).
+   * End coordinate along a timeline lane (`bar` or `region` shape).
    */
   readonly to?: number
+  /**
+   * Structured field definitions on `record` (`"id: uuid"`) or `packet`
+   * (`"magic:16"`) shapes.
+   */
+  readonly fields?: readonly string[]
+  /**
+   * State-machine marker variant (`initial` filled dot or `terminal`
+   * double-ring) on `circle` shapes.
+   */
+  readonly state?: StateKind
   /**
    * Optional nested layout children (for isometric `plate` surfaces).
    */
@@ -138,7 +190,6 @@ export interface ContainerNodeSpec extends NodeCommonSpec {
   readonly children: readonly NodeSpec[]
   readonly gap?: number
   readonly padding?: number
-  readonly align?: Align
   readonly justify?: Justify
   readonly cols?: number
   readonly wrap?: boolean
@@ -152,17 +203,14 @@ export interface ContainerNodeSpec extends NodeCommonSpec {
    */
   readonly ticks?: readonly string[]
   /**
-   * Frame border style for a `group` container.
-   */
-  readonly border?: GroupBorder
-  /**
-   * Corner badge label for a `group` container.
-   */
-  readonly badge?: string
-  /**
    * Scoped wires declared inside this container.
    */
   readonly wires?: readonly WireSpec[]
+  /**
+   * Combined fragment blocks (`alt`, `else`, `loop`, `opt`) inside a
+   * `sequence` container.
+   */
+  readonly frames?: readonly SequenceFrameSpec[]
 }
 
 /**
@@ -178,6 +226,7 @@ export interface WireSpec {
   readonly from: string
   readonly to: string
   readonly style?: WireStyle
+  readonly curve?: WireCurve
   readonly arrow?: ArrowKind
   readonly label?: string
   readonly via?: readonly Point[]
@@ -187,6 +236,7 @@ export interface WireSpec {
   readonly at?: Point
   readonly layer?: string
   readonly accent?: boolean
+  readonly tone?: Tone
   readonly span?: Span
 }
 
@@ -199,6 +249,7 @@ export interface DimSpec {
   readonly label?: string
   readonly offset?: number
   readonly accent?: boolean
+  readonly tone?: Tone
   readonly layer?: string
   readonly span?: Span
 }
@@ -228,6 +279,7 @@ export interface MarkSpec {
   readonly ticks?: number
   readonly labels?: readonly string[]
   readonly accent?: boolean
+  readonly tone?: Tone
   readonly layer?: string
   readonly span?: Span
 }
@@ -268,6 +320,7 @@ export interface BlueprintSpec {
   readonly grid?: Point
   readonly origin?: Point
   readonly seed?: number
+  readonly portLabels?: boolean
   readonly nodes: readonly NodeSpec[]
   readonly wires?: readonly WireSpec[]
   readonly dims?: readonly DimSpec[]

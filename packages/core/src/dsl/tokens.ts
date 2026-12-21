@@ -15,10 +15,14 @@ import type {
   MarkKind,
   NoteSide,
   Projection,
+  SequenceFrameKind,
   ShapeKind,
   Side,
   Span,
+  StateKind,
+  Tone,
   Variant,
+  WireCurve,
   WireStyle,
 } from '#src/ir/index.ts'
 
@@ -67,6 +71,7 @@ export const CONTAINER_KINDS: ReadonlySet<LayoutKind> = new Set([
   'stack',
   'auto',
   'manual',
+  'sequence',
 ])
 
 export const SHAPE_KINDS: ReadonlySet<ShapeKind> = new Set([
@@ -78,6 +83,45 @@ export const SHAPE_KINDS: ReadonlySet<ShapeKind> = new Set([
   'circle',
   'bar',
   'label',
+  'region',
+  'diamond',
+  'cards',
+  'record',
+  'packet',
+])
+
+export interface ShapeAlias {
+  readonly shape: ShapeKind
+  readonly state?: StateKind
+}
+
+export const SHAPE_ALIASES: Readonly<Record<string, ShapeAlias>> = {
+  participant: { shape: 'box' },
+  start: { shape: 'circle', state: 'initial' },
+  end: { shape: 'circle', state: 'terminal' },
+}
+
+export const SEQUENCE_FRAME_KINDS: ReadonlySet<SequenceFrameKind> = new Set(
+  ['alt', 'else', 'loop', 'opt'],
+)
+
+export const TONES: ReadonlySet<Tone> = new Set([
+  'accent',
+  'ok',
+  'warn',
+  'danger',
+  'info',
+  'muted',
+])
+
+export const WIRE_CURVES: ReadonlySet<WireCurve> = new Set([
+  'ortho',
+  'smooth',
+])
+
+export const STATE_KINDS: ReadonlySet<StateKind> = new Set([
+  'initial',
+  'terminal',
 ])
 
 export const VARIANTS: ReadonlySet<Variant> = new Set([

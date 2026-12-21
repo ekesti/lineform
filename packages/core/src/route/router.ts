@@ -510,6 +510,8 @@ function attachWireOptionals(
   const labelPos = wire.label ? labelAt : undefined
   return {
     ...base,
+    ...optional('curve', wire.curve),
+    ...optional('tone', wire.tone),
     ...optional('label', wire.label),
     ...optional('labelAt', labelPos),
     ...optional('layer', wire.layer),

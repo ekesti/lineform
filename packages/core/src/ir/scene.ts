@@ -10,6 +10,7 @@ import type {
   ArrowKind,
   AutoDir,
   BlueprintSpec,
+  FieldEntry,
   Fill,
   GroupBorder,
   Justify,
@@ -19,9 +20,13 @@ import type {
   Point,
   Projection,
   RelativeAnchor,
+  SequenceFrameKind,
   ShapeKind,
   Side,
+  StateKind,
+  Tone,
   Variant,
+  WireCurve,
   WireStyle,
 } from './spec.ts'
 
@@ -55,6 +60,9 @@ export interface BlueprintAnalysis {
   readonly usedPatterns: readonly Fill[]
   readonly usedMarkers: readonly MarkerKind[]
   readonly usedShapes: readonly ShapeKind[]
+  readonly usedTones: readonly Tone[]
+  readonly hasSequence: boolean
+  readonly hasSmoothCurves: boolean
   readonly nodeCount: number
   readonly wireCount: number
   readonly groupCount: number
@@ -103,6 +111,11 @@ export interface ResolvedNodeCommon {
   readonly rowSpan?: number
   readonly fill: Fill
   readonly accent: boolean
+  readonly tone?: Tone
+  readonly badge?: string
+  readonly align?: Align
+  readonly border?: GroupBorder
+  readonly portLabels?: boolean
   readonly ports: readonly ResolvedPortSpec[]
   readonly span?: Span
 }
@@ -116,7 +129,22 @@ export interface ResolvedShapeNode extends ResolvedNodeCommon {
   readonly z?: number
   readonly from?: number
   readonly to?: number
+  readonly state?: StateKind
+  readonly parsedFields?: readonly FieldEntry[]
   readonly children: readonly ResolvedNode[]
+}
+
+/**
+ * Semantically resolved combined fragment block inside a `sequence`
+ * container.
+ */
+export interface ResolvedSequenceFrame {
+  readonly id: string
+  readonly kind: SequenceFrameKind
+  readonly label?: string
+  readonly wireIds: readonly string[]
+  readonly frames: readonly ResolvedSequenceFrame[]
+  readonly span?: Span
 }
 
 /**
@@ -128,15 +156,13 @@ export interface ResolvedContainerNode extends ResolvedNodeCommon {
   readonly children: readonly ResolvedNode[]
   readonly gap?: number
   readonly padding?: number
-  readonly align?: Align
   readonly justify?: Justify
   readonly cols?: number
   readonly wrap?: boolean
   readonly dir?: AutoDir
   readonly dz?: number
   readonly ticks?: readonly string[]
-  readonly border?: GroupBorder
-  readonly badge?: string
+  readonly frames?: readonly ResolvedSequenceFrame[]
 }
 
 export type ResolvedNode = ResolvedShapeNode | ResolvedContainerNode
@@ -150,12 +176,14 @@ export interface ResolvedWire {
   readonly to: EndpointRef
   readonly scopeId?: string
   readonly style: WireStyle
+  readonly curve?: WireCurve
   readonly arrow: ArrowKind
   readonly label?: string
   readonly via?: readonly Point[]
   readonly at?: Point
   readonly layer?: string
   readonly accent: boolean
+  readonly tone?: Tone
   readonly span?: Span
 }
 
@@ -169,6 +197,7 @@ export interface ResolvedDim {
   readonly label?: string
   readonly offset?: number
   readonly accent: boolean
+  readonly tone?: Tone
   readonly layer?: string
   readonly span?: Span
 }
@@ -200,6 +229,7 @@ export interface ResolvedMark {
   readonly ticks?: number
   readonly labels?: readonly string[]
   readonly accent: boolean
+  readonly tone?: Tone
   readonly layer?: string
   readonly span?: Span
 }
@@ -241,6 +271,7 @@ export interface AnalyzedBlueprint {
   readonly label?: string
   readonly grid?: Point
   readonly origin?: Point
+  readonly portLabels?: boolean
   readonly nodes: readonly ResolvedNode[]
   readonly nodeIndex: ReadonlyMap<string, ResolvedNode>
   readonly shortIdIndex: ReadonlyMap<string, readonly string[]>
@@ -277,11 +308,16 @@ export interface PlannedPart {
   readonly rect: Rect
   readonly fill: Fill
   readonly accent: boolean
+  readonly tone?: Tone
   readonly label?: string
   readonly note?: string
   readonly detail?: string
   readonly href?: string
   readonly layer?: string
+  readonly align?: Align
+  readonly portLabels?: boolean
+  readonly state?: StateKind
+  readonly parsedFields?: readonly FieldEntry[]
   readonly ports: readonly PlannedPort[]
   /**
    * Isometric only: SVG transform laying the part on its plane.
@@ -309,6 +345,7 @@ export interface PlannedWire {
   readonly points: readonly Point[]
   readonly d: string
   readonly style: WireStyle
+  readonly curve?: WireCurve
   readonly arrow: ArrowKind
   readonly ends: readonly [string, string]
   readonly label?: string
@@ -319,6 +356,7 @@ export interface PlannedWire {
   readonly under?: string
   readonly layer?: string
   readonly accent: boolean
+  readonly tone?: Tone
   readonly span?: Span
 }
 
@@ -333,6 +371,7 @@ export interface PlannedDim {
   readonly labelAt: Point
   readonly vertical: boolean
   readonly accent: boolean
+  readonly tone?: Tone
   readonly layer?: string
 }
 
@@ -369,6 +408,35 @@ export interface PlannedMark {
   readonly to?: Point
   readonly ticks: readonly PlannedMarkTick[]
   readonly accent: boolean
+  readonly tone?: Tone
+  readonly layer?: string
+}
+
+/**
+ * Laid-out vertical lifeline beneath a `sequence` participant.
+ */
+export interface PlannedLifeline {
+  readonly partId: string
+  readonly x: number
+  readonly y1: number
+  readonly y2: number
+  readonly tone?: Tone
+  readonly layer?: string
+}
+
+/**
+ * Laid-out combined fragment frame (`alt`, `else`, `loop`, `opt`) in a
+ * `sequence` diagram, with optional dashed divider Y coordinates for `else`
+ * branches.
+ */
+export interface PlannedSequenceFrame {
+  readonly key: string
+  readonly kind: SequenceFrameKind
+  readonly rect: Rect
+  readonly label?: string
+  readonly dividerYs?: readonly number[]
+  readonly dividerLabels?: readonly string[]
+  readonly tone?: Tone
   readonly layer?: string
 }
 
@@ -407,12 +475,15 @@ export interface BlueprintScene {
   readonly seed: number
   readonly title?: string
   readonly label?: string
+  readonly portLabels?: boolean
   readonly parts: readonly PlannedPart[]
   readonly groups: readonly PlannedPart[]
   readonly wires: readonly PlannedWire[]
   readonly dims: readonly PlannedDim[]
   readonly notes: readonly PlannedNote[]
   readonly marks: readonly PlannedMark[]
+  readonly lifelines?: readonly PlannedLifeline[]
+  readonly frames?: readonly PlannedSequenceFrame[]
   readonly steps: readonly PlannedStep[]
   readonly layers: readonly PlannedLayer[]
   readonly analysis: BlueprintAnalysis

@@ -18,9 +18,12 @@ import type {
   NoteSpec,
   Point,
   Projection,
+  SequenceFrameKind,
+  SequenceFrameSpec,
   ShapeKind,
   Span,
   StepSpec,
+  Tone,
   Variant,
   WireSpec,
 } from '#src/ir/index.ts'
@@ -55,7 +58,10 @@ import {
   MARK_KINDS,
   NOTE_SIDES,
   PROJECTIONS,
+  SEQUENCE_FRAME_KINDS,
+  SHAPE_ALIASES,
   SHAPE_KINDS,
+  TONES,
   VARIANTS,
 } from './tokens.ts'
 
@@ -76,6 +82,7 @@ interface MutableBlueprint {
   grid?: Point
   origin?: Point
   seed?: number
+  portLabels?: boolean
   nodes: NodeSpec[]
   wires: WireSpec[]
   dims: DimSpec[]
@@ -89,7 +96,7 @@ const ACCENT_FLAGS: ReadonlySet<string> = new Set(['accent'])
 const LAYER_FLAGS: ReadonlySet<string> = new Set(['visible'])
 const EMPTY_FLAGS: ReadonlySet<string> = new Set()
 
-const DIM_ATTRS = new Set(['label', 'offset', 'accent', 'layer'])
+const DIM_ATTRS = new Set(['label', 'offset', 'accent', 'tone', 'layer'])
 const NOTE_ATTRS = new Set(['at', 'side', 'dist', 'text', 'n', 'layer'])
 const MARK_ATTRS = new Set([
   'r',
@@ -97,6 +104,7 @@ const MARK_ATTRS = new Set([
   'ticks',
   'labels',
   'accent',
+  'tone',
   'layer',
 ])
 const STEP_ATTRS = new Set([
@@ -109,22 +117,25 @@ const STEP_ATTRS = new Set([
 ])
 const LAYER_ATTRS = new Set(['label', 'visible'])
 
-const ALL_NODE_KINDS = new Set<string>([...CONTAINER_KINDS, ...SHAPE_KINDS])
+const ALL_NODE_KINDS = new Set<string>([
+  ...CONTAINER_KINDS,
+  ...SHAPE_KINDS,
+  ...Object.keys(SHAPE_ALIASES),
+])
 
 function readOptionalString(cursor: ParserCursor): string | undefined {
   return cursor.at('string') ? cursor.advance().value : undefined
 }
 
-function parseBlockBody(
+function parseSequenceFrameBody(
   cursor: ParserCursor,
-  nodes: NodeSpec[],
   wires: WireSpec[],
-  platePrefix?: string,
+  frames: SequenceFrameSpec[],
 ): Span {
   const open = cursor.advance()
   cursor.skipSeparators()
   while (!cursor.at('rbrace') && !cursor.at('eof')) {
-    parseMemberStatement(cursor, nodes, wires, platePrefix)
+    parseSequenceFrameStatement(cursor, wires, frames)
     cursor.skipSeparators()
   }
   const close = cursor.match('rbrace')
@@ -133,6 +144,143 @@ function parseBlockBody(
     return cursor.peek().span
   }
   return close.span
+}
+
+function parseSequenceFrameStatement(
+  cursor: ParserCursor,
+  wires: WireSpec[],
+  frames: SequenceFrameSpec[],
+): void {
+  if (isWireStart(cursor)) {
+    parseWireChain(cursor, wires)
+    return
+  }
+  if (tryParseSequenceFrame(cursor, frames)) return
+  const tok = cursor.peek()
+  cursor.error(
+    'BP1010',
+    `unexpected token '${tok.value || tok.kind}' inside sequence frame`,
+    tok.span,
+  )
+  cursor.syncToStmtEnd()
+}
+
+function parseSequenceFrame(
+  cursor: ParserCursor,
+  kind: SequenceFrameKind,
+  startSpan: Span,
+): SequenceFrameSpec {
+  const label = readOptionalString(cursor)
+  const wires: WireSpec[] = []
+  const nested: SequenceFrameSpec[] = []
+  let endSpan = cursor.prevSpan(startSpan)
+  if (cursor.at('lbrace')) {
+    endSpan = parseSequenceFrameBody(cursor, wires, nested)
+  } else {
+    cursor.error(
+      'BP1011',
+      `expected '{' after '${kind}' frame`,
+      cursor.peek().span,
+    )
+  }
+  return {
+    kind,
+    ...(label !== undefined ? { label } : {}),
+    ...(wires.length > 0 ? { wires } : {}),
+    ...(nested.length > 0 ? { frames: nested } : {}),
+    span: mergeSpans(startSpan, endSpan),
+  }
+}
+
+function tryParseSequenceFrame(
+  cursor: ParserCursor,
+  frames: SequenceFrameSpec[] | undefined,
+): boolean {
+  if (!frames) return false
+  const tok = cursor.peek()
+  if (
+    tok.kind !== 'ident' ||
+    !SEQUENCE_FRAME_KINDS.has(tok.value as SequenceFrameKind)
+  ) {
+    return false
+  }
+  cursor.advance()
+  frames.push(
+    parseSequenceFrame(cursor, tok.value as SequenceFrameKind, tok.span),
+  )
+  return true
+}
+
+function parseBlockBody(
+  cursor: ParserCursor,
+  nodes: NodeSpec[],
+  wires: WireSpec[],
+  platePrefix?: string,
+  frames?: SequenceFrameSpec[],
+): Span {
+  const open = cursor.advance()
+  cursor.skipSeparators()
+  while (!cursor.at('rbrace') && !cursor.at('eof')) {
+    parseMemberStatement(cursor, nodes, wires, platePrefix, frames)
+    cursor.skipSeparators()
+  }
+  const close = cursor.match('rbrace')
+  if (!close) {
+    cursor.error('BP1015', "unclosed block: expected '}'", open.span)
+    return cursor.peek().span
+  }
+  return close.span
+}
+
+function parseNodeByKind(
+  cursor: ParserCursor,
+  kind: string,
+  startSpan: Span,
+  prefixId: Spanned<string> | undefined,
+  nodes: NodeSpec[],
+  wires: WireSpec[],
+): boolean {
+  if (CONTAINER_KINDS.has(kind as LayoutKind)) {
+    nodes.push(
+      parseContainerNode(
+        cursor,
+        kind as LayoutKind,
+        startSpan,
+        prefixId,
+        parseBlockBody,
+      ),
+    )
+    return true
+  }
+  if (SHAPE_KINDS.has(kind as ShapeKind)) {
+    nodes.push(
+      parseShapeNode(
+        cursor,
+        kind as ShapeKind,
+        startSpan,
+        prefixId,
+        parseBlockBody,
+        wires,
+      ),
+    )
+    return true
+  }
+  const alias = SHAPE_ALIASES[kind]
+  if (alias) {
+    nodes.push(
+      parseShapeNode(
+        cursor,
+        alias.shape,
+        startSpan,
+        prefixId,
+        parseBlockBody,
+        wires,
+        alias.state,
+      ),
+    )
+    return true
+  }
+  return false
 }
 
 function parseNamedNode(
@@ -145,36 +293,15 @@ function parseNamedNode(
   const kindTok = cursor.peek()
   const prefixId: Spanned<string> = { value: idTok.value, span: idTok.span }
 
-  if (
-    kindTok.kind === 'ident' &&
-    CONTAINER_KINDS.has(kindTok.value as LayoutKind)
-  ) {
+  if (kindTok.kind === 'ident' && ALL_NODE_KINDS.has(kindTok.value)) {
     cursor.advance()
-    nodes.push(
-      parseContainerNode(
-        cursor,
-        kindTok.value as LayoutKind,
-        idTok.span,
-        prefixId,
-        parseBlockBody,
-      ),
-    )
-    return
-  }
-  if (
-    kindTok.kind === 'ident' &&
-    SHAPE_KINDS.has(kindTok.value as ShapeKind)
-  ) {
-    cursor.advance()
-    nodes.push(
-      parseShapeNode(
-        cursor,
-        kindTok.value as ShapeKind,
-        idTok.span,
-        prefixId,
-        parseBlockBody,
-        wires,
-      ),
+    parseNodeByKind(
+      cursor,
+      kindTok.value,
+      idTok.span,
+      prefixId,
+      nodes,
+      wires,
     )
     return
   }
@@ -207,39 +334,30 @@ function tryParseKeywordNode(
   wires: WireSpec[],
 ): boolean {
   const tok = cursor.peek()
-  if (tok.kind !== 'ident') return false
-  if (CONTAINER_KINDS.has(tok.value as LayoutKind)) {
-    cursor.advance()
-    nodes.push(
-      parseContainerNode(
-        cursor,
-        tok.value as LayoutKind,
-        tok.span,
-        undefined,
-        parseBlockBody,
-      ),
-    )
-    return true
-  }
-  if (SHAPE_KINDS.has(tok.value as ShapeKind)) {
-    cursor.advance()
-    nodes.push(
-      parseShapeNode(
-        cursor,
-        tok.value as ShapeKind,
-        tok.span,
-        undefined,
-        parseBlockBody,
-        wires,
-      ),
-    )
-    return true
-  }
-  return false
+  if (tok.kind !== 'ident' || !ALL_NODE_KINDS.has(tok.value)) return false
+  cursor.advance()
+  return parseNodeByKind(
+    cursor,
+    tok.value,
+    tok.span,
+    undefined,
+    nodes,
+    wires,
+  )
 }
 
 function isNamedNodeStart(cursor: ParserCursor): boolean {
   return cursor.at('ident') && cursor.peek(1).kind === 'colon'
+}
+
+function tryParseMemberNodeOrFrame(
+  cursor: ParserCursor,
+  nodes: NodeSpec[],
+  wires: WireSpec[],
+  frames?: SequenceFrameSpec[],
+): boolean {
+  if (tryParseSequenceFrame(cursor, frames)) return true
+  return tryParseKeywordNode(cursor, nodes, wires)
 }
 
 function parseMemberStatement(
@@ -247,6 +365,7 @@ function parseMemberStatement(
   nodes: NodeSpec[],
   wires: WireSpec[],
   platePrefix?: string,
+  frames?: SequenceFrameSpec[],
 ): void {
   if (isWireStart(cursor)) {
     parseWireChain(cursor, wires, platePrefix)
@@ -256,7 +375,7 @@ function parseMemberStatement(
     parseNamedNode(cursor, nodes, wires)
     return
   }
-  if (tryParseKeywordNode(cursor, nodes, wires)) return
+  if (tryParseMemberNodeOrFrame(cursor, nodes, wires, frames)) return
   const tok = cursor.peek()
   cursor.error(
     'BP1010',
@@ -346,6 +465,7 @@ interface MutableDim {
   label?: string
   offset?: number
   accent?: boolean
+  tone?: Tone
   layer?: string
   span?: Span
 }
@@ -361,6 +481,13 @@ const DIM_HANDLERS: Readonly<
   },
   accent: (c, d, a) => {
     d.accent = asBoolean(c, a.value, a.rawKey) ?? d.accent
+  },
+  tone: (c, d, a) => {
+    const v = asEnum(c, a.value, TONES, 'tone')
+    if (v) {
+      d.tone = v
+      setSubSpan(d, 'tone', a.value.span)
+    }
   },
   layer: (c, d, a) => {
     const v = asString(c, a.value, a.rawKey)
@@ -469,6 +596,7 @@ interface MutableMark {
   ticks?: number
   labels?: readonly string[]
   accent?: boolean
+  tone?: Tone
   layer?: string
   span?: Span
 }
@@ -494,6 +622,13 @@ const MARK_HANDLERS: Readonly<
   },
   accent: (c, m, a) => {
     m.accent = asBoolean(c, a.value, a.rawKey) ?? m.accent
+  },
+  tone: (c, m, a) => {
+    const v = asEnum(c, a.value, TONES, 'tone')
+    if (v) {
+      m.tone = v
+      setSubSpan(m, 'tone', a.value.span)
+    }
   },
   layer: (c, m, a) => {
     const v = asString(c, a.value, a.rawKey)
@@ -772,6 +907,29 @@ function parseSeedDirective(cursor: ParserCursor): number | undefined {
   return num.value
 }
 
+function parseBooleanDirective(
+  cursor: ParserCursor,
+  name: string,
+): boolean | undefined {
+  const kw = cursor.advance()
+  cursor.match('equals')
+  const tok = cursor.peek()
+  if (
+    tok.kind === 'ident' &&
+    (tok.value === 'true' || tok.value === 'false')
+  ) {
+    cursor.advance()
+    return tok.value === 'true'
+  }
+  cursor.error(
+    'BP1011',
+    `expected boolean (true or false) after '${name}'`,
+    kw.span,
+  )
+  cursor.syncToStmtEnd()
+  return undefined
+}
+
 const DIRECTIVE_HANDLERS: Readonly<
   Record<string, (c: ParserCursor, bp: MutableBlueprint) => void>
 > = {
@@ -790,6 +948,12 @@ const DIRECTIVE_HANDLERS: Readonly<
   },
   seed: (c, bp) => {
     bp.seed = parseSeedDirective(c) ?? bp.seed
+  },
+  port_labels: (c, bp) => {
+    bp.portLabels = parseBooleanDirective(c, 'port_labels') ?? bp.portLabels
+  },
+  portLabels: (c, bp) => {
+    bp.portLabels = parseBooleanDirective(c, 'portLabels') ?? bp.portLabels
   },
 }
 
@@ -863,6 +1027,7 @@ function buildSpec(bp: MutableBlueprint): BlueprintSpec {
     grid: bp.grid,
     origin: bp.origin,
     seed: bp.seed,
+    portLabels: bp.portLabels,
     nodes: bp.nodes,
     wires: nonEmpty(bp.wires),
     dims: nonEmpty(bp.dims),

@@ -17,9 +17,13 @@ import type {
   NodeSpec,
   Point,
   PortSpec,
+  SequenceFrameSpec,
   ShapeKind,
   ShapeNodeSpec,
   Span,
+  StateKind,
+  Tone,
+  WireCurve,
   WireSpec,
   WireStyle,
 } from '#src/ir/index.ts'
@@ -46,6 +50,9 @@ import {
   GROUP_BORDERS,
   JUSTIFIES,
   NODE_FLAG_KEYS,
+  STATE_KINDS,
+  TONES,
+  WIRE_CURVES,
   WIRE_STYLES,
 } from './tokens.ts'
 
@@ -74,6 +81,11 @@ interface MutableNodeCommon {
   rowSpan?: number
   fill?: Fill
   accent?: boolean
+  tone?: Tone
+  badge?: string
+  align?: Align
+  border?: GroupBorder
+  portLabels?: boolean
   ports?: readonly PortSpec[]
   span?: Span
   subSpans: Map<string, Span>
@@ -85,6 +97,8 @@ interface MutableShape extends MutableNodeCommon {
   z?: number
   from?: number
   to?: number
+  fields?: string[]
+  state?: StateKind
   children?: NodeSpec[]
 }
 
@@ -94,16 +108,14 @@ interface MutableContainer extends MutableNodeCommon {
   children: NodeSpec[]
   gap?: number
   padding?: number
-  align?: Align
   justify?: Justify
   cols?: number
   wrap?: boolean
   dir?: AutoDir
   dz?: number
   ticks?: readonly string[]
-  border?: GroupBorder
-  badge?: string
   wires?: WireSpec[]
+  frames?: SequenceFrameSpec[]
 }
 
 interface MutableWire {
@@ -111,12 +123,14 @@ interface MutableWire {
   from: string
   to: string
   style?: WireStyle
+  curve?: WireCurve
   arrow?: ArrowKind
   label?: string
   via?: readonly Point[]
   at?: Point
   layer?: string
   accent?: boolean
+  tone?: Tone
   span?: Span
 }
 
@@ -210,6 +224,22 @@ const COMMON_HANDLERS: Readonly<Record<string, CommonHandler>> = {
   accent: (c, n, a) => {
     n.accent = asBoolean(c, a.value, a.rawKey) ?? n.accent
   },
+  tone: (c, n, a) => {
+    const v = asEnum(c, a.value, TONES, 'tone')
+    if (v) {
+      n.tone = v
+      n.subSpans.set('tone', a.value.span)
+    }
+  },
+  badge: (c, n, a) => {
+    n.badge = asString(c, a.value, a.rawKey) ?? n.badge
+  },
+  border: (c, n, a) => {
+    n.border = asEnum(c, a.value, GROUP_BORDERS, 'border') ?? n.border
+  },
+  portLabels: (c, n, a) => {
+    n.portLabels = asBoolean(c, a.value, a.rawKey) ?? n.portLabels
+  },
   ports: (c, n, a) => {
     n.ports = asPortList(c, a.value) ?? n.ports
   },
@@ -242,6 +272,22 @@ const COMMON_HANDLERS: Readonly<Record<string, CommonHandler>> = {
   },
 }
 
+function appendShapeFields(
+  cursor: ParserCursor,
+  node: MutableShape,
+  attr: ParsedAttr,
+): void {
+  if (attr.value.kind === 'string') {
+    node.fields = [...(node.fields ?? []), attr.value.value]
+    node.subSpans.set('fields', attr.value.span)
+    return
+  }
+  const items = asStringList(cursor, attr.value, attr.rawKey)
+  if (!items) return
+  node.fields = [...(node.fields ?? []), ...items]
+  node.subSpans.set('fields', attr.value.span)
+}
+
 const SHAPE_HANDLERS: Readonly<Record<string, ShapeHandler>> = {
   z: (c, n, a) => {
     n.z = asNumber(c, a.value, a.rawKey) ?? n.z
@@ -252,9 +298,18 @@ const SHAPE_HANDLERS: Readonly<Record<string, ShapeHandler>> = {
   to: (c, n, a) => {
     n.to = asNumber(c, a.value, a.rawKey) ?? n.to
   },
+  fields: (c, n, a) => {
+    appendShapeFields(c, n, a)
+  },
+  state: (c, n, a) => {
+    const v = asEnum(c, a.value, STATE_KINDS, 'state')
+    if (v) {
+      n.state = v
+      n.subSpans.set('state', a.value.span)
+    }
+  },
   align: (c, n, a) => {
-    const v = asEnum(c, a.value, ALIGNS, 'align')
-    if (v) ensureAnchor(n).align = v
+    n.align = asEnum(c, a.value, ALIGNS, 'align') ?? n.align
   },
   gap: (c, n, a) => {
     const v = asNumber(c, a.value, a.rawKey)
@@ -290,12 +345,6 @@ const CONTAINER_HANDLERS: Readonly<Record<string, ContainerHandler>> = {
   ticks: (c, n, a) => {
     n.ticks = asStringList(c, a.value, a.rawKey) ?? n.ticks
   },
-  border: (c, n, a) => {
-    n.border = asEnum(c, a.value, GROUP_BORDERS, 'border') ?? n.border
-  },
-  badge: (c, n, a) => {
-    n.badge = asString(c, a.value, a.rawKey) ?? n.badge
-  },
 }
 
 const WIRE_HANDLERS: Readonly<Record<string, WireHandler>> = {
@@ -304,6 +353,13 @@ const WIRE_HANDLERS: Readonly<Record<string, WireHandler>> = {
   },
   style: (c, w, a) => {
     w.style = asEnum(c, a.value, WIRE_STYLES, 'wire style') ?? w.style
+  },
+  curve: (c, w, a, sub) => {
+    const v = asEnum(c, a.value, WIRE_CURVES, 'wire curve')
+    if (v) {
+      w.curve = v
+      sub.set('curve', a.value.span)
+    }
   },
   arrow: (c, w, a) => {
     w.arrow = asEnum(c, a.value, ARROW_KINDS, 'arrow kind') ?? w.arrow
@@ -326,6 +382,13 @@ const WIRE_HANDLERS: Readonly<Record<string, WireHandler>> = {
   },
   accent: (c, w, a) => {
     w.accent = asBoolean(c, a.value, a.rawKey) ?? w.accent
+  },
+  tone: (c, w, a, sub) => {
+    const v = asEnum(c, a.value, TONES, 'tone')
+    if (v) {
+      w.tone = v
+      sub.set('tone', a.value.span)
+    }
   },
 }
 
@@ -424,11 +487,53 @@ export type BlockBodyParser = (
   nodes: NodeSpec[],
   wires: WireSpec[],
   platePrefix?: string,
+  frames?: SequenceFrameSpec[],
 ) => Span
+
+function hasAnchorTarget(anchor: MutableAnchor | undefined): boolean {
+  if (!anchor) return false
+  return (
+    [
+      anchor.rightOf,
+      anchor.leftOf,
+      anchor.above,
+      anchor.below,
+      anchor.between,
+    ].find((v) => v !== undefined) !== undefined
+  )
+}
+
+function reconcileShapeAlign(node: MutableShape): void {
+  if (node.align === undefined || !hasAnchorTarget(node.anchor)) return
+  if (node.anchor?.align !== undefined) return
+  node.anchor!.align = node.align
+  delete node.align
+}
+
+function initMutableShape(
+  shape: ShapeKind,
+  id: Spanned<string> | undefined,
+  label: string | undefined,
+  defaultState: StateKind | undefined,
+): MutableShape {
+  const node: MutableShape = {
+    nodeType: 'shape',
+    shape,
+    subSpans: new Map(),
+  }
+  if (id) {
+    node.id = id.value
+    node.subSpans.set('id', id.span)
+  }
+  if (label !== undefined) node.label = label
+  if (defaultState !== undefined) node.state = defaultState
+  return node
+}
 
 /**
  * Parses a shape declaration (`box`, `plate`, `store`, `bus`, `chip`,
- * `circle`, `bar`, `label`), including optional `{ children }` on `plate`.
+ * `circle`, `bar`, `label`, `region`, `diamond`, `cards`, `record`,
+ * `packet`, or alias), including optional `{ children }` on `plate`.
  */
 export function parseShapeNode(
   cursor: ParserCursor,
@@ -437,20 +542,14 @@ export function parseShapeNode(
   prefixId: Spanned<string> | undefined,
   parseBlock: BlockBodyParser,
   enclosingWires: WireSpec[],
+  defaultState?: StateKind,
 ): ShapeNodeSpec {
   const id = maybeReadPositionalId(cursor, prefixId)
   const label = maybeReadLabel(cursor)
   const attrs = parseAttrs(cursor, NODE_FLAG_KEYS)
-
-  const node: MutableShape = {
-    nodeType: 'shape',
-    shape,
-    ...(id ? { id: id.value } : {}),
-    ...(label !== undefined ? { label } : {}),
-    subSpans: new Map(),
-  }
-  if (id) node.subSpans.set('id', id.span)
+  const node = initMutableShape(shape, id, label, defaultState)
   applyShapeAttrs(cursor, node, attrs)
+  reconcileShapeAlign(node)
 
   let endSpan = cursor.prevSpan(startSpan)
   if (cursor.at('lbrace')) {
@@ -471,8 +570,16 @@ function attachContainerBody(
 ): Span {
   if (!cursor.at('lbrace')) return fallbackEnd
   const wires: WireSpec[] = []
-  const endSpan = parseBlock(cursor, node.children, wires)
+  const frames: SequenceFrameSpec[] = []
+  const endSpan = parseBlock(
+    cursor,
+    node.children,
+    wires,
+    undefined,
+    node.layout === 'sequence' ? frames : undefined,
+  )
   if (wires.length > 0) node.wires = wires
+  if (frames.length > 0) node.frames = frames
   return endSpan
 }
 
@@ -599,8 +706,22 @@ function buildWireFromLink(
   return wire
 }
 
+function readWireLabelAndAttrs(cursor: ParserCursor): {
+  readonly label: string | undefined
+  readonly attrs: readonly ParsedAttr[]
+} {
+  const preLabel = maybeReadLabel(cursor)
+  const preAttrs = parseAttrs(cursor, WIRE_FLAG_KEYS)
+  if (preLabel !== undefined) return { label: preLabel, attrs: preAttrs }
+  const postLabel = maybeReadLabel(cursor)
+  if (postLabel === undefined) return { label: undefined, attrs: preAttrs }
+  const postAttrs = parseAttrs(cursor, WIRE_FLAG_KEYS)
+  return { label: postLabel, attrs: [...preAttrs, ...postAttrs] }
+}
+
 /**
- * Parses a wire statement including chained arrows (`a -> b -> c [attrs]`).
+ * Parses a wire statement including chained arrows (`a -> b -> c [attrs]`)
+ * and inline wire labels (`a -> b "label" [attrs]`).
  */
 export function parseWireChain(
   cursor: ParserCursor,
@@ -608,8 +729,7 @@ export function parseWireChain(
   platePrefix?: string,
 ): void {
   const links = readWireChain(cursor)
-  const inlineLabel = maybeReadLabel(cursor)
-  const attrs = parseAttrs(cursor, WIRE_FLAG_KEYS)
+  const { label: inlineLabel, attrs } = readWireLabelAndAttrs(cursor)
   for (let i = 0; i < links.length; i += 1) {
     outWires.push(
       buildWireFromLink(
