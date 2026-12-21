@@ -78,8 +78,8 @@ stack dz=3.2 {
 
 app -> kit style=signal
 kit -> ui
-kit -> motion style=signal color=cyan
-kit -> gpu style=signal color=green
+kit -> motion style=signal
+kit -> gpu style=signal
 ui -> motion
 motion -> gpu
 
