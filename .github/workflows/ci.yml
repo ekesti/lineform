@@ -29,21 +29,49 @@ jobs:
 
       - run: bun install --frozen-lockfile
       - run: bun run build
+      - run: bun run docs:build
       - run: bun run fmt:check
       - run: bun run lint
       - run: bun run check
       - run: bun run test
-      - run: bun run docs:build
 
-      - name: Pack npm distributions
+      - name: Pack all public workspace packages
         run: |
-          core_tgz=$(cd packages/lineform && bun pm pack --destination "$RUNNER_TEMP" --quiet)
-          mv "$core_tgz" "$RUNNER_TEMP/lineform.tgz"
-          svelte_tgz=$(cd packages/svelte && bun pm pack --destination "$RUNNER_TEMP" --quiet)
-          mv "$svelte_tgz" "$RUNNER_TEMP/lineform-svelte.tgz"
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          bun -e '
+            import { basename } from "node:path";
+            const outDir = process.env.RUNNER_TEMP + "/tarballs";
+            const root = await Bun.file("package.json").json();
+            const manifest = [];
+            for (const pattern of root.workspaces ?? []) {
+              for await (const file of new Bun.Glob(`${pattern}/package.json`).scan(".")) {
+                const pkg = await Bun.file(file).json();
+                if (pkg.private) continue;
+                const dir = file.slice(0, -"/package.json".length);
+                const proc = Bun.spawnSync(["bun", "pm", "pack", "--quiet", "--destination", outDir], { cwd: dir });
+                if (proc.exitCode !== 0) {
+                  console.error(proc.stderr.toString());
+                  process.exit(proc.exitCode);
+                }
+                const tarball = basename(proc.stdout.toString().trim().split(/\r?\n/).at(-1));
+                manifest.push({ name: pkg.name, version: pkg.version, dir, file: tarball });
+              }
+            }
+            manifest.sort((a, b) => {
+              if (a.name === "lineform") return -1;
+              if (b.name === "lineform") return 1;
+              return a.name.localeCompare(b.name);
+            });
+            await Bun.write(`${outDir}/manifest.json`, JSON.stringify(manifest, null, 2) + "\n");
+            console.log(JSON.stringify(manifest, null, 2));
+          '
 
       - name: Smoke test packed tarballs outside the workspace
         run: |
+          core_tgz=$(jq -r '.[] | select(.name == "lineform") | .file' "$RUNNER_TEMP/tarballs/manifest.json")
+          svelte_tgz=$(jq -r '.[] | select(.name == "@lineform/svelte") | .file' "$RUNNER_TEMP/tarballs/manifest.json")
+          test -n "$core_tgz"
+          test -n "$svelte_tgz"
           tmp=$(mktemp -d)
           cd "$tmp"
           cat > package.json <<EOF
@@ -52,12 +80,12 @@ jobs:
             "private": true,
             "type": "module",
             "dependencies": {
-              "lineform": "file:$RUNNER_TEMP/lineform.tgz",
-              "@lineform/svelte": "file:$RUNNER_TEMP/lineform-svelte.tgz",
+              "lineform": "file:$RUNNER_TEMP/tarballs/$core_tgz",
+              "@lineform/svelte": "file:$RUNNER_TEMP/tarballs/$svelte_tgz",
               "svelte": "^5.0.0"
             },
             "overrides": {
-              "lineform": "file:$RUNNER_TEMP/lineform.tgz"
+              "lineform": "file:$RUNNER_TEMP/tarballs/$core_tgz"
             }
           }
           EOF
@@ -88,11 +116,9 @@ jobs:
           '
 
       - uses: actions/upload-artifact@v7.0.2
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
-          name: lineform
-          path: |
-            ${{ runner.temp }}/lineform.tgz
-            ${{ runner.temp }}/lineform-svelte.tgz
+          name: release-tarballs
+          path: ${{ runner.temp }}/tarballs
           if-no-files-found: error
           retention-days: 7

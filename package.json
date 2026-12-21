@@ -8,7 +8,7 @@
   ],
   "type": "module",
   "scripts": {
-    "build": "bun run --filter lineform build && bun run --filter @lineform/svelte build",
+    "build": "bun run --filter './packages/*' build",
     "check": "bun run --filter '*' check",
     "test": "bun run --filter lineform test && bun run --filter @lineform/svelte test",
     "docs:dev": "bun run --filter @lineform/docs dev",
@@ -28,9 +28,7 @@
     "typescript": "npm:typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2"
   },
   "overrides": {
-    "@ekesti/prophecy": "file:../prophecy/packages/prophecy",
     "@lineform/svelte": "workspace:*",
-    "comark-toml": "file:../prophecy/packages/comark-toml",
     "lineform": "workspace:*",
     "typescript": "$typescript"
   },
