@@ -31,9 +31,10 @@
   } from './focus-trap.ts'
   import {
     backdropFade,
-    captionSwap,
     expandAndRotate,
+    hudSlide,
     readViewportMetrics,
+    wheelZoomFactor,
   } from './motion.ts'
   import type { ViewportMetrics } from './motion.ts'
   import type { ResolvedBlueprintLabels } from './types.ts'
@@ -76,6 +77,7 @@
 
   let dialogEl = $state<HTMLDivElement | undefined>()
   let closeBtn = $state<HTMLButtonElement | undefined>()
+  let canvasEl = $state<HTMLDivElement | undefined>()
   let stageHost = $state<HTMLDivElement | undefined>()
   let resizedViewport = $state<ViewportMetrics | undefined>()
   let viewport = $state<ViewportState>(INITIAL_VIEWPORT)
@@ -192,12 +194,22 @@
     }
   }
 
+  function pointerAnchor(event: WheelEvent): readonly [number, number] {
+    const rect = canvasEl?.getBoundingClientRect()
+    if (!rect) return stageCenter()
+    const dx = event.clientX - (rect.left + rect.width / 2)
+    const dy = event.clientY - (rect.top + rect.height / 2)
+    const [ux, uy] = rotateDragDelta(dx, dy, activeRotateDeg)
+    return [fsBox.w / 2 + ux, fsBox.h / 2 + uy]
+  }
+
   function handleWheel(event: WheelEvent): void {
-    if (!event.ctrlKey && !event.metaKey) return
     event.preventDefault()
-    const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
-    const [cx, cy] = stageCenter()
-    viewport = zoomAt(viewport, viewport.scale * factor, cx, cy)
+    const deltaY = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
+    const factor = wheelZoomFactor(deltaY, event.ctrlKey)
+    if (factor === 1) return
+    const [ax, ay] = pointerAnchor(event)
+    viewport = zoomAt(viewport, viewport.scale * factor, ax, ay)
   }
 
   function handleStagePointerOver(event: PointerEvent): void {
@@ -277,13 +289,14 @@
   <div
     class="bp-fs-backdrop"
     aria-hidden="true"
-    transition:backdropFade={{ duration: 220 }}
+    transition:backdropFade|global={{ duration: 220 }}
   ></div>
 
   {#if title || stepBadge}
     <div
       class="bp-fs-badge"
-      transition:captionSwap={{ duration: 200, y: -4 }}
+      in:hudSlide|global={{ duration: 220 }}
+      out:hudSlide|global={{ duration: 160 }}
     >
       {#if title}
         <span class="bp-fs-title">{title}</span>
@@ -301,7 +314,8 @@
     class="bp-fs-toolbar"
     role="toolbar"
     aria-label="Diagram controls"
-    transition:captionSwap={{ duration: 200, y: -4 }}
+    in:hudSlide|global={{ duration: 220 }}
+    out:hudSlide|global={{ duration: 160 }}
   >
     <button
       type="button"
@@ -366,11 +380,12 @@
     onclick={handleViewportClick}
   >
     <div
+      bind:this={canvasEl}
       class={['bp-fs-canvas', { 'is-iso': scene.iso }]}
       style:width="{fsBox.w}px"
       style:height="{fsBox.h}px"
       style:transform="rotate({activeRotateDeg}deg)"
-      transition:expandAndRotate={{
+      transition:expandAndRotate|global={{
         rotateDeg: activeRotateDeg,
         duration: 260,
       }}
@@ -410,6 +425,8 @@
     --_mono: var(--bp-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
     --_dur: var(--bp-dur, 200ms);
     --_ease: var(--bp-ease, cubic-bezier(0.22, 1, 0.36, 1));
+    --_radius: var(--bp-radius, 8px);
+    --_radius-inner: max(0px, calc(var(--_radius) - 3px));
     position: fixed;
     inset: 0;
     z-index: 120;
@@ -445,7 +462,7 @@
     display: inline-flex;
     align-items: center;
     border: 1px solid var(--_border);
-    border-radius: 999px;
+    border-radius: var(--_radius);
     background: color-mix(in oklab, var(--_paper) 84%, transparent);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -457,7 +474,7 @@
     max-width: min(50vw, 26rem);
     gap: 0.4rem;
     height: 2.35rem;
-    padding: 0 0.85rem;
+    padding: 0 0.75rem;
     font-size: 0.78rem;
     white-space: nowrap;
     overflow: hidden;
@@ -486,7 +503,7 @@
   .bp-fs-toolbar {
     right: max(0.875rem, env(safe-area-inset-right));
     gap: 0.2rem;
-    padding: 0.25rem 0.35rem;
+    padding: 0.25rem;
   }
 
   .bp-fs-btn {
@@ -497,7 +514,7 @@
     height: 1.85rem;
     padding: 0 0.45rem;
     border: 1px solid transparent;
-    border-radius: 999px;
+    border-radius: var(--_radius-inner);
     background: transparent;
     color: var(--_ink);
     font-family: var(--_mono);

@@ -34,9 +34,11 @@ import {
   backdropFade,
   captionSwap,
   expandAndRotate,
+  hudSlide,
   motionDuration,
   readViewportMetrics,
   slideFade,
+  wheelZoomFactor,
 } from './motion.ts'
 import ShotComponent from './shot.svelte'
 import type { BlueprintProps, ShotProps } from './types.ts'
@@ -65,6 +67,7 @@ export {
   formatDiagnostic,
   getInspectorInfo,
   getInteractionSnapshot,
+  hudSlide,
   layoutBlueprint,
   motionDuration,
   parseBlueprint,
@@ -76,6 +79,7 @@ export {
   slideFade,
   syncSvgClasses,
   viewportTransform,
+  wheelZoomFactor,
 }
 
 export type {
@@ -130,6 +134,7 @@ export type {
 export type {
   CaptionSwapParams,
   ExpandRotateParams,
+  HudSlideParams,
   SlideFadeParams,
   ViewportMetrics,
 } from './motion.ts'

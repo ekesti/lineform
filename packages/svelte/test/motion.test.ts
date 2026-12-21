@@ -19,9 +19,11 @@ import {
   backdropFade,
   captionSwap,
   expandAndRotate,
+  hudSlide,
   motionDuration,
   readViewportMetrics,
   slideFade,
+  wheelZoomFactor,
 } from '#src/motion.ts'
 
 interface FakeClockTask {
@@ -264,6 +266,7 @@ describe('shared motion helpers & expandAndRotate transition', () => {
       expect(slideFade(dummy).duration).toBe(0)
       expect(captionSwap(dummy).duration).toBe(0)
       expect(backdropFade(dummy).duration).toBe(0)
+      expect(hudSlide(dummy).duration).toBe(0)
     })
 
     withMatchMedia(false, () => {
@@ -274,6 +277,66 @@ describe('shared motion helpers & expandAndRotate transition', () => {
         'opacity: 0.5; transform: translateY(2px);',
       )
     })
+  })
+
+  test('hudSlide interpolates opacity, vertical slide, and scale cleanly for enter and exit', () => {
+    const dummy = {} as Element
+
+    withMatchMedia(false, () => {
+      const enter = hudSlide(dummy)
+      expect(enter.duration).toBe(220)
+      expect(enter.css?.(0, 1)).toBe(
+        'opacity: 0; transform: translateY(-8px) scale(0.97);',
+      )
+      expect(enter.css?.(0.5, 0.5)).toBe(
+        'opacity: 0.5; transform: translateY(-4px) scale(0.985);',
+      )
+      expect(enter.css?.(1, 0)).toBe(
+        'opacity: 1; transform: translateY(0px) scale(1);',
+      )
+
+      const exit = hudSlide(dummy, { duration: 160 })
+      expect(exit.duration).toBe(160)
+      expect(exit.css?.(0, 1)).toBe(
+        'opacity: 0; transform: translateY(-8px) scale(0.97);',
+      )
+    })
+
+    withMatchMedia(true, () => {
+      expect(hudSlide(dummy, { duration: 220 }).duration).toBe(0)
+      expect(hudSlide(dummy, { duration: 160 }).duration).toBe(0)
+    })
+  })
+
+  test('wheelZoomFactor smoothly zooms in on scroll up, out on scroll down, and clamps huge deltas', () => {
+    expect(wheelZoomFactor(0)).toBe(1)
+    expect(wheelZoomFactor(Number.NaN)).toBe(1)
+
+    // Scroll up zooms in (> 1); scroll down zooms out (< 1)
+    const upNotch = wheelZoomFactor(-100)
+    const downNotch = wheelZoomFactor(100)
+    expect(upNotch).toBeGreaterThan(1.1)
+    expect(downNotch).toBeLessThan(0.9)
+    expect(upNotch * downNotch).toBeCloseTo(1, 6)
+
+    // Smooth small trackpad deltas stay gentle
+    const trackpadUp = wheelZoomFactor(-4)
+    const trackpadDown = wheelZoomFactor(4)
+    expect(trackpadUp).toBeGreaterThan(1)
+    expect(trackpadUp).toBeLessThan(1.02)
+    expect(trackpadDown).toBeLessThan(1)
+    expect(trackpadDown).toBeGreaterThan(0.98)
+
+    // Clamped for huge wheel deltas
+    expect(wheelZoomFactor(-10_000)).toBe(wheelZoomFactor(-120))
+    expect(wheelZoomFactor(10_000)).toBe(wheelZoomFactor(120))
+
+    // Pinch (ctrlKey) zooms slightly faster than plain scroll and stays clamped
+    expect(wheelZoomFactor(-10, true)).toBeGreaterThan(
+      wheelZoomFactor(-10, false),
+    )
+    expect(wheelZoomFactor(-10_000, true)).toBeCloseTo(Math.exp(0.35), 6)
+    expect(wheelZoomFactor(10_000, true)).toBeCloseTo(Math.exp(-0.35), 6)
   })
 
   test('readViewportMetrics detects portrait vs landscape synchronously', () => {
@@ -353,7 +416,17 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
     expect(source).toContain('backdrop-filter: blur(14px);')
     expect(source).toContain('-webkit-backdrop-filter: blur(14px);')
     expect(source).toContain('linear-gradient(to right, var(--_grid-major)')
-    expect(source).toContain('transition:expandAndRotate')
+    expect(source).toContain('transition:expandAndRotate|global')
+    expect(source).toContain('in:hudSlide|global={{ duration: 220 }}')
+    expect(source).toContain('out:hudSlide|global={{ duration: 160 }}')
+    expect(source).toContain('--_radius: var(--bp-radius, 8px);')
+    expect(source).toContain('border-radius: var(--_radius);')
+    expect(source).toContain('border-radius: var(--_radius-inner);')
+    expect(source).not.toContain('border-radius: 999px')
+    expect(source).toContain('wheelZoomFactor(')
+    expect(source).not.toContain(
+      'if (!event.ctrlKey && !event.metaKey) return',
+    )
     expect(source).not.toContain('.bp-fs-stage')
     expect(source).not.toContain('box-shadow:')
     const canvasRule = source.match(/\.bp-fs-canvas\s*\{[^}]*\}/)?.[0] ?? ''

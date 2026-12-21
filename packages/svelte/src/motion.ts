@@ -39,6 +39,15 @@ export interface ExpandRotateParams {
   readonly startScale?: number
 }
 
+/**
+ * Options for {@link hudSlide}.
+ */
+export interface HudSlideParams {
+  readonly duration?: number
+  readonly y?: number
+  readonly startScale?: number
+}
+
 interface SlideBox {
   readonly height: number
   readonly paddingTop: number
@@ -197,4 +206,66 @@ export function expandAndRotate(
     easing: cubicOut,
     css: (t) => formatExpandRotateCss(t, opts.startScale, opts.rotateDeg),
   }
+}
+
+const DEFAULT_HUD_SLIDE = {
+  duration: 220,
+  y: -8,
+  startScale: 0.97,
+}
+
+function formatHudSlideCss(
+  t: number,
+  u: number,
+  y: number,
+  startScale: number,
+): string {
+  const offset = Math.round(u * y * 1000) / 1000
+  const scale =
+    Math.round((startScale + (1 - startScale) * t) * 10000) / 10000
+  return `opacity: ${t}; transform: translateY(${offset}px) scale(${scale});`
+}
+
+/**
+ * Crisp floating HUD slide + subtle scale + opacity transition for
+ * fullscreen badges and toolbars, honoring `prefers-reduced-motion`.
+ */
+export function hudSlide(
+  _node: Element,
+  params?: HudSlideParams,
+): TransitionConfig {
+  const opts = { ...DEFAULT_HUD_SLIDE, ...params }
+  const duration = motionDuration(opts.duration)
+  if (duration === 0) return { duration: 0 }
+  return {
+    duration,
+    easing: cubicOut,
+    css: (t, u) => formatHudSlideCss(t, u, opts.y, opts.startScale),
+  }
+}
+
+const WHEEL_DELTA_LIMIT = 120
+const WHEEL_SCROLL_SENSITIVITY = 0.0022
+const WHEEL_PINCH_SENSITIVITY = 0.0055
+const WHEEL_EXPONENT_LIMIT = 0.35
+
+/**
+ * Computes a smooth, clamped multiplicative zoom factor from a wheel
+ * event's `deltaY`. Scroll up (`deltaY < 0`) zooms in (`> 1`), scroll down
+ * (`deltaY > 0`) zooms out (`< 1`).
+ */
+export function wheelZoomFactor(deltaY: number, ctrlKey = false): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1
+  const clamped = Math.max(
+    -WHEEL_DELTA_LIMIT,
+    Math.min(WHEEL_DELTA_LIMIT, deltaY),
+  )
+  const sensitivity = ctrlKey
+    ? WHEEL_PINCH_SENSITIVITY
+    : WHEEL_SCROLL_SENSITIVITY
+  const exponent = Math.max(
+    -WHEEL_EXPONENT_LIMIT,
+    Math.min(WHEEL_EXPONENT_LIMIT, -clamped * sensitivity),
+  )
+  return Math.exp(exponent)
 }
