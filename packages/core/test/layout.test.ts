@@ -507,6 +507,17 @@ describe('isometric stack and nested plate children', () => {
     expect(cpu.plane).toBe(compute.plane)
     expect(ram.plane).toBe(compute.plane)
     expect(ram.rect.x).toBeGreaterThan(cpu.rect.x)
+    // Every nested child floor rect stays 100% inside its parent plate rect
+    for (const child of [cpu, ram]) {
+      expect(child.rect.x).toBeGreaterThanOrEqual(compute.rect.x)
+      expect(child.rect.y).toBeGreaterThanOrEqual(compute.rect.y)
+      expect(child.rect.x + child.rect.w).toBeLessThanOrEqual(
+        compute.rect.x + compute.rect.w,
+      )
+      expect(child.rect.y + child.rect.h).toBeLessThanOrEqual(
+        compute.rect.y + compute.rect.h,
+      )
+    }
   })
 })
 

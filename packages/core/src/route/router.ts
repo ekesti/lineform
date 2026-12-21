@@ -24,10 +24,9 @@ import {
   pickSelfLoopSide,
 } from './curves.ts'
 import {
-  COS,
+  ISO_STORE_LIFT,
   SLAB_DROP,
   UNIT,
-  computeIsoCylinderMetrics,
   distance,
   formatPoint,
   inflateRect,
@@ -579,25 +578,44 @@ function overlapRect(a: Rect, b: Rect): Rect | undefined {
     : undefined
 }
 
+function clampRiserX(
+  rawX: number,
+  target: PlannedPart,
+  other: PlannedPart,
+): number {
+  const overlap = isLeafIsoTarget(other)
+    ? overlapRect(target.rect, other.rect)
+    : undefined
+  if (!overlap || overlap.w < 12) return rawX
+  return Math.min(Math.max(rawX, overlap.x + 6), overlap.x + overlap.w - 6)
+}
+
+function leafRiserAt(target: PlannedPart, other: PlannedPart): Point {
+  const rawX = target.rect.x + target.rect.w * 0.78
+  const x = clampRiserX(rawX, target, other)
+  const y = target.rect.y + target.rect.h * 0.25
+  return [x / UNIT, y / UNIT]
+}
+
 function defaultRiserAt(
   a: PlannedPart,
   b: PlannedPart,
   parts: readonly PlannedPart[] = [],
 ): Point {
-  if (isLeafIsoTarget(b)) {
-    return [
-      (b.rect.x + b.rect.w * 0.78) / UNIT,
-      (b.rect.y + b.rect.h * 0.25) / UNIT,
-    ]
-  }
-  if (isLeafIsoTarget(a)) {
-    return [
-      (a.rect.x + a.rect.w * 0.78) / UNIT,
-      (a.rect.y + a.rect.h * 0.25) / UNIT,
-    ]
-  }
+  if (isLeafIsoTarget(b)) return leafRiserAt(b, a)
+  if (isLeafIsoTarget(a)) return leafRiserAt(a, b)
   const region = overlapRect(a.rect, b.rect) ?? a.rect
   return pickClearRiserPoint(region, a, b, parts)
+}
+
+function lowerPartLift(part: PlannedPart): number {
+  return part.shape === 'store' && Boolean(part.plane) ? ISO_STORE_LIFT : 0
+}
+
+function partRiserZ(part: PlannedPart, upper: PlannedPart): number {
+  const z = part.z ?? 0
+  if (part === upper) return part.drop ? z - SLAB_DROP : z
+  return z + lowerPartLift(part)
 }
 
 function riserEnd(
@@ -606,9 +624,7 @@ function riserEnd(
   at: Point,
   origin: Point,
 ): Point {
-  const z = part.z ?? 0
-  const drop = part === upper && part.drop ? SLAB_DROP : 0
-  return isoPoint(at, z - drop, origin)
+  return isoPoint(at, partRiserZ(part, upper), origin)
 }
 
 function findEnclosingPlate(
@@ -634,50 +650,6 @@ function pickUpperPart(a: PlannedPart, b: PlannedPart): PlannedPart {
   return (a.z ?? 0) >= (b.z ?? 0) ? a : b
 }
 
-function isIsoStoreCylinder(part: PlannedPart): boolean {
-  return part.shape === 'store' && Boolean(part.plane)
-}
-
-function isoStoreCapTarget(
-  store: PlannedPart,
-  origin: Point,
-): { readonly at: Point; readonly capPt: Point } {
-  const z = store.z ?? 0
-  const project = (u: number, v: number): Point =>
-    isoPoint([u / UNIT, v / UNIT], z, origin)
-  const metrics = computeIsoCylinderMetrics(
-    store.rect,
-    store.label,
-    project,
-  )
-  const dx = metrics.rx * 0.25
-  const capPt: Point = [metrics.cx + dx, metrics.topY - metrics.ry * 0.15]
-  const cx0 = store.rect.x + store.rect.w / 2
-  const cy0 = store.rect.y + store.rect.h / 2
-  const shift = dx / (2 * COS)
-  return {
-    at: [(cx0 + shift) / UNIT, (cy0 - shift) / UNIT],
-    capPt,
-  }
-}
-
-function resolveIsoStoreRiser(
-  fromPart: PlannedPart,
-  toPart: PlannedPart,
-  upper: PlannedPart,
-  origin: Point,
-): readonly [Point, Point] | undefined {
-  if (isIsoStoreCylinder(toPart)) {
-    const { at, capPt } = isoStoreCapTarget(toPart, origin)
-    return [riserEnd(fromPart, upper, at, origin), capPt]
-  }
-  if (isIsoStoreCylinder(fromPart)) {
-    const { at, capPt } = isoStoreCapTarget(fromPart, origin)
-    return [capPt, riserEnd(toPart, upper, at, origin)]
-  }
-  return undefined
-}
-
 function resolveRiserEndpoints(
   wire: ResolvedWire,
   fromPart: PlannedPart,
@@ -686,10 +658,6 @@ function resolveRiserEndpoints(
   parts: readonly PlannedPart[],
 ): readonly [Point, Point] {
   const upper = pickUpperPart(fromPart, toPart)
-  const storeEnds = wire.at
-    ? undefined
-    : resolveIsoStoreRiser(fromPart, toPart, upper, origin)
-  if (storeEnds) return storeEnds
   const at = wire.at ?? defaultRiserAt(fromPart, toPart, parts)
   return [
     riserEnd(fromPart, upper, at, origin),
@@ -699,8 +667,9 @@ function resolveRiserEndpoints(
 
 /**
  * Plans an isometric vertical riser dropping between two elevated plates or
- * nested parts, automatically targeting the lifted top elliptical cap of 3D
- * `store` cylinders and avoiding child label centers.
+ * nested parts through the unified `isoPoint(at, z + lift, origin)`
+ * projection, targeting lifted 2.5D `store` top faces cleanly away from
+ * centered labels.
  */
 export function planRiser(
   wire: ResolvedWire,

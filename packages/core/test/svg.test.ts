@@ -16,11 +16,13 @@ import type {
 } from '#src/ir/index.ts'
 import {
   BLUEPRINT_CSS,
+  ISO_STORE_LIFT_PX,
   STYLE_VARIANTS,
   createVariant,
   escapeXml,
   hashSeed,
   mulberry32,
+  parsePlaneTransform,
   renderSvg,
   sanitizeHref,
   sketchCircle,
@@ -980,13 +982,20 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
     expect(svg).toContain('class="bp-slab-edge"')
     // Iso slab wall must connect tangent points, never sharp unrounded bottom corner (200 + 34.64, 180 + 100)
     expect(svg).not.toContain('L 234.64 280')
-    expect(svg).toContain('class="bp-face bp-iso-cyl-body"')
-    expect(svg).toContain('class="bp-face bp-iso-cyl-top"')
+    expect(svg).not.toContain('bp-iso-cyl-body')
+    expect(svg).not.toContain('bp-iso-cyl-top')
     expect(svg).not.toContain('bp-text-plate')
-    // Iso store should not wrap its cylinder inside the skewed plane transform
+    // Iso store must render strictly through part.plane as a lifted 2.5D drum with matched rx & mid-wall band
     const pgStart = svg.indexOf('data-bp-id="pg"')
-    const pgChunk = svg.slice(pgStart, pgStart + 600)
-    expect(pgChunk).not.toContain('matrix(0.866')
+    const pgChunk = svg.slice(pgStart)
+    expect(pgChunk).toContain('matrix(0.866 0.5 -0.866 0.5 0 0)')
+    expect(pgChunk).toContain(`translate(0 ${-ISO_STORE_LIFT_PX})`)
+    expect(pgChunk).toContain('class="bp-slab bp-iso-band"')
+    expect(pgChunk).toContain('rx="16"')
+    expect(pgChunk).toContain('fill="url(#bp-hatch)"')
+    // Label must render inside the lifted isometric plane transform, centered at rect.y + rect.h / 2 = 35
+    expect(pgChunk).toContain('>Postgres</text>')
+    expect(pgChunk).toContain('y="35"')
   })
 
   test('shortens riser arrow path by 3.5px so arrowhead never collides with collar pin', () => {
@@ -1033,10 +1042,24 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
     )
   })
 
-  test('expands 3D iso cylinder rx cleanly to fit wide labels like Object Store with bounded ry', () => {
+  test('keeps wide-label iso store inside its allocated floor rect and renders 2D store cylinder unchanged in plan mode', () => {
+    const plane = 'translate(136 176) matrix(0.866 0.5 -0.866 0.5 0 0)'
     const isoScene = makeRichScene({
       iso: true,
       parts: [
+        {
+          key: 'storage',
+          scopedId: 'storage',
+          shape: 'plate',
+          rect: { x: 0, y: 0, w: 300, h: 120 },
+          fill: 'none',
+          accent: false,
+          label: 'Storage Plane',
+          plane,
+          drop: 9,
+          z: 0,
+          ports: [],
+        },
         {
           key: 's3',
           scopedId: 's3',
@@ -1045,7 +1068,19 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
           fill: 'none',
           accent: false,
           label: 'Object Store',
-          plane: 'translate(136 176) matrix(0.866 0.5 -0.866 0.5 0 0)',
+          plane,
+          z: 0,
+          ports: [],
+        },
+        {
+          key: 'lbl',
+          scopedId: 'lbl',
+          shape: 'label',
+          rect: { x: 20, y: 80, w: 80, h: 20 },
+          fill: 'none',
+          accent: false,
+          label: 'Plane Tag',
+          plane,
           z: 0,
           ports: [],
         },
@@ -1056,16 +1091,64 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(isoScene)
-    const match = svg.match(
-      /class="bp-face bp-iso-cyl-top"[^>]*rx="([\d.]+)" ry="([\d.]+)"/,
+    const isoSvg = renderSvg(isoScene)
+    const s3Start = isoSvg.indexOf('data-bp-id="s3"')
+    const lblStart = isoSvg.indexOf('data-bp-id="lbl"')
+    const s3Chunk = isoSvg.slice(s3Start, lblStart)
+    const lblChunk = isoSvg.slice(lblStart)
+    // Both iso store and iso label use the unified part.plane matrix with zero screen-space bypass
+    expect(s3Chunk).toContain(`transform="${plane}"`)
+    expect(s3Chunk).toContain(
+      'x="140" y="20" width="140" height="50" rx="16"',
     )
-    expect(match).not.toBeNull()
-    const rx = Number(match?.[1])
-    const ry = Number(match?.[2])
-    expect(rx * 2).toBeGreaterThanOrEqual('Object Store'.length * 7.2 + 19)
-    expect(ry).toBeGreaterThanOrEqual(9)
-    expect(ry).toBeLessThanOrEqual(14)
+    expect(s3Chunk).toContain('class="bp-slab bp-iso-band"')
+    expect(lblChunk).toContain(`transform="${plane}"`)
+    // Projected corners of s3 lie strictly inside the Storage Plane's projected polygon
+    const project = parsePlaneTransform(plane)
+    const plateCorners = [
+      project(0, 0),
+      project(300, 0),
+      project(300, 120),
+      project(0, 120),
+    ]
+    const plateMinX = Math.min(...plateCorners.map((p) => p[0]))
+    const plateMaxX = Math.max(...plateCorners.map((p) => p[0]))
+    const s3Corners = [
+      project(140, 20),
+      project(280, 20),
+      project(280, 70),
+      project(140, 70),
+    ]
+    for (const [cx] of s3Corners) {
+      expect(cx).toBeGreaterThan(plateMinX)
+      expect(cx).toBeLessThan(plateMaxX)
+    }
+
+    // 2D plan mode store continues to render its crisp standard 2D cylinder unchanged
+    const planScene = makeRichScene({
+      iso: false,
+      parts: [
+        {
+          key: 'db2d',
+          scopedId: 'db2d',
+          shape: 'store',
+          rect: { x: 40, y: 40, w: 120, h: 60 },
+          fill: 'hatch',
+          accent: false,
+          label: 'Postgres',
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const planSvg = renderSvg(planScene)
+    expect(planSvg).toContain('class="bp-store-cap"')
+    expect(planSvg).not.toContain('bp-iso-band')
+    expect(planSvg).not.toContain('matrix(0.866')
   })
 
   test('renders region, diamond, cards, circle states, record, packet & node badge', () => {

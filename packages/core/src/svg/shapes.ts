@@ -1,7 +1,7 @@
 /**
  * Pure SVG part orchestrator for all 13 Blueprint shapes, perpendicular
- * port micro-labels, 3D isometric cylinders/slabs, node badges, link cues,
- * and semantic tone classes.
+ * port micro-labels, unified 2.5D isometric projection & extrusion, node
+ * badges, link cues, and semantic tone classes.
  */
 
 import type { PlannedPart, PlannedPort } from '../ir/index.ts'
@@ -12,11 +12,8 @@ import {
   formatAttrs,
   sanitizeHref,
 } from './escape.ts'
-import {
-  renderIsoSlab,
-  renderIsoStore3D,
-  renderShapeBody,
-} from './geometry.ts'
+import { renderShapeBody } from './geometry.ts'
+import { isoPartLiftPx, renderIsoSlab, wrapIsoPlane } from './iso.ts'
 import { hashSeed, mulberry32 } from './sketch.ts'
 import {
   renderLinkCue,
@@ -157,17 +154,14 @@ function renderLabelPart(
   const text = escapeXml(part.label ?? '')
   const x = fmt(labelAnchorX(part, anchor))
   const y = fmt(part.rect.y + part.rect.h / 2)
-  return `<g${attrs}><text class="bp-lane" x="${x}" y="${y}" text-anchor="${anchor}">${text}</text></g>`
+  const body = `<text class="bp-lane" x="${x}" y="${y}" text-anchor="${anchor}">${text}</text>`
+  return `<g${attrs}>${wrapIsoPlane(body, part.plane)}</g>`
 }
 
 function wrapHref(body: string, safeHref: string | undefined): string {
   return safeHref
     ? `<a class="bp-href" href="${escapeXml(safeHref)}">${body}</a>`
     : body
-}
-
-function isIsoCylinder(part: PlannedPart): boolean {
-  return Boolean(part.plane) && part.shape === 'store'
 }
 
 function renderPartInner(
@@ -182,17 +176,15 @@ function renderPartInner(
     iso: Boolean(ctx.iso),
   }
   const ports = renderPorts(part, ctx)
-  if (isIsoCylinder(part)) {
-    const cyl = renderIsoStore3D(part, geomCtx, rand)
-    return wrapHref(`${cyl}${ports}`, safeHref)
-  }
   const cue = safeHref ? renderLinkCue(part.rect, Boolean(part.badge)) : ''
   const badge = renderNodeBadge(part)
-  const planeContent = `${renderShapeBody(part, geomCtx, rand)}${renderPartWords(part)}${cue}${badge}`
-  const faceGroup = part.plane
-    ? `<g transform="${escapeXml(part.plane)}">${planeContent}</g>`
-    : planeContent
-  return wrapHref(`${renderIsoSlab(part)}${faceGroup}${ports}`, safeHref)
+  const planeContent = `${renderShapeBody(part, geomCtx, rand)}${renderPartWords(part)}${cue}${badge}${ports}`
+  const faceGroup = wrapIsoPlane(
+    planeContent,
+    part.plane,
+    isoPartLiftPx(part),
+  )
+  return wrapHref(`${renderIsoSlab(part)}${faceGroup}`, safeHref)
 }
 
 /**

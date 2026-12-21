@@ -16,9 +16,9 @@ import type {
 } from '#src/ir/index.ts'
 import { layoutBlueprint } from '#src/layout/index.ts'
 import {
+  ISO_STORE_LIFT,
   MARGIN,
   UNIT,
-  computeIsoCylinderMetrics,
   facing,
   isoPoint,
   rectsOverlap,
@@ -1150,7 +1150,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
     ).toBe(false)
   })
 
-  test('lands isometric risers targeting 3D store cylinders on their lifted top elliptical cap', () => {
+  test('lands isometric risers targeting 2.5D lifted store volumes cleanly on their lifted top face', () => {
     const bottom = shape('bottom', 'plate', {
       label: 'Storage Plane',
       children: [
@@ -1189,6 +1189,7 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
         ],
       }),
     )
+    const liftPx = ISO_STORE_LIFT * UNIT
     for (const [wireId, storeId] of [
       ['w-pg', 'bottom.pg'],
       ['w-s3', 'bottom.s3'],
@@ -1205,16 +1206,21 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
       const p1 = must(w.points[1], 'end')
       expect(p0[0]).toBeCloseTo(p1[0], 2)
       expect(p1[1]).toBeGreaterThan(p0[1])
-      const metrics = computeIsoCylinderMetrics(
-        store.rect,
-        store.label,
-        parseIsoPlaneProjector(store.plane),
-      )
-      const norm =
-        ((p1[0] - metrics.cx) / metrics.rx) ** 2 +
-        ((p1[1] - metrics.topY) / metrics.ry) ** 2
-      expect(norm).toBeLessThan(0.5)
-      expect(p1[1]).toBeLessThan(metrics.topY + metrics.ry * 0.5)
+      // Invert lifted top-face projection: [p1[0], p1[1] + liftPx] lies on store's plane inside store.rect
+      const project = parseIsoPlaneProjector(store.plane)
+      const [ox, oy] = project(0, 0)
+      const [ax, ay] = project(1, 0)
+      const [bx, by] = project(0, 1)
+      const det = (ax - ox) * (by - oy) - (bx - ox) * (ay - oy)
+      const dx = p1[0] - ox
+      const dy = p1[1] + liftPx - oy
+      const u = (dx * (by - oy) - (bx - ox) * dy) / det
+      const v = ((ax - ox) * dy - dx * (ay - oy)) / det
+      expect(u).toBeGreaterThan(store.rect.x + 4)
+      expect(u).toBeLessThan(store.rect.x + store.rect.w - 4)
+      expect(v).toBeGreaterThan(store.rect.y + 4)
+      // Must land on the upper/back quadrant away from the centered label (v = y + 0.5*h)
+      expect(v).toBeLessThan(store.rect.y + store.rect.h * 0.4)
     }
   })
 })

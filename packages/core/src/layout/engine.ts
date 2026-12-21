@@ -24,6 +24,7 @@ import type {
 } from '#src/ir/index.ts'
 import type { SequenceWireRoute } from '#src/route/index.ts'
 import {
+  ISO_STORE_LIFT,
   MARGIN,
   SLAB_DROP,
   UNIT,
@@ -192,7 +193,8 @@ function recordIsoShapeBound(
     h: measured.h * UNIT,
   }
   const drop = hasIsoSlab(measured.node) ? SLAB_DROP * UNIT : 0
-  const screen = isoScreenRect(rectPx, z, [0, 0], drop)
+  const lift = measured.node.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
+  const screen = isoScreenRect(rectPx, z, [0, 0], drop, lift)
   acc.minX = Math.min(acc.minX, screen.x)
   acc.minY = Math.min(acc.minY, screen.y)
 }

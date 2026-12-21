@@ -36,6 +36,12 @@ export const SIN = Math.sin(Math.PI / 6)
 export const SLAB_DROP = 0.45
 
 /**
+ * Default upward 2.5D extrusion lift for isometric `store` volumes sitting
+ * on top of a plate, in grid units (`0.5 * 20 = 10px`).
+ */
+export const ISO_STORE_LIFT = 0.5
+
+/**
  * Rounds a number to 3 decimal places for deterministic SVG output.
  */
 export function round(value: number): number {
@@ -78,63 +84,15 @@ export function isoPlaneTransform(z: number, origin: Point): string {
 }
 
 /**
- * Screen-space geometry metrics of a 3D extruded isometric `store`
- * cylinder.
- */
-export interface IsoCylinderMetrics {
-  readonly cx: number
-  readonly topY: number
-  readonly botY: number
-  readonly rx: number
-  readonly ry: number
-}
-
-function isoLabelRadius(label: string | undefined): number {
-  if (!label) return 0
-  let longest = 0
-  for (const line of label.split('\n')) {
-    if (line.length > longest) longest = line.length
-  }
-  return (longest * 7.2 + 20) / 2
-}
-
-/**
- * Computes the screen-space center, elliptical cap radii, and top/bottom Y
- * coordinates of a 3D extruded isometric `store` cylinder using the given
- * plane projector `(u, v) => [screenX, screenY]`.
- */
-export function computeIsoCylinderMetrics(
-  rect: Rect,
-  label: string | undefined,
-  project: (u: number, v: number) => Point,
-): IsoCylinderMetrics {
-  const { x, y, w, h } = rect
-  const cx0 = x + w / 2
-  const cy0 = y + h / 2
-  const [bcx, bcy] = project(cx0, cy0)
-  const pE = project(x + w, cy0)
-  const pW = project(x, cy0)
-  const pN = project(cx0, y)
-  const pS = project(cx0, y + h)
-  const projHalfW = (Math.abs(pE[0] - pW[0]) + Math.abs(pS[0] - pN[0])) / 2
-  const baseRx = Math.max(20, Math.min(w * 0.56, projHalfW * 0.41))
-  const maxSafeRx = Math.max(baseRx, projHalfW * 0.85)
-  const rx = Math.max(baseRx, Math.min(maxSafeRx, isoLabelRadius(label)))
-  const ry = Math.max(9, Math.min(14, rx * 0.28))
-  const cylH = Math.max(28, Math.min(54, h * 0.72))
-  const botY = bcy + ry * 0.45
-  return { cx: bcx, topY: botY - cylH, botY, rx, ry }
-}
-
-/**
  * Computes the screen-space bounding box of an isometric plane rectangle
- * including optional slab drop thickness.
+ * including optional downward slab drop and upward volume lift.
  */
 export function isoScreenRect(
   rectPx: Rect,
   z: number,
   origin: Point,
   dropPx = 0,
+  liftPx = 0,
 ): Rect {
   const x0 = rectPx.x / UNIT
   const y0 = rectPx.y / UNIT
@@ -146,12 +104,13 @@ export function isoScreenRect(
     isoPoint([x0, y1], z, origin),
     isoPoint([x1, y1], z, origin),
   ]
-  return pointsBoundingRect(corners, dropPx)
+  return pointsBoundingRect(corners, dropPx, liftPx)
 }
 
 function pointsBoundingRect(
   points: readonly Point[],
-  extraY: number,
+  dropPx: number,
+  liftPx: number,
 ): Rect {
   let minX = Infinity
   let minY = Infinity
@@ -163,7 +122,12 @@ function pointsBoundingRect(
     maxX = Math.max(maxX, x)
     maxY = Math.max(maxY, y)
   }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY + extraY }
+  return {
+    x: minX,
+    y: minY - liftPx,
+    w: maxX - minX,
+    h: maxY - minY + dropPx + liftPx,
+  }
 }
 
 /**

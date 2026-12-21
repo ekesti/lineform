@@ -388,8 +388,9 @@ export const BLUEPRINT_CSS = `
   stroke-linecap: round;
 }
 
-.bp-iso-cyl-top {
-  fill: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
+.bp-iso-band {
+  stroke: color-mix(in oklab, var(--bp-line) 55%, var(--_paper));
+  stroke-width: calc(0.9 * var(--bp-sw));
 }
 
 .bp-store-cap,
@@ -641,6 +642,10 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_accent);
 }
 
+.bp-part.is-accent .bp-iso-band {
+  stroke: color-mix(in oklab, var(--_accent) 65%, var(--_paper));
+}
+
 .bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
   .bp-face {
   stroke: var(--_tone);
@@ -670,6 +675,11 @@ export const BLUEPRINT_CSS = `
 .bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
   :is(.bp-slab, .bp-slab-edge) {
   stroke: var(--_tone);
+}
+
+.bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
+  .bp-iso-band {
+  stroke: color-mix(in oklab, var(--_tone) 65%, var(--_paper));
 }
 
 .bp-part:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)

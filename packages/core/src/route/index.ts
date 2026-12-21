@@ -16,11 +16,11 @@ import { buildSelfLoop, buildSmoothCurve } from './curves.ts'
 import {
   CORNER,
   COS,
+  ISO_STORE_LIFT,
   MARGIN,
   SIN,
   SLAB_DROP,
   UNIT,
-  computeIsoCylinderMetrics,
   distance,
   facing,
   formatPoint,
@@ -64,13 +64,13 @@ export const ROUTE_ENGINE_VERSION = 1 as const
 export {
   CORNER,
   COS,
+  ISO_STORE_LIFT,
   MARGIN,
   SIN,
   SLAB_DROP,
   UNIT,
   buildSelfLoop,
   buildSmoothCurve,
-  computeIsoCylinderMetrics,
   computePorts,
   computeStraightOverlapAlong,
   distance,
@@ -115,7 +115,6 @@ export {
 export type { AStarRouteInput } from './astar.ts'
 export type { AttachmentContext } from './attachments.ts'
 export type { SmoothCurveResult } from './curves.ts'
-export type { IsoCylinderMetrics } from './geom.ts'
 export type {
   EndpointPosition,
   PortLayoutResult,

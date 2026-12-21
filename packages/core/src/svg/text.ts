@@ -92,13 +92,7 @@ const SHAPE_TEXT_BOX: Readonly<
   cards: computeCardsTextBox,
 }
 
-function computeTextBox(part: PlannedPart): TextBox {
-  const { rect, shape } = part
-  if (shape === 'plate' && part.plane) {
-    return computePlateTextBox(rect, Boolean(part.note))
-  }
-  const builder = SHAPE_TEXT_BOX[shape]
-  if (builder) return builder(rect)
+function defaultTextBox(rect: Rect): TextBox {
   return {
     x: rect.x + 6,
     y: rect.y + 4,
@@ -106,6 +100,21 @@ function computeTextBox(part: PlannedPart): TextBox {
     h: Math.max(10, rect.h - 8),
     centerY: rect.y + rect.h / 2,
   }
+}
+
+function resolveShapeBoxBuilder(
+  part: PlannedPart,
+): ((rect: Rect) => TextBox) | undefined {
+  if (part.shape === 'store' && part.plane) return undefined
+  return SHAPE_TEXT_BOX[part.shape]
+}
+
+function computeTextBox(part: PlannedPart): TextBox {
+  if (isIsoPlate(part)) {
+    return computePlateTextBox(part.rect, Boolean(part.note))
+  }
+  const builder = resolveShapeBoxBuilder(part)
+  return builder ? builder(part.rect) : defaultTextBox(part.rect)
 }
 
 function isIsoPlate(part: PlannedPart): boolean {

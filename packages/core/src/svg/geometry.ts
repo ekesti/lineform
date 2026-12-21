@@ -1,8 +1,7 @@
 /**
  * Pure SVG geometry renderers for all 13 Blueprint part shapes (`box`,
  * `plate`, `store`, `bus`, `chip`, `circle`, `bar`, `label`, `region`,
- * `diamond`, `cards`, `record`, `packet`), 3D extruded isometric cylinders
- * & slabs, and sketch-variant outlines.
+ * `diamond`, `cards`, `record`, `packet`) and sketch-variant outlines.
  */
 
 import type {
@@ -12,9 +11,8 @@ import type {
   Point,
   Rect,
 } from '../ir/index.ts'
-import type { IsoCylinderMetrics } from '../route/geom.ts'
-import { computeIsoCylinderMetrics } from '../route/geom.ts'
 import { escapeXml, fmt } from './escape.ts'
+import { isoCornerRadius } from './iso.ts'
 import {
   sketchCircle,
   sketchHatch,
@@ -75,234 +73,42 @@ function renderClippedSketchFill(
   return `<clipPath id="${clipId}">${clipShape}</clipPath>${hatch}`
 }
 
-/* ---------- 2D Affine Transform Parser (for 3D Iso Projections) ---------- */
+/* ---------- Store (2D Cylinder & Isometric 2.5D Raised Drum Top) --------- */
 
-type Matrix2D = readonly [number, number, number, number, number, number]
-
-const IDENTITY_MATRIX: Matrix2D = [1, 0, 0, 1, 0, 0]
-
-function mulMatrix(m1: Matrix2D, m2: Matrix2D): Matrix2D {
-  return [
-    m1[0] * m2[0] + m1[2] * m2[1],
-    m1[1] * m2[0] + m1[3] * m2[1],
-    m1[0] * m2[2] + m1[2] * m2[3],
-    m1[1] * m2[2] + m1[3] * m2[3],
-    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
-    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
-  ]
-}
-
-function rotateMatrix(deg: number): Matrix2D {
-  const rad = (deg * Math.PI) / 180
-  const cos = Math.cos(rad)
-  const sin = Math.sin(rad)
-  return [cos, sin, -sin, cos, 0, 0]
-}
-
-function affineMatrix(nums: readonly number[]): Matrix2D {
-  return nums.length >= 6
-    ? [
-        nums[0] as number,
-        nums[1] as number,
-        nums[2] as number,
-        nums[3] as number,
-        nums[4] as number,
-        nums[5] as number,
-      ]
-    : IDENTITY_MATRIX
-}
-
-const MATRIX_PARSERS: Readonly<
-  Record<string, (nums: readonly number[]) => Matrix2D>
-> = {
-  translate: (n) => [1, 0, 0, 1, n[0] ?? 0, n[1] ?? 0],
-  scale: (n) => [n[0] ?? 1, 0, 0, n[1] ?? n[0] ?? 1, 0, 0],
-  rotate: (n) => rotateMatrix(n[0] ?? 0),
-  matrix: affineMatrix,
-}
-
-function tokenToMatrix(name: string, nums: readonly number[]): Matrix2D {
-  const fn = MATRIX_PARSERS[name]
-  return fn ? fn(nums) : IDENTITY_MATRIX
-}
-
-function parsePlaneMatrix(plane: string): Matrix2D {
-  let mat: Matrix2D = IDENTITY_MATRIX
-  const re = /([a-zA-Z]+)\(([^)]+)\)/g
-  let match = re.exec(plane)
-  while (match !== null) {
-    const name = match[1] ?? ''
-    const nums = (match[2] ?? '')
-      .trim()
-      .split(/[\s,]+/)
-      .map(Number)
-    mat = mulMatrix(mat, tokenToMatrix(name, nums))
-    match = re.exec(plane)
+function renderIsoStoreFill(
+  part: PlannedPart,
+  ctx: GeometryContext,
+  r: number,
+  rand: () => number,
+): string {
+  const { x, y, w, h } = part.rect
+  if (ctx.variant.handDrawn && part.fill === 'hatch') {
+    const clipId = `${ctx.prefix}-clip-${sanitizeClipKey(part.key)}`
+    const shape = `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" />`
+    return renderClippedSketchFill(
+      clipId,
+      shape,
+      part.rect,
+      part.accent,
+      rand,
+    )
   }
-  return mat
+  const pat = patternUrl(part.fill, ctx.prefix)
+  return pat
+    ? `<rect class="bp-fill" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" fill="${pat}" />`
+    : ''
 }
 
-function projectPoint(mat: Matrix2D, u: number, v: number): Point {
-  return [
-    mat[0] * u + mat[2] * v + mat[4],
-    mat[1] * u + mat[3] * v + mat[5],
-  ]
-}
-
-/**
- * Parses an SVG `transform` string (`translate`, `matrix`, `scale`,
- * `rotate`) into a point projector `(u, v) => [screenX, screenY]`.
- */
-export function parsePlaneTransform(
-  plane: string,
-): (u: number, v: number) => Point {
-  const mat = parsePlaneMatrix(plane)
-  return (u: number, v: number): Point => projectPoint(mat, u, v)
-}
-
-/* ---------- 3D Extruded Isometric Cylinder (`store` in iso mode) --------- */
-
-function isoCylinderMetrics(part: PlannedPart): IsoCylinderMetrics {
-  return computeIsoCylinderMetrics(
-    part.rect,
-    part.label,
-    parsePlaneTransform(part.plane ?? ''),
-  )
-}
-
-/**
- * Renders a true vertical 3D screen-space isometric cylinder for `store`
- * parts in isometric scenes (elliptical top cap lifted along `-Y`, vertical
- * walls, curved bottom arc, clipped hatch fill, and un-skewed label).
- */
-export function renderIsoStore3D(
+function renderIsoStoreTopFace(
   part: PlannedPart,
   ctx: GeometryContext,
   rand: () => number,
 ): string {
-  const { cx, topY, botY, rx, ry } = isoCylinderMetrics(part)
-  const lx = cx - rx
-  const rgtX = cx + rx
-  const body = [
-    `M ${fmt(lx)} ${fmt(topY)}`,
-    `A ${fmt(rx)} ${fmt(ry)} 0 0 1 ${fmt(rgtX)} ${fmt(topY)}`,
-    `V ${fmt(botY)}`,
-    `A ${fmt(rx)} ${fmt(ry)} 0 0 1 ${fmt(lx)} ${fmt(botY)}`,
-    'Z',
-  ].join(' ')
-  const pat = patternUrl(part.fill, ctx.prefix)
-  const clipRect: Rect = {
-    x: lx,
-    y: topY - ry,
-    w: rx * 2,
-    h: botY - topY + ry * 2,
-  }
-  const clipId = `${ctx.prefix}-clip-${sanitizeClipKey(part.key)}`
-  const fillEl =
-    ctx.variant.handDrawn && part.fill === 'hatch'
-      ? renderClippedSketchFill(
-          clipId,
-          `<path d="${body}" />`,
-          clipRect,
-          part.accent,
-          rand,
-        )
-      : pat
-        ? `<path class="bp-fill" d="${body}" fill="${pat}" />`
-        : ''
-  const topCap = `<ellipse class="bp-face bp-iso-cyl-top" cx="${fmt(cx)}" cy="${fmt(topY)}" rx="${fmt(rx)}" ry="${fmt(ry)}" />`
-  const rim = `<path class="bp-store-cap" d="M ${fmt(lx)} ${fmt(topY)} A ${fmt(rx)} ${fmt(ry)} 0 0 0 ${fmt(rgtX)} ${fmt(topY)}" />`
-  const wallTop = topY + ry
-  const wallBottom = botY + ry * 0.6
-  const wallH = Math.max(16, wallBottom - wallTop)
-  const words = renderWordsInBox(
-    part.label,
-    part.note,
-    {
-      x: lx + 4,
-      y: wallTop,
-      w: Math.max(12, rx * 2 - 8),
-      h: wallH,
-      centerY: wallTop + wallH / 2,
-    },
-    'center',
-  )
-  return `<path class="bp-face bp-iso-cyl-body" d="${body}" />${fillEl}${topCap}${rim}${words}`
-}
-
-/* ---------- 3D Isometric Extruded Slabs (plates & iso boxes) ------------- */
-
-const ISO_SLAB_RADIUS = 6
-
-function unitXGradient(mat: Matrix2D): Point {
-  const [a, , c] = mat
-  const len = Math.hypot(a, c)
-  return len > 1e-6 ? [a / len, c / len] : [1, 0]
-}
-
-function extremeCorner(
-  rect: Rect,
-  r: number,
-  signA: number,
-  signC: number,
-): Point {
-  const uc = signA >= 0 ? rect.x + rect.w - r : rect.x + r
-  const vc = signC >= 0 ? rect.y + rect.h - r : rect.y + r
-  return [uc, vc]
-}
-
-function isoSlabTangents(
-  rect: Rect,
-  mat: Matrix2D,
-  r: number,
-): { readonly left: Point; readonly right: Point } {
-  const [gx, gy] = unitXGradient(mat)
-  const [minUc, minVc] = extremeCorner(rect, r, -mat[0], -mat[2])
-  const [maxUc, maxVc] = extremeCorner(rect, r, mat[0], mat[2])
-  return {
-    left: projectPoint(mat, minUc - r * gx, minVc - r * gy),
-    right: projectPoint(mat, maxUc + r * gx, maxVc + r * gy),
-  }
-}
-
-function isoSlabWallPath(left: Point, right: Point, drop: number): string {
-  return [
-    `M ${fmt(left[0])} ${fmt(left[1])}`,
-    `L ${fmt(right[0])} ${fmt(right[1])}`,
-    `V ${fmt(right[1] + drop)}`,
-    `L ${fmt(left[0])} ${fmt(left[1] + drop)}`,
-    'Z',
-  ].join(' ')
-}
-
-function isoSlabEdgePath(left: Point, right: Point, drop: number): string {
-  return `M ${fmt(left[0])} ${fmt(left[1])} V ${fmt(left[1] + drop)} M ${fmt(right[0])} ${fmt(right[1])} V ${fmt(right[1] + drop)}`
-}
-
-/**
- * Renders the 3D extruded slab beneath any isometric part (`plate` or
- * `box`) that carries `part.plane` and `part.drop`, matching the top face's
- * rounded corner radius (`rx="6"`) with tangent-continuous vertical side
- * walls and zero sharp corner protrusions.
- */
-export function renderIsoSlab(part: PlannedPart): string {
-  if (!part.plane || !part.drop) return ''
   const { x, y, w, h } = part.rect
-  const r = Math.min(ISO_SLAB_RADIUS, w / 2, h / 2)
-  const mat = parsePlaneMatrix(part.plane)
-  const { left, right } = isoSlabTangents(part.rect, mat, r)
-  const bottom = [
-    `<g transform="translate(0 ${fmt(part.drop)})">`,
-    `<g transform="${escapeXml(part.plane)}">`,
-    `<rect class="bp-slab" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" />`,
-    '</g></g>',
-  ].join('')
-  const wall = `<path class="bp-slab-wall" d="${isoSlabWallPath(left, right, part.drop)}" />`
-  const edges = `<path class="bp-slab-edge" d="${isoSlabEdgePath(left, right, part.drop)}" />`
-  return `${bottom}${wall}${edges}`
+  const r = isoCornerRadius(part)
+  const fillEl = renderIsoStoreFill(part, ctx, r, rand)
+  return `<rect class="bp-face" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}" />${fillEl}`
 }
-
-/* ---------- 2D Store (Cylinder) ------------------------------------------ */
 
 function storeOutlinePath(rect: Rect): {
   readonly body: string
@@ -329,6 +135,7 @@ function renderStoreGeometry(
   ctx: GeometryContext,
   rand: () => number,
 ): string {
+  if (part.plane) return renderIsoStoreTopFace(part, ctx, rand)
   const { body, cap } = storeOutlinePath(part.rect)
   const pat = patternUrl(part.fill, ctx.prefix)
   const fillEl = pat
@@ -849,8 +656,8 @@ const SPECIAL_SHAPES: Readonly<
 }
 
 /**
- * Renders the geometry body for any non-label {@link PlannedPart} (excluding
- * 3D isometric `store` cylinders, which render directly in screen space).
+ * Renders the plane-local geometry body for any non-label
+ * {@link PlannedPart}.
  */
 export function renderShapeBody(
   part: PlannedPart,

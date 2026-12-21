@@ -22,6 +22,7 @@ import type {
 } from '#src/ir/index.ts'
 
 import {
+  ISO_STORE_LIFT,
   UNIT,
   distance,
   isoPoint,
@@ -79,7 +80,14 @@ function isPoint(value: EndpointRef | Point): value is Point {
  */
 export function partScreenRect(part: PlannedPart, origin: Point): Rect {
   if (!part.plane) return part.rect
-  return isoScreenRect(part.rect, part.z ?? 0, origin, part.drop ?? 0)
+  const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
+  return isoScreenRect(
+    part.rect,
+    part.z ?? 0,
+    origin,
+    part.drop ?? 0,
+    liftPx,
+  )
 }
 
 function resolveRefOnPart(
@@ -536,7 +544,8 @@ function isoDiamondAnchor(
   side: NoteSide,
   origin: Point,
 ): Point {
-  const z = part.z ?? 0
+  const lift = part.shape === 'store' ? ISO_STORE_LIFT : 0
+  const z = (part.z ?? 0) + lift
   const x0 = part.rect.x / UNIT
   const y0 = part.rect.y / UNIT
   const x1 = (part.rect.x + part.rect.w) / UNIT
