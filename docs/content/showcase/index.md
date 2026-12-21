@@ -62,47 +62,53 @@ step "3. Async Fanout" focus=[core.api, core.events, core.worker, data.pg] wires
 
 ## Exploded 2.5D Isometric Architecture Stack
 
-Demonstrates Lineform's unified 2.5D isometric projection across 4 stacked planes (`projection iso`), rounded slab extrusions, interior fill textures (`dots`, `grid`, `hatch`), and z-ordered vertical risers:
+Demonstrates Lineform's unified 2.5D isometric projection across 5 stacked planes (`projection iso`), rounded slab extrusions, interior fill textures (`dots`, `grid`, `hatch`), right-aligned callout notes, and z-ordered vertical risers:
 
 ```lineform inspector
 title "Layered Graphics & UI Architecture"
 projection iso
 
-stack dz=2.5 {
-  plate app "Application" fill=none detail="Composes any public layer"
-  plate kit "L3 · kit/*" fill=dots color=blue detail="Public imports only — zero internal/*"
-  plate ui "L2 · ui · ui/uitest" fill=grid color=cyan detail="Retained arena, scopes, layout, segments"
-  plate motion "L1 · motion · runtime" accent detail="ChannelBank, HitIndex, DirtyGrid, Pacer"
-  plate gpu "L0 · gfx/* · gpu/*" fill=hatch color=green detail="GPUScene, RDGCompiler, Metal/VK/D3D12/SW"
+stack dz=3.2 {
+  plate gpu "L0 · gfx/* · gpu/*" size=[9, 7] fill=hatch color=green detail="GPUScene, RDGCompiler, Metal/VK/D3D12/SW"
+  plate motion "L1 · motion · runtime" size=[9, 7] accent detail="ChannelBank, HitIndex, DirtyGrid, Pacer"
+  plate ui "L2 · ui · ui/uitest" size=[9, 7] fill=grid color=cyan detail="Retained arena, scopes, layout, segments"
+  plate kit "L3 · kit/*" size=[9, 7] fill=dots color=blue detail="Public imports only — zero internal/*"
+  plate app "Application" size=[9, 7] fill=none detail="Composes any public layer"
 }
 
 app -> kit
 kit -> ui
 ui -> motion
 motion -> gpu
+
+note app "Composes any public layer" side=e
+note kit "Public imports only — zero internal/*" side=e
+note ui "Retained arena, scopes, layout, segments" side=e
+note motion "ChannelBank, HitIndex, DirtyGrid, Pacer" side=e
+note gpu "GPUScene, RDGCompiler, Metal/VK/D3D12/SW" side=e
 ```
 
 ## Nested 2D Layouts Inside Isometric Plates
 
-Combines `projection iso` with nested `row` layouts and `store` cylinders projected seamlessly onto elevated `plate` surfaces:
+Combines `projection iso` with nested `row` layouts and `store` cylinders projected seamlessly onto elevated `plate` surfaces with automatic vertical clearance:
 
 ```lineform inspector
 title "Exploded Compute & Storage Topology"
 projection iso
 
-stack dz=3.4 {
+stack {
+  plate storage "Storage Plane" color=blue {
+    row gap=1.8 {
+      pg: store "Postgres" fill=hatch color=yellow detail="Primary relational database"
+      obj: store "Object Store" color=green detail="Immutable media & artifact buckets"
+    }
+  }
   plate compute "Compute Plane" accent {
     row gap=1.6 {
       web: box "Web SSR" accent detail="Edge-rendered SvelteKit application"
       jobs: box "Background Jobs" color=cyan detail="Scheduled & event-driven workers"
     }
     web -> jobs
-  }
-  plate storage "Storage Plane" color=blue {
-    row gap=1.8 {
-      pg: store "Postgres" fill=hatch color=yellow detail="Primary relational database"
-      obj: store "Object Store" color=green detail="Immutable media & artifact buckets"
-    }
   }
 }
 

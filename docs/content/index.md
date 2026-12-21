@@ -122,19 +122,19 @@ columns = 2
 title "Compute & Storage Stack"
 projection iso
 
-stack dz=3.2 {
+stack {
+  plate storage "Storage Plane" color=blue {
+    row gap=1.8 {
+      pg: store "Postgres" fill=hatch color=yellow
+      obj: store "Object Store" color=green
+    }
+  }
   plate compute "Compute Plane" accent {
     row gap=1.5 {
       web: box "Web SSR" accent
       jobs: box "Workers" color=cyan
     }
     web -> jobs
-  }
-  plate storage "Storage Plane" color=blue {
-    row gap=1.8 {
-      pg: store "Postgres" fill=hatch color=yellow
-      obj: store "Object Store" color=green
-    }
   }
 }
 
@@ -173,19 +173,19 @@ if (result.ok) {
 title "Compute & Storage Stack"
 projection iso
 
-stack dz=3.2 {
+stack {
+  plate storage "Storage Plane" color=blue {
+    row gap=1.8 {
+      pg: store "Postgres" fill=hatch color=yellow
+      obj: store "Object Store" color=green
+    }
+  }
   plate compute "Compute Plane" accent {
     row gap=1.5 {
       web: box "Web SSR" accent
       jobs: box "Workers" color=cyan
     }
     web -> jobs
-  }
-  plate storage "Storage Plane" color=blue {
-    row gap=1.8 {
-      pg: store "Postgres" fill=hatch color=yellow
-      obj: store "Object Store" color=green
-    }
   }
 }
 

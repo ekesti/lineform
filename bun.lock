@@ -16,7 +16,7 @@
     "docs": {
       "name": "@lineform/docs",
       "devDependencies": {
-        "@ekesti/prophecy": "^0.2.0",
+        "@ekesti/prophecy": "^0.2.1",
       },
     },
     "packages/lineform": {
@@ -46,7 +46,7 @@
   "packages": {
     "@comark/svelte": ["@comark/svelte@0.10.1", "", { "dependencies": { "comark": "0.10.1" }, "peerDependencies": { "svelte": "^5.57.1" } }, "sha512-+G/62mbHJrVQ/ZKeVFd9dew0WYiKbEHcqWYge17bYeEcgRWfZRZ31Cu76+YZg1olsVz0MC6W2bOgV2wkjtFsGg=="],
 
-    "@ekesti/prophecy": ["@ekesti/prophecy@0.2.0", "", { "dependencies": { "@comark/svelte": "^0.10.0", "@lineform/svelte": "^0.1.0", "@lucide/svelte": "^1.90.0", "@sveltejs/kit": "^3.5.2", "@sveltejs/vite-plugin-svelte": "^7.3.3", "beautiful-mermaid": "^1.1.3", "comark": "^0.10.0", "limn-hl": "^0.9.0", "lineform": "^0.1.0", "smol-toml": "^1.9.1", "svelte": "^5.60.2", "vertin": "^0.4.0", "vite": "^8.4.2", "zod": "^4.6.7" }, "bin": { "prophecy": "bin/prophecy.js" } }, "sha512-DCWBHcHFa32xaes/UO4WaifbNaV1AqFc2KTJMLzKuWgkPqMkjszI+UMXTEI7aypSMTNKUmmAZFy+he/a6S4kzg=="],
+    "@ekesti/prophecy": ["@ekesti/prophecy@0.2.1", "", { "dependencies": { "@comark/svelte": "^0.10.0", "@lineform/svelte": "^0.1.0", "@lucide/svelte": "^1.90.0", "@sveltejs/kit": "^3.5.2", "@sveltejs/vite-plugin-svelte": "^7.3.3", "beautiful-mermaid": "^1.1.3", "comark": "^0.10.0", "limn-hl": "^0.9.0", "lineform": "^0.1.0", "smol-toml": "^1.9.1", "svelte": "^5.60.2", "vertin": "^0.4.0", "vite": "^8.4.2", "zod": "^4.6.7" }, "bin": { "prophecy": "bin/prophecy.js" } }, "sha512-hcablNJSo9fUZmnD9taE17zip8B7leRi4NKGAZ6KjT5fJdEY91m9Bpn5H/QR6AKa3szJBc63sm+yd6+vvp9BdA=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 

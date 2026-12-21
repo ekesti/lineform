@@ -153,19 +153,18 @@ sequence gap=2.6 {
 
 ## Exploded Isometric Stacks: `stack`
 
-Enable `projection iso` with a `stack` container to project stacked `plate` layers (and any nested 2D `row`/`col`/`grid` inside each plate!) through Lineform's unified 2.5D isometric transform, complete with rounded slab extrusions and z-ordered vertical risers:
+Enable `projection iso` with a `stack` container to project stacked `plate` layers (and any nested 2D `row`/`col`/`grid` inside each plate!) through Lineform's unified 2.5D isometric transform, complete with rounded slab extrusions and z-ordered vertical risers. Plates stack **bottom-to-top** (`z = 0, dz, 2·dz, …`), and omitting `dz` automatically computes non-overlapping clearance for nested children:
 
 ```lineform
 title "Exploded Engine Stack"
 projection iso
 
-stack dz=2.8 {
-  plate app "Application" accent {
+stack {
+  plate gfx "GPU Backend" color=green {
     row gap=1.2 {
-      views: box "Views" accent
-      state: box "State" color=cyan
+      scene: store "Scene Graph" fill=hatch color=green
+      rdg: box "Render DAG" color=yellow
     }
-    views -> state
   }
   plate runtime "Layout & Motion" color=blue {
     row gap=1.2 {
@@ -173,11 +172,12 @@ stack dz=2.8 {
       springs: box "Springs" color=magenta
     }
   }
-  plate gfx "GPU Backend" color=green {
+  plate app "Application" accent {
     row gap=1.2 {
-      scene: store "Scene Graph" fill=hatch color=green
-      rdg: box "Render DAG" color=yellow
+      views: box "Views" accent
+      state: box "State" color=cyan
     }
+    views -> state
   }
 }
 
