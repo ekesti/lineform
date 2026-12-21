@@ -1,0 +1,15 @@
+{
+  "name": "@lineform/docs",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "prophecy dev",
+    "build": "prophecy build",
+    "preview": "prophecy preview",
+    "check": "prophecy check --strict"
+  },
+  "devDependencies": {
+    "@ekesti/prophecy": "^0.2.0"
+  }
+}

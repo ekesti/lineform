@@ -1,0 +1,7 @@
+#:schema ../node_modules/@ekesti/prophecy/schema/collection.schema.json
+preset = "docs"
+title = "Reference"
+last_updated = true
+
+[order]
+"." = ["core-api", "svelte-api"]

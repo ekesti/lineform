@@ -3,13 +3,17 @@
   "private": true,
   "license": "MIT",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "docs"
   ],
   "type": "module",
   "scripts": {
     "build": "bun run --filter lineform build && bun run --filter @lineform/svelte build",
     "check": "bun run --filter '*' check",
-    "test": "bun run --filter '*' test",
+    "test": "bun run --filter lineform test && bun run --filter @lineform/svelte test",
+    "docs:dev": "bun run --filter @lineform/docs dev",
+    "docs:build": "bun run --filter @lineform/docs build",
+    "docs:check": "bun run --filter @lineform/docs check",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "lint": "oxlint",
@@ -24,6 +28,8 @@
     "typescript": "npm:typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2"
   },
   "overrides": {
+    "@lineform/svelte": "workspace:*",
+    "lineform": "workspace:*",
     "typescript": "$typescript"
   },
   "packageManager": "bun@1.4.5"

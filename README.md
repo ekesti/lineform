@@ -134,7 +134,7 @@ inside `manual`, etc.):
   (`right_of`, `left_of`, `above`, `below`, `between`), and `nudge`.
 
 Shapes: `box` · `plate` · `store` · `bus` · `chip` · `circle` · `diamond` ·
-`cards` · `record` · `packet` · `state` · `bar` · `region` · `label`.
+`cards` · `record` · `packet` · `bar` · `region` · `label`.
 
 ### Variants & Themes
 

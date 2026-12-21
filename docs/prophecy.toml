@@ -1,0 +1,66 @@
+#:schema ./node_modules/@ekesti/prophecy/schema/prophecy.schema.json
+prophecy = 1
+
+[site]
+id = "lineform-docs"
+logo = { svg = "/lineform.svg", tint = "currentColor" }
+title = "Lineform"
+description = "A schematic engine and DSL for composable 2D and isometric technical diagrams."
+
+[[site.social]]
+label = "Ekesti"
+href = "https://ekesti.com"
+
+[[nav]]
+to = "guides"
+
+[[nav]]
+to = "reference"
+
+[[nav]]
+to = "showcase"
+
+[repo]
+url = "https://github.com/ekesti/lineform"
+branch = "main"
+dir = "docs"
+
+[theme]
+scheme = "auto"
+accent = "#4C7663"
+accent_dark = "#7DAD96"
+
+[vars]
+version = "0.1.0"
+
+[footer]
+note = "© 2026 Ekesti Labs · Published under MIT."
+
+[[footer.groups]]
+title = "Guides"
+links = [
+  { label = "Getting Started", to = "/guides" },
+  { label = "DSL & Authoring", to = "/guides/dsl" },
+  { label = "Composable Layouts", to = "/guides/layouts" },
+  { label = "Variants & Themes", to = "/guides/themes-and-variants" },
+  { label = "Interactivity & Svelte 5", to = "/guides/interactivity" },
+  { label = "Diagnostics & Agents", to = "/guides/diagnostics" },
+]
+
+[[footer.groups]]
+title = "Reference"
+links = [
+  { label = "Shapes & Attributes", to = "/reference" },
+  { label = "Core TypeScript API", to = "/reference/core-api" },
+  { label = "Svelte 5 API", to = "/reference/svelte-api" },
+  { label = "Visual Showcase", to = "/showcase" },
+]
+
+[[footer.groups]]
+title = "Resources"
+links = [
+  { label = "GitHub Repository", to = "https://github.com/ekesti/lineform" },
+  { label = "Releases", to = "https://github.com/ekesti/lineform/releases" },
+  { label = "Prophecy Framework", to = "https://github.com/ekesti/prophecy" },
+  { label = "Ekesti", to = "https://ekesti.com" },
+]

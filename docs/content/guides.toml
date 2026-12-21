@@ -1,0 +1,15 @@
+#:schema ../node_modules/@ekesti/prophecy/schema/collection.schema.json
+preset = "docs"
+title = "Guides"
+last_updated = true
+
+[order]
+"." = [
+  "---Fundamentals---",
+  "dsl",
+  "layouts",
+  "---Styling & Interaction---",
+  "themes-and-variants",
+  "interactivity",
+  "diagnostics",
+]
