@@ -20,8 +20,10 @@ export const BLUEPRINT_CSS = `
   --_overlay-fg: var(--bp-overlay-fg, #f4f4f5);
   --_font: var(--bp-font, ui-sans-serif, system-ui, sans-serif);
   --_mono: var(--bp-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  --_dur: var(--bp-dur, 180ms);
-  --_ease: var(--bp-ease, cubic-bezier(0.2, 0.9, 0.3, 1));
+  --_dur: var(--bp-dur, 220ms);
+  --_dur-in: var(--bp-dur-in, 220ms);
+  --_dur-out: var(--bp-dur-out, 340ms);
+  --_ease: var(--bp-ease, cubic-bezier(0.22, 1, 0.36, 1));
   --bp-line: color-mix(in oklab, var(--_ink) 78%, var(--_paper));
   --bp-soft: color-mix(in oklab, var(--_ink) 45%, var(--_paper));
   --bp-minor: color-mix(in oklab, var(--_ink) 6%, transparent);
@@ -38,6 +40,7 @@ export const BLUEPRINT_CSS = `
   font-family: var(--_font);
 }
 
+.bp-fs-canvas .bp-svg,
 .bp-fs-stage .bp-svg {
   max-width: none;
   max-height: none;
@@ -280,9 +283,6 @@ export const BLUEPRINT_CSS = `
   stroke-width: calc(1.25 * var(--bp-sw));
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition:
-    stroke var(--_dur) var(--_ease),
-    opacity var(--_dur) var(--_ease);
 }
 
 .bp-wire.is-accent .bp-draw,
@@ -362,9 +362,6 @@ export const BLUEPRINT_CSS = `
   stroke-width: calc(1.25 * var(--bp-sw));
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition:
-    stroke var(--_dur) var(--_ease),
-    fill var(--_dur) var(--_ease);
 }
 
 .bp-fill {
@@ -827,7 +824,7 @@ export const BLUEPRINT_CSS = `
   text-anchor: end;
 }
 
-/* Interactive states: hover, pin, dim, hidden layers, focus ring */
+/* Interactive states: standalone, interruptible bidirectional transitions */
 .bp-part,
 .bp-group,
 .bp-wire,
@@ -835,10 +832,70 @@ export const BLUEPRINT_CSS = `
 .bp-callout,
 .bp-dim,
 .bp-dim-ext-group,
+.bp-note,
 .bp-mark,
 .bp-lifeline,
 .bp-seq-frame {
-  transition: opacity var(--_dur) var(--_ease);
+  transition:
+    opacity var(--_dur-out) var(--_ease),
+    transform var(--_dur-out) var(--_ease);
+}
+
+.bp-face,
+.bp-part-shape,
+.bp-wire path,
+.bp-wire-path,
+.bp-link path,
+.bp-wire-pill,
+.bp-group-frame,
+.bp-riser-pin,
+.bp-lifeline-rail,
+.bp-callout path,
+.bp-slab,
+.bp-slab-wall,
+.bp-slab-edge,
+.bp-seq-frame-box,
+.bp-seq-frame-tab,
+.bp-seq-frame-div {
+  transition:
+    stroke var(--_dur-out) var(--_ease),
+    stroke-width var(--_dur-out) var(--_ease),
+    fill var(--_dur-out) var(--_ease),
+    fill-opacity var(--_dur-out) var(--_ease),
+    opacity var(--_dur-out) var(--_ease),
+    transform var(--_dur-out) var(--_ease);
+}
+
+.bp-part:is(.is-dim, .is-lit, .is-pinned, .is-hidden-layer),
+.bp-group:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-wire:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-wire-label-group:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-callout:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-dim:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-dim-ext-group:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-note:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-mark:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-lifeline:is(.is-dim, .is-lit, .is-hidden-layer),
+.bp-seq-frame:is(.is-dim, .is-lit, .is-hidden-layer) {
+  transition-duration: var(--_dur-in);
+}
+
+:is(.is-lit, .is-pinned, .is-dim)
+  :is(
+    .bp-face,
+    .bp-part-shape,
+    .bp-draw,
+    .bp-wire-path,
+    .bp-wire-pill,
+    .bp-group-frame,
+    .bp-riser-pin,
+    .bp-lifeline-rail,
+    .bp-slab,
+    .bp-slab-wall,
+    .bp-slab-edge
+  ),
+.bp-callout.is-lit path {
+  transition-duration: var(--_dur-in);
 }
 
 .bp-part {
@@ -880,34 +937,47 @@ export const BLUEPRINT_CSS = `
   pointer-events: none;
 }
 
-/* Scroll-reveal draw-in */
+/* Scroll-reveal draw-in (transition-driven; opacity is never locked by forwards keyframes) */
 .is-armed .bp-draw {
   stroke-dashoffset: 1;
   stroke-dasharray: 1 1;
-  transition: stroke-dashoffset 1100ms var(--_ease)
-    calc(var(--i, 0) * 70ms + 150ms);
+  transition:
+    stroke-dashoffset 1100ms var(--_ease)
+      calc(var(--i, 0) * 70ms + 150ms),
+    stroke var(--_dur-out) var(--_ease),
+    stroke-width var(--_dur-out) var(--_ease),
+    fill-opacity var(--_dur-out) var(--_ease),
+    opacity var(--_dur-out) var(--_ease),
+    transform var(--_dur-out) var(--_ease);
 }
 
 .is-armed .bp-mark.is-orbit .bp-draw {
   stroke-dasharray: 0.006 0.008;
   stroke-dashoffset: 0;
   opacity: 0;
-  transition: opacity 900ms var(--_ease) 300ms;
+  transition:
+    opacity 900ms var(--_ease) 300ms,
+    stroke var(--_dur-out) var(--_ease),
+    stroke-width var(--_dur-out) var(--_ease);
 }
 
 .is-armed .bp-wire.is-dashed .bp-draw {
   stroke-dasharray: 4 3;
   stroke-dashoffset: 0;
   opacity: 0;
-  transition: opacity 600ms var(--_ease) calc(var(--i, 0) * 70ms + 300ms);
+  transition:
+    opacity 600ms var(--_ease) calc(var(--i, 0) * 70ms + 300ms),
+    stroke var(--_dur-out) var(--_ease),
+    stroke-width var(--_dur-out) var(--_ease);
 }
 
 .is-armed .bp-part {
   opacity: 0;
   translate: 0 6px;
   transition:
-    opacity 600ms var(--_ease) calc(var(--i, 0) * 60ms),
-    translate 700ms var(--_ease) calc(var(--i, 0) * 60ms);
+    opacity var(--_dur-out) var(--_ease),
+    translate 650ms var(--_ease) calc(var(--i, 0) * 55ms),
+    transform var(--_dur-out) var(--_ease);
 }
 
 .is-armed.is-iso .bp-part {
@@ -931,6 +1001,28 @@ export const BLUEPRINT_CSS = `
 .is-armed.is-live .bp-part.is-dim,
 .is-armed.is-live.is-iso .bp-part.is-dim {
   opacity: 0.28;
+  transition-duration: var(--_dur-in);
+}
+
+.is-armed.is-live .bp-part:is(.is-lit, .is-pinned, .is-hidden-layer),
+.is-armed.is-live.is-iso .bp-part:is(.is-lit, .is-pinned, .is-hidden-layer) {
+  transition-duration: var(--_dur-in);
+}
+
+.is-armed.is-live .bp-wire:is(.is-lit, .is-dim) .bp-draw {
+  transition:
+    stroke-dashoffset 1100ms var(--_ease)
+      calc(var(--i, 0) * 70ms + 150ms),
+    stroke var(--_dur-in) var(--_ease),
+    stroke-width var(--_dur-in) var(--_ease),
+    fill-opacity var(--_dur-in) var(--_ease),
+    opacity var(--_dur-in) var(--_ease),
+    transform var(--_dur-in) var(--_ease);
+}
+
+.bp-svg.has-focus .bp-part .bp-face,
+.bp-svg.has-focus .bp-part .bp-fill {
+  animation: none;
 }
 
 .bp-svg .is-hidden-layer,
@@ -1038,23 +1130,41 @@ export const BLUEPRINT_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .bp-svg {
     --_dur: 0ms;
+    --_dur-in: 0ms;
+    --_dur-out: 0ms;
   }
   .bp-wire path,
+  .bp-wire-path,
   .bp-link path,
+  .bp-wire-pill,
   .bp-face,
+  .bp-part-shape,
+  .bp-group-frame,
+  .bp-riser-pin,
+  .bp-lifeline-rail,
+  .bp-callout path,
+  .bp-slab,
+  .bp-slab-wall,
+  .bp-slab-edge,
+  .bp-seq-frame-box,
+  .bp-seq-frame-tab,
+  .bp-seq-frame-div,
   .bp-part,
   .bp-group,
+  .bp-wire,
   .bp-wire-label-group,
   .bp-callout,
   .bp-dim,
   .bp-dim-ext-group,
+  .bp-note,
   .bp-mark,
   .bp-lifeline,
   .bp-seq-frame,
   .is-armed .bp-draw,
   .is-armed .bp-mark.is-orbit .bp-draw,
   .is-armed .bp-wire.is-dashed .bp-draw,
-  .is-armed .bp-part {
+  .is-armed .bp-part,
+  .is-armed.is-live .bp-wire:is(.is-lit, .is-dim) .bp-draw {
     transition: none;
   }
   .is-live .bp-pulse,

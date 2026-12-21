@@ -1330,4 +1330,52 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
     expect(BLUEPRINT_CSS).toContain('--bp-info')
     expect(BLUEPRINT_CSS).toContain('--bp-muted')
   })
+
+  test('CSS provides bidirectional interruptible transitions on base classes without locking opacity in forwards keyframes', () => {
+    expect(BLUEPRINT_CSS).toContain('--_dur-in: var(--bp-dur-in, 220ms);')
+    expect(BLUEPRINT_CSS).toContain('--_dur-out: var(--bp-dur-out, 340ms);')
+    expect(BLUEPRINT_CSS).toContain(
+      '--_ease: var(--bp-ease, cubic-bezier(0.22, 1, 0.36, 1));',
+    )
+
+    // Base element classes have explicit bidirectional transitions (not only .is-dim / .is-lit)
+    for (const selector of [
+      '.bp-part,',
+      '.bp-group,',
+      '.bp-wire,',
+      '.bp-wire-label-group,',
+      '.bp-dim,',
+      '.bp-note,',
+      '.bp-mark,',
+      '.bp-lifeline,',
+      '.bp-seq-frame {',
+      '.bp-part-shape,',
+      '.bp-wire-path,',
+      '.bp-wire-pill,',
+    ]) {
+      expect(BLUEPRINT_CSS).toContain(selector)
+    }
+
+    // Crisp enter duration overrides base settle-out duration on active/dim states
+    expect(BLUEPRINT_CSS).toContain('transition-duration: var(--_dur-in);')
+
+    // Scroll-reveal must NEVER trap opacity via animation-fill-mode: forwards or both
+    expect(BLUEPRINT_CSS).not.toMatch(
+      /animation-fill-mode:\s*(forwards|both)/,
+    )
+    expect(BLUEPRINT_CSS).not.toMatch(
+      /animation:\s*[^;]*\b(forwards|both)\b/,
+    )
+
+    // Scroll-reveal .is-armed .bp-part must not leave a stagger delay on opacity
+    const armedPartRule = BLUEPRINT_CSS.match(
+      /\.is-armed \.bp-part\s*\{[^}]*\}/,
+    )?.[0]
+    expect(armedPartRule).toBeDefined()
+    expect(armedPartRule).toContain('opacity var(--_dur-out) var(--_ease),')
+
+    // Reduced motion cleanly zeroes all durations and disables transitions
+    expect(BLUEPRINT_CSS).toContain('--_dur-in: 0ms;')
+    expect(BLUEPRINT_CSS).toContain('--_dur-out: 0ms;')
+  })
 })
