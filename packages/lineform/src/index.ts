@@ -60,7 +60,7 @@ import {
   resolveVariant,
 } from './svg'
 
-export const LINEFORM_VERSION = '0.1.0'
+export const LINEFORM_VERSION = '0.1.1'
 
 export {
   ANSI_COLORS,
