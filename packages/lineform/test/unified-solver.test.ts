@@ -439,6 +439,7 @@ comp.scrollStep -> gpu.draw2 style=signal
     expect(trimBar.rect.y + trimBar.rect.h).toBeLessThanOrEqual(
       idleGroup.rect.y + idleGroup.rect.h + 1,
     )
+    expect(idleGroup.rect.w).toBeGreaterThanOrEqual(240)
     const report = auditSceneCollisions(
       scene.wires,
       scene.parts,

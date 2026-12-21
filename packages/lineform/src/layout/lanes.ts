@@ -31,15 +31,15 @@ const MIN_HEADER_WIDTH = 2
 const AXIS_HEIGHT = 1.5
 const PHASE_HEADER_Y = 0.35
 const PHASE_GUIDE_TOP_Y = 0.95
-const PHASE_ROW_START_Y = 2.0
+const PHASE_ROW_START_Y = 2.45
 const OVERLAY_ONLY_ROW_START_Y = 0.9
 const OVERLAY_TOP_PAD = 0.7
 const OVERLAY_BOT_PAD = 0.45
 const BAR_ROW_GAP = 0.5
 const DEFAULT_BAR_HEIGHT = 1.5
 const MIN_TRACK_WIDTH = 18
-const MAX_TRACK_WIDTH = 42
-const MAX_TOTAL_LANES_WIDTH = 50
+const MAX_TRACK_WIDTH = 46
+const MAX_TOTAL_LANES_WIDTH = 54
 const MIN_LABEL_DRIVE_FRAC = 0.11
 const SEAM_TOLERANCE = 1 / UNIT
 const SEAM_HALF_GAP = 1.5 / UNIT
@@ -256,8 +256,20 @@ function phase_required_track_u(
   return Math.min(maxTrack, snapHalf(pxW / frac / UNIT))
 }
 
+function overlay_required_track_u(
+  overlay: ResolvedShapeNode,
+  span: number,
+  maxTrack: number,
+): number {
+  const frac = bar_span_frac(overlay, span)
+  if (!overlay.label || frac < MIN_LABEL_DRIVE_FRAC) return 0
+  const pxW = estimateTextWidthPx(overlay.label, 12, false) * 1.12 + 32
+  return Math.min(maxTrack, snapHalf(pxW / frac / UNIT))
+}
+
 function max_span_track_u(
   bars: readonly ResolvedShapeNode[],
+  overlays: readonly ResolvedShapeNode[],
   phases: readonly ResolvedLanePhase[] | undefined,
   span: number,
   maxTrack: number,
@@ -266,6 +278,9 @@ function max_span_track_u(
   let target = base
   for (const bar of bars) {
     target = Math.max(target, bar_required_track_u(bar, span, maxTrack))
+  }
+  for (const ov of overlays) {
+    target = Math.max(target, overlay_required_track_u(ov, span, maxTrack))
   }
   for (const phase of phases ?? []) {
     target = Math.max(target, phase_required_track_u(phase, span, maxTrack))
@@ -278,6 +293,7 @@ function compute_track_width(
   ticks: readonly string[] | undefined,
   headerW: number,
   bars: readonly ResolvedShapeNode[],
+  overlays: readonly ResolvedShapeNode[],
   span: number,
 ): number {
   const offset = headerW > 0 ? headerW + HEADER_GAP : 0
@@ -288,6 +304,7 @@ function compute_track_width(
   )
   const target = max_span_track_u(
     bars,
+    overlays,
     node.phases,
     span,
     maxTrack,
@@ -655,6 +672,7 @@ function non_empty_list<T>(items: readonly T[]): readonly T[] | undefined {
 function build_lanes_scale(
   node: ResolvedContainerNode,
   rows: readonly ResolvedNode[],
+  overlays: readonly ResolvedShapeNode[],
 ): { readonly scale: _Scale; readonly headerW: number } {
   const bars: ResolvedShapeNode[] = []
   collect_bars(node, bars)
@@ -666,7 +684,14 @@ function build_lanes_scale(
   const span = Math.max(0.001, domainMax - domainMin)
   const headerW = measure_header_width(rows)
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = compute_track_width(node, node.ticks, headerW, bars, span)
+  const trackW = compute_track_width(
+    node,
+    node.ticks,
+    headerW,
+    bars,
+    overlays,
+    span,
+  )
   return { scale: { domainMin, span, trackX, trackW }, headerW }
 }
 
@@ -692,7 +717,7 @@ export function measureLanes(
 ): MeasuredNode {
   const gap = node.gap ?? DEFAULT_LANE_GAP
   const { rows, overlays } = partition_lanes_children(node.children)
-  const { scale, headerW } = build_lanes_scale(node, rows)
+  const { scale, headerW } = build_lanes_scale(node, rows, overlays)
   const pairGaps = buildLabeledPairGaps(rows, ctx.wires, false)
   const startY = lanes_row_start_y(
     Boolean(node.phases?.length),
@@ -740,7 +765,14 @@ export function measureStandaloneLane(
   const span = Math.max(0.001, domainMax - domainMin)
   const headerW = lane_header_width_u(node.label)
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = compute_track_width(node, undefined, headerW, bars, span)
+  const trackW = compute_track_width(
+    node,
+    undefined,
+    headerW,
+    bars,
+    [],
+    span,
+  )
   const scale: _Scale = { domainMin, span, trackX, trackW }
   const { children, height } = place_lane_children(node, scale, ctx)
   const header = build_lane_header(node, 0, height, headerW)
