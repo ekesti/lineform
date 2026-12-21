@@ -347,13 +347,17 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
       join(import.meta.dir, '../src/fullscreen-modal.svelte'),
       'utf8',
     )
-    expect(source).toContain('background-color: var(--_paper);')
+    expect(source).toContain(
+      'background-color: color-mix(in oklab, var(--_paper) 78%, transparent);',
+    )
+    expect(source).toContain('backdrop-filter: blur(14px);')
+    expect(source).toContain('-webkit-backdrop-filter: blur(14px);')
     expect(source).toContain('linear-gradient(to right, var(--_grid-major)')
     expect(source).toContain('transition:expandAndRotate')
     expect(source).not.toContain('.bp-fs-stage')
+    expect(source).not.toContain('box-shadow:')
     const canvasRule = source.match(/\.bp-fs-canvas\s*\{[^}]*\}/)?.[0] ?? ''
     expect(canvasRule).not.toContain('border:')
-    expect(canvasRule).not.toContain('box-shadow:')
     expect(canvasRule).not.toContain('border-radius:')
   })
 

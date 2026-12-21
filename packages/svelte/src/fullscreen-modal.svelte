@@ -421,7 +421,7 @@
     position: fixed;
     inset: 0;
     z-index: 0;
-    background-color: var(--_paper);
+    background-color: color-mix(in oklab, var(--_paper) 78%, transparent);
     background-image:
       linear-gradient(to right, var(--_grid-major) 1px, transparent 1px),
       linear-gradient(to bottom, var(--_grid-major) 1px, transparent 1px),
@@ -433,6 +433,8 @@
       20px 20px,
       20px 20px;
     background-position: center center;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
   }
 
   .bp-fs-badge,
@@ -442,12 +444,12 @@
     z-index: 2;
     display: inline-flex;
     align-items: center;
-    border: 1px solid color-mix(in oklab, var(--_border) 88%, transparent);
+    border: 1px solid var(--_border);
     border-radius: 999px;
-    background: color-mix(in oklab, var(--_paper) 82%, transparent);
+    background: color-mix(in oklab, var(--_paper) 84%, transparent);
     backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     color: var(--_ink);
-    box-shadow: 0 2px 12px color-mix(in oklab, var(--_ink) 8%, transparent);
   }
 
   .bp-fs-badge {
