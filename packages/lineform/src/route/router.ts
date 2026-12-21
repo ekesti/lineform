@@ -38,6 +38,8 @@ import type { EndpointPosition, ResolvedWireEnds } from './ports'
 import { pick_upper_part, planRiser } from './riser'
 import type { PlacedRiser } from './riser'
 import { solvePlanWireCollisions } from './solver'
+import { computeSharedTrunks } from './trunk'
+import type { SharedTrunkPlan } from './trunk'
 
 /**
  * Input for standalone {@link routeWire} routing.
@@ -386,6 +388,7 @@ interface _RoutingState {
   readonly placedRisers: PlacedRiser[]
   readonly sideUsage: Map<string, number>
   readonly parallelMeta: ReadonlyMap<string, _ParallelMeta>
+  readonly sharedTrunks: ReadonlyMap<string, SharedTrunkPlan>
   readonly chromeObstacles: readonly Rect[]
   readonly groupLabelObstacles: readonly Rect[]
 }
@@ -825,6 +828,48 @@ function build_routed_multi_side_wire(
   )
 }
 
+function trunk_label_segment(plan: SharedTrunkPlan): readonly Point[] {
+  const { points, role } = plan
+  if (points.length < 4) return points
+  return role === 'from' ? points.slice(-2) : points.slice(0, 2)
+}
+
+function plan_shared_trunk_wire(
+  wire: ResolvedWire,
+  plan: SharedTrunkPlan,
+  partRects: readonly Rect[],
+  groups: readonly PlannedPart[],
+  state: _RoutingState,
+): PlannedWire {
+  const arm = trunk_label_segment(plan)
+  const labelAt =
+    pickLabelPoint(
+      arm,
+      partRects,
+      wire.label,
+      groups,
+      state.placedPills,
+      state.placedSegments,
+    ) ??
+    pickLabelPoint(
+      plan.points,
+      partRects,
+      wire.label,
+      groups,
+      state.placedPills,
+      state.placedSegments,
+    )
+  return finalize_planned_wire(
+    wire,
+    plan.points,
+    roundedPath(plan.points),
+    labelAt,
+    plan.startSide,
+    plan.endSide,
+    state,
+  )
+}
+
 function build_plan_wire(
   wire: ResolvedWire,
   fromPart: PlannedPart,
@@ -844,6 +889,10 @@ function build_plan_wire(
   }
   if (wire.via?.length) {
     return plan_explicit_via_wire(wire, ends, partRects, ctx.groups, state)
+  }
+  const trunk = state.sharedTrunks.get(wire.id)
+  if (trunk) {
+    return plan_shared_trunk_wire(wire, trunk, partRects, ctx.groups, state)
   }
   return build_routed_multi_side_wire(
     wire,
@@ -906,6 +955,37 @@ function collect_node_badge_rects(parts: readonly PlannedPart[]): Rect[] {
   return out
 }
 
+function init_routing_state(ctx: PlanWiresContext): _RoutingState {
+  const chromeObstacles = collectChromeObstacles(ctx.parts, ctx.groups)
+  const groupLabelObs = [
+    ...ctx.groups.flatMap(groupLabelObstacles),
+    ...collect_node_badge_rects(ctx.parts),
+  ]
+  const sharedTrunks =
+    ctx.iso || ctx.sequenceWireRoutes
+      ? new Map<string, SharedTrunkPlan>()
+      : computeSharedTrunks({
+          wires: ctx.wires,
+          wireEnds: ctx.wireEnds,
+          partMap: ctx.partMap,
+          parts: ctx.parts,
+          groups: ctx.groups,
+          ancestors: ctx.ancestors,
+          chromeObstacles,
+        })
+  return {
+    usedSegments: new Set(),
+    placedSegments: [],
+    placedPills: [],
+    placedRisers: [],
+    sideUsage: new Map(),
+    parallelMeta: build_parallel_meta(ctx.wires),
+    sharedTrunks,
+    chromeObstacles,
+    groupLabelObstacles: groupLabelObs,
+  }
+}
+
 /**
  * Plans all wires in a Lineform scene (multi-side obstacle-avoiding
  * orthogonal & smooth cubic Bézier in plan mode with unified multi-pass
@@ -913,21 +993,7 @@ function collect_node_badge_rects(parts: readonly PlannedPart[]): Rect[] {
  * risers / same-plane projected paths in isometric mode).
  */
 export function planWires(ctx: PlanWiresContext): PlannedWire[] {
-  const chromeObstacles = collectChromeObstacles(ctx.parts, ctx.groups)
-  const groupLabelObs = [
-    ...ctx.groups.flatMap(groupLabelObstacles),
-    ...collect_node_badge_rects(ctx.parts),
-  ]
-  const state: _RoutingState = {
-    usedSegments: new Set(),
-    placedSegments: [],
-    placedPills: [],
-    placedRisers: [],
-    sideUsage: new Map(),
-    parallelMeta: build_parallel_meta(ctx.wires),
-    chromeObstacles,
-    groupLabelObstacles: groupLabelObs,
-  }
+  const state = init_routing_state(ctx)
   const partRects = ctx.parts.map((part) => part.rect)
   const out: PlannedWire[] = []
   for (const wire of ctx.wires) {

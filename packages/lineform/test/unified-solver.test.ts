@@ -331,3 +331,59 @@ app.v2 -> host.proc "frames" style=signal
     expect(report.totalSeverity).toBe(0)
   })
 })
+
+describe('shared-trunk 1-to-N and N-to-1 bus/tree routing', () => {
+  test('merges N-to-1 fan-in and 1-to-N group fan-out onto centered spines outside group borders', () => {
+    const dsl = `
+row gap=2.5 align=center {
+  col gap=1.5 align=stretch {
+    src: box "main.go"
+    lib: box "Etch"
+  }
+  build: box "go build" fill=solid
+  app: box "app" accent
+  group gpu "Picked at startup" {
+    col gap=1 align=stretch {
+      metal: box "Metal 3"
+      d3d: box "Direct3D 12"
+      vk: box "Vulkan 1.3"
+      sw: box "Software" fill=hatch
+    }
+  }
+}
+src.e -> build.w
+lib.e -> build.w
+build.e -> app.w "cross-compile" style=signal
+app.e -> gpu.metal.w style=signal
+app.e -> gpu.d3d.w style=signal
+app.e -> gpu.vk.w style=signal
+app.e -> gpu.sw.w style=dashed
+`
+    const { scene } = compileLineform(dsl)
+    const fanIn = scene.wires.slice(0, 2)
+    expect(fanIn[0]!.points.at(-1)![1]).toBeCloseTo(
+      fanIn[1]!.points.at(-1)![1],
+      1,
+    )
+    expect(fanIn[0]!.points[1]![0]).toBeCloseTo(fanIn[1]!.points[1]![0], 1)
+
+    const fanOut = scene.wires.slice(3)
+    const exitYs = new Set(fanOut.map((w) => Math.round(w.points[0]![1])))
+    expect(exitYs.size).toBe(1)
+    const trunkXs = new Set(
+      fanOut
+        .filter((w) => w.points.length >= 4)
+        .map((w) => Math.round(w.points[1]![0])),
+    )
+    expect(trunkXs.size).toBe(1)
+    const gpuGroup = must(scene.groups[0], 'gpu group')
+    const sharedTrunkX = [...trunkXs][0]!
+    expect(sharedTrunkX).toBeLessThan(gpuGroup.rect.x - 10)
+    const report = auditSceneCollisions(
+      scene.wires,
+      scene.parts,
+      scene.groups,
+    )
+    expect(report.totalSeverity).toBe(0)
+  })
+})

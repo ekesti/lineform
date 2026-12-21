@@ -339,8 +339,8 @@ describe('obstacle-aware orthogonal routing', () => {
   })
 })
 
-describe('port positioning and automatic fan-out', () => {
-  test('fans out multiple wires sharing one side so arrowheads never collide', () => {
+describe('port positioning and shared-trunk fan-out', () => {
+  test('merges homogeneous 1-to-N fan-out onto a shared centered stem and orthogonal trunk', () => {
     const root = container('m', 'manual', [
       shape('hub', 'box', { at: [0, 4], size: [4, 4] }),
       shape('t1', 'box', { at: [10, 0], size: [4, 2] }),
@@ -353,6 +353,37 @@ describe('port positioning and automatic fan-out', () => {
           wire('w1', 'hub', 't1'),
           wire('w2', 'hub', 't2'),
           wire('w3', 'hub', 't3'),
+        ],
+      }),
+    )
+    const startYs = scene.wires.map((w) => w.points[0]?.[1] ?? 0)
+    expect(new Set(startYs).size).toBe(1)
+    const bentTrunks = scene.wires
+      .filter((w) => w.points.length >= 4)
+      .map((w) => w.points[1]?.[0] ?? 0)
+    expect(bentTrunks.length).toBe(2)
+    expect(bentTrunks[0]).toBeCloseTo(bentTrunks[1]!, 1)
+    const report = auditSceneCollisions(
+      scene.wires,
+      scene.parts,
+      scene.groups,
+    )
+    expect(report.totalSeverity).toBe(0)
+  })
+
+  test('fans out distinct-colored wires sharing one side so colors never collide on a stem', () => {
+    const root = container('m', 'manual', [
+      shape('hub', 'box', { at: [0, 4], size: [4, 4] }),
+      shape('t1', 'box', { at: [10, 0], size: [4, 2] }),
+      shape('t2', 'box', { at: [10, 5], size: [4, 2] }),
+      shape('t3', 'box', { at: [10, 10], size: [4, 2] }),
+    ])
+    const scene = layoutLineform(
+      make_analyzed([root], {
+        wires: [
+          wire('w1', 'hub', 't1', { color: 'blue' }),
+          wire('w2', 'hub', 't2', { color: 'green' }),
+          wire('w3', 'hub', 't3', { color: 'yellow' }),
         ],
       }),
     )
@@ -1039,9 +1070,9 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
     expect(fw2End[0]).toBeCloseTo(w2Part.rect.x, 1)
     const along1 = (fw1Start[1] - q.rect.y) / q.rect.h
     const along2 = (fw2Start[1] - q.rect.y) / q.rect.h
-    expect(along1).toBeGreaterThanOrEqual(0.22)
-    expect(along2).toBeLessThanOrEqual(0.78)
-    expect(along1).toBeLessThan(along2)
+    expect(along1).toBeCloseTo(0.5, 2)
+    expect(along2).toBeCloseTo(0.5, 2)
+    expect(fw1.points[1]![0]).toBeCloseTo(fw2.points[1]![0], 1)
 
     const hStart = must(health.points[0], 'hStart')
     const hEnd = must(health.points.at(-1), 'hEnd')

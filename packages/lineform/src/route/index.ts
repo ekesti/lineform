@@ -72,6 +72,7 @@ import {
 import { pickLabelPoint, planRiser, planWires, routeWire } from './router'
 import { solveSceneAttachments } from './scene-audit'
 import { auditSceneCollisions } from './solver'
+import { computeSharedTrunks } from './trunk'
 
 export const ROUTE_ENGINE_VERSION = 1 as const
 
@@ -91,6 +92,7 @@ export {
   collectChromeObstacles,
   collectSceneObstacles,
   computePorts,
+  computeSharedTrunks,
   computeStraightOverlapAlong,
   dimLabelRect,
   dimLineBandRect,

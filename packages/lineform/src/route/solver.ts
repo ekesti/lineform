@@ -98,6 +98,7 @@ export interface SolvePlanWiresInput {
 
 interface _WirePeerGeometry {
   readonly otherSegments: readonly (readonly [Point, Point])[]
+  readonly unrelatedSegments: readonly (readonly [Point, Point])[]
   readonly otherPills: readonly Rect[]
   readonly usedSegments: ReadonlySet<string>
   readonly sideUsage: ReadonlyMap<string, number>
@@ -214,14 +215,36 @@ function record_peer_sides(
   }
 }
 
+function points_coincident(
+  a: Point | undefined,
+  b: Point | undefined,
+): boolean {
+  if (!a || !b) return false
+  return Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1
+}
+
+function shares_trunk_anchor(a: PlannedWire, b: PlannedWire): boolean {
+  const sameSrc =
+    a.ends[0] === b.ends[0] && points_coincident(a.points[0], b.points[0])
+  const sameDst =
+    a.ends[1] === b.ends[1] &&
+    points_coincident(a.points.at(-1), b.points.at(-1))
+  return sameSrc || sameDst
+}
+
 function record_peer_wire(
   wire: PlannedWire,
+  selfWire: PlannedWire | undefined,
   otherSegments: (readonly [Point, Point])[],
+  unrelatedSegments: (readonly [Point, Point])[],
   otherPills: Rect[],
   usedSegments: Set<string>,
   sideUsage: Map<string, number>,
 ): void {
   push_wire_segments(wire.points, otherSegments, usedSegments)
+  if (!selfWire || !shares_trunk_anchor(selfWire, wire)) {
+    push_wire_segments(wire.points, unrelatedSegments, usedSegments)
+  }
   record_peer_sides(wire, sideUsage)
   if (wire.label && wire.labelAt) {
     otherPills.push(wirePillRect(wire.labelAt, wire.label))
@@ -232,7 +255,9 @@ function collect_peer_geometry(
   wires: readonly PlannedWire[],
   skipIndex: number,
 ): _WirePeerGeometry {
+  const selfWire = wires[skipIndex]
   const otherSegments: (readonly [Point, Point])[] = []
+  const unrelatedSegments: (readonly [Point, Point])[] = []
   const otherPills: Rect[] = []
   const usedSegments = new Set<string>()
   const sideUsage = new Map<string, number>()
@@ -241,14 +266,22 @@ function collect_peer_geometry(
     if (i !== skipIndex && w && !w.under) {
       record_peer_wire(
         w,
+        selfWire,
         otherSegments,
+        unrelatedSegments,
         otherPills,
         usedSegments,
         sideUsage,
       )
     }
   }
-  return { otherSegments, otherPills, usedSegments, sideUsage }
+  return {
+    otherSegments,
+    unrelatedSegments,
+    otherPills,
+    usedSegments,
+    sideUsage,
+  }
 }
 
 function count_seg_rect_hits(
@@ -436,7 +469,7 @@ function audit_single_wire(
     )
   const collinearHits = count_collinear_overlaps(
     wire.points,
-    peers.otherSegments,
+    peers.unrelatedSegments,
   )
   const severity =
     partHits * WEIGHT_PART +
