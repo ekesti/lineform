@@ -76,8 +76,10 @@ stack dz=3.2 {
   plate app "Application" size=[9, 7] fill=none detail="Composes any public layer"
 }
 
-app -> kit
+app -> kit style=signal
 kit -> ui
+kit -> motion style=signal color=cyan
+kit -> gpu style=signal color=green
 ui -> motion
 motion -> gpu
 
