@@ -238,14 +238,53 @@ function syncWires(
   }
 }
 
+function groupHasActivePart(
+  groupId: string,
+  activeParts: ReadonlySet<string>,
+): boolean {
+  if (activeParts.has(groupId)) return true
+  const prefix = `${groupId}.`
+  for (const id of activeParts) {
+    if (id.startsWith(prefix)) return true
+  }
+  return false
+}
+
 function syncGroups(
   svgEl: ElementLike,
   snapshot: InteractionSnapshot,
 ): void {
   for (const el of svgEl.querySelectorAll('[data-bp-group]')) {
     const id = el.getAttribute('data-bp-group') ?? ''
+    const lit = groupHasActivePart(id, snapshot.activeParts)
+    el.classList.toggle('is-lit', lit)
+    el.classList.toggle('is-dim', snapshot.dimmed && !lit)
+    syncLayerFlag(el, snapshot.hiddenLayers)
+  }
+}
+
+function syncLifelines(
+  svgEl: ElementLike,
+  snapshot: InteractionSnapshot,
+): void {
+  for (const el of svgEl.querySelectorAll('[data-bp-lifeline]')) {
+    const id = el.getAttribute('data-bp-lifeline') ?? ''
     const lit = snapshot.activeParts.has(id)
     el.classList.toggle('is-lit', lit)
+    el.classList.toggle('is-dim', snapshot.dimmed && !lit)
+    syncLayerFlag(el, snapshot.hiddenLayers)
+  }
+}
+
+function syncFrames(
+  svgEl: ElementLike,
+  snapshot: InteractionSnapshot,
+): void {
+  for (const el of svgEl.querySelectorAll('[data-bp-frame]')) {
+    const id = el.getAttribute('data-bp-frame') ?? ''
+    const lit = snapshot.activeParts.has(id)
+    el.classList.toggle('is-lit', lit)
+    el.classList.toggle('is-dim', snapshot.dimmed && !lit)
     syncLayerFlag(el, snapshot.hiddenLayers)
   }
 }
@@ -273,11 +312,18 @@ export function syncSvgClasses(
   syncParts(svgEl, snapshot)
   syncWires(svgEl, snapshot)
   syncGroups(svgEl, snapshot)
+  syncLifelines(svgEl, snapshot)
+  syncFrames(svgEl, snapshot)
   syncOtherLayers(svgEl, snapshot)
 }
 
 function hasInspectorText(info: InspectorInfo): boolean {
   return Boolean(info.detail ?? info.note ?? info.href)
+}
+
+function hasInspectorMeta(info: InspectorInfo): boolean {
+  if (info.fields && info.fields.length > 0) return true
+  return Boolean(info.tone ?? info.badge ?? info.state)
 }
 
 function hasInspectorRelations(info: InspectorInfo): boolean {
@@ -296,7 +342,11 @@ export function hasInspectorContent(
   info: InspectorInfo | undefined,
 ): info is InspectorInfo {
   if (!info) return false
-  return hasInspectorText(info) || hasInspectorRelations(info)
+  return (
+    hasInspectorText(info) ||
+    hasInspectorMeta(info) ||
+    hasInspectorRelations(info)
+  )
 }
 
 const SKIP_STAGE_TAGS = new Set(['title', 'desc', 'style', 'defs'])

@@ -28,6 +28,7 @@ import {
   syncSvgClasses,
 } from '#src/index.ts'
 import type { ElementLike } from '#src/index.ts'
+import InspectorBar from '#src/inspector-bar.svelte'
 
 class MockElement implements ElementLike {
   readonly classes = new Set<string>()
@@ -164,6 +165,48 @@ lanes ticks=[0, 2, 4] {
     expect(lanesOut.body).toContain('is-bar')
     expect(lanesOut.body).toContain('DNS')
     expect(lanesOut.body).toContain('Run')
+  })
+
+  test('renders sequence, record, packet, and semantic tone diagrams via SSR', () => {
+    const seqOut = render(Blueprint, {
+      props: {
+        source: `
+sequence {
+  app: participant "App" tone=info
+  gpu: participant "GPU" tone=ok badge="v2"
+  app -> gpu "submit"
+  gpu -> gpu "compile"
+  alt "cache hit" {
+    gpu -> app "frame" style=dashed
+  } else "miss" {
+    gpu -> app "fallback" tone=warn style=dashed
+  }
+}
+`,
+      },
+    })
+    expect(seqOut.body).toContain('data-bp-lifeline="app"')
+    expect(seqOut.body).toContain('data-bp-lifeline="gpu"')
+    expect(seqOut.body).toContain('data-bp-frame=')
+    expect(seqOut.body).toContain('tone-info')
+    expect(seqOut.body).toContain('tone-ok')
+    expect(seqOut.body).toContain('cache hit')
+
+    const schemaOut = render(Blueprint, {
+      props: {
+        source: `
+row gap=2 {
+  user: record "User" fields=["id: uuid", "role: enum"] tone=info
+  hdr: packet "Frame" fields=["magic:16", "ver:8", "len:32"] tone=accent
+}
+user.id -> hdr
+`,
+      },
+    })
+    expect(schemaOut.body).toContain('is-record')
+    expect(schemaOut.body).toContain('is-packet')
+    expect(schemaOut.body).toContain('uuid')
+    expect(schemaOut.body).toContain('magic')
   })
 })
 
@@ -400,6 +443,119 @@ a -> b
     expect(elC.classes.has('is-dim')).toBe(true)
     expect(elC.classes.has('is-hidden-layer')).toBe(true)
     expect(elWire.classes.has('is-lit')).toBe(true)
+  })
+
+  test('syncSvgClasses dims unfocused groups and syncs sequence lifelines & frames', () => {
+    const compiled = resolveBlueprintInput({
+      source: `
+layer aux "Aux"
+row gap=2 {
+  group edge "Edge" {
+    waf: box "WAF"
+  }
+  group db "DB" layer=aux {
+    pg: store "PG"
+  }
+}
+edge.waf -> db.pg
+`,
+    })
+    let state = createInteractionState(compiled.scene)
+    state = pinPart(state, 'edge.waf')
+    state = setTraceMode(state, 'upstream')
+    state = toggleLayer(state, 'aux')
+    const snap = getInteractionSnapshot(state)
+
+    const grpEdge = new MockElement({ 'data-bp-group': 'edge' })
+    const grpDb = new MockElement({
+      'data-bp-group': 'db',
+      'data-bp-layer': 'aux',
+    })
+    const lifeActive = new MockElement({ 'data-bp-lifeline': 'edge.waf' })
+    const lifeIdle = new MockElement({
+      'data-bp-lifeline': 'db.pg',
+      'data-bp-layer': 'aux',
+    })
+    const seqFrame = new MockElement({
+      'data-bp-frame': 'f0',
+      'data-bp-layer': 'aux',
+    })
+    const svg = new MockElement({}, [
+      grpEdge,
+      grpDb,
+      lifeActive,
+      lifeIdle,
+      seqFrame,
+    ])
+
+    syncSvgClasses(svg, snap)
+
+    expect(grpEdge.classes.has('is-lit')).toBe(true)
+    expect(grpEdge.classes.has('is-dim')).toBe(false)
+    expect(grpDb.classes.has('is-lit')).toBe(false)
+    expect(grpDb.classes.has('is-dim')).toBe(true)
+    expect(grpDb.classes.has('is-hidden-layer')).toBe(true)
+
+    expect(lifeActive.classes.has('is-lit')).toBe(true)
+    expect(lifeActive.classes.has('is-dim')).toBe(false)
+    expect(lifeIdle.classes.has('is-dim')).toBe(true)
+    expect(lifeIdle.classes.has('is-hidden-layer')).toBe(true)
+    expect(seqFrame.classes.has('is-dim')).toBe(true)
+    expect(seqFrame.classes.has('is-hidden-layer')).toBe(true)
+  })
+
+  test('InspectorBar renders tone, badge, state, and structured record/packet fields', () => {
+    const compiled = resolveBlueprintInput({
+      source: `
+row gap=2 {
+  user: record "User" tone=ok badge="v2" fields=["id: uuid", "role: enum"]
+  pkt: packet "Header" tone=info fields=["magic:16", "len:32"]
+}
+`,
+    })
+    const userInfo = getInspectorInfo(compiled.scene, 'user')
+    const pktInfo = getInspectorInfo(compiled.scene, 'pkt')
+    expect(userInfo).toBeDefined()
+    expect(pktInfo).toBeDefined()
+    expect(hasInspectorContent(userInfo)).toBe(true)
+    expect(hasInspectorContent(pktInfo)).toBe(true)
+
+    const userOut = render(InspectorBar, {
+      props: {
+        info: userInfo!,
+        pinned: true,
+        labels: resolveLabels(),
+        onJumpPart: () => {},
+        onClearPin: () => {},
+      },
+    })
+    expect(userOut.body).toContain('is-tone-ok')
+    expect(userOut.body).toContain('v2')
+    expect(userOut.body).toContain('Fields')
+    expect(userOut.body).toContain('uuid')
+    expect(userOut.body).toContain('enum')
+
+    const pktOut = render(InspectorBar, {
+      props: {
+        info: pktInfo!,
+        pinned: false,
+        labels: resolveLabels(),
+        onJumpPart: () => {},
+        onClearPin: () => {},
+      },
+    })
+    expect(pktOut.body).toContain('is-tone-info')
+    expect(pktOut.body).toContain('magic')
+    expect(pktOut.body).toContain('(16b)')
+    expect(pktOut.body).toContain('(32b)')
+  })
+
+  test('FullscreenModal passes activeState snapshot for WYSIWYG SVG copy', () => {
+    const source = readFileSync(
+      join(import.meta.dir, '../src/fullscreen-modal.svelte'),
+      'utf8',
+    )
+    expect(source).toContain('activeState: snapshot')
   })
 
   test('findBlueprintTarget and findClickablePartId identify parts, wires, and links', () => {

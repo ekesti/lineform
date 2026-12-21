@@ -209,6 +209,7 @@
     const standalone = renderSvg(scene, {
       inlineStyles: true,
       variant,
+      activeState: snapshot,
     })
     void writeClipboard(standalone)
   }
