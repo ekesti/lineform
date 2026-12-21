@@ -6,6 +6,7 @@
 
 import type {
   ResolvedContainerNode,
+  ResolvedLanePhase,
   ResolvedNode,
   ResolvedShapeNode,
 } from '#src/ir'
@@ -14,22 +15,31 @@ import { UNIT, estimateTextWidthPx, optional } from '#src/route'
 import { snapHalf } from './measure'
 import type {
   LaneAxisSpec,
+  LaneGuideSpec,
   LaneHeaderSpec,
+  LaneOverlaySpec,
+  LanePhaseDimSpec,
   MeasureContext,
   MeasuredChild,
   MeasuredNode,
 } from './types'
 import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
 
-const DEFAULT_LANE_GAP = 1
+const DEFAULT_LANE_GAP = 1.4
 const HEADER_GAP = 0.65
 const MIN_HEADER_WIDTH = 2
 const AXIS_HEIGHT = 1.5
+const PHASE_HEADER_Y = 0.35
+const PHASE_GUIDE_TOP_Y = 0.95
+const PHASE_ROW_START_Y = 2.0
+const OVERLAY_ONLY_ROW_START_Y = 0.9
+const OVERLAY_TOP_PAD = 0.7
+const OVERLAY_BOT_PAD = 0.45
 const BAR_ROW_GAP = 0.5
 const DEFAULT_BAR_HEIGHT = 1.5
 const MIN_TRACK_WIDTH = 18
-const MAX_TRACK_WIDTH = 38
-const MAX_TOTAL_LANES_WIDTH = 46
+const MAX_TRACK_WIDTH = 42
+const MAX_TOTAL_LANES_WIDTH = 50
 const MIN_LABEL_DRIVE_FRAC = 0.11
 const SEAM_TOLERANCE = 1 / UNIT
 const SEAM_HALF_GAP = 1.5 / UNIT
@@ -86,7 +96,19 @@ function collect_bars(node: ResolvedNode, out: ResolvedShapeNode[]): void {
   }
 }
 
-function bar_extent(bars: readonly ResolvedShapeNode[]): {
+function collect_phase_values(
+  phases: readonly ResolvedLanePhase[] | undefined,
+  values: number[],
+): void {
+  for (const phase of phases ?? []) {
+    values.push(phase.from, phase.to)
+  }
+}
+
+function bar_extent(
+  bars: readonly ResolvedShapeNode[],
+  phases?: readonly ResolvedLanePhase[],
+): {
   min: number
   max: number
   hasData: boolean
@@ -96,6 +118,7 @@ function bar_extent(bars: readonly ResolvedShapeNode[]): {
     if (bar.from !== undefined) values.push(bar.from)
     if (bar.to !== undefined) values.push(bar.to)
   }
+  collect_phase_values(phases, values)
   if (values.length === 0) return { min: 0, max: 10, hasData: false }
   return {
     min: Math.min(...values),
@@ -131,9 +154,10 @@ function label_tick_domain(
 function compute_domain(
   ticks: readonly string[] | undefined,
   bars: readonly ResolvedShapeNode[],
+  phases?: readonly ResolvedLanePhase[],
 ): { domainMin: number; domainMax: number } {
   const numTicks = parse_numeric_ticks(ticks)
-  const ext = bar_extent(bars)
+  const ext = bar_extent(bars, phases)
   if (numTicks && numTicks.length >= 2) {
     return numeric_tick_domain(numTicks, ext)
   }
@@ -221,6 +245,34 @@ function base_track_width(ticks: readonly string[] | undefined): number {
   )
 }
 
+function phase_required_track_u(
+  phase: ResolvedLanePhase,
+  span: number,
+  maxTrack: number,
+): number {
+  const frac = Math.abs(phase.to - phase.from) / span
+  if (!phase.label || frac < MIN_LABEL_DRIVE_FRAC) return 0
+  const pxW = estimateTextWidthPx(phase.label, 11.5, false) * 1.1 + 36
+  return Math.min(maxTrack, snapHalf(pxW / frac / UNIT))
+}
+
+function max_span_track_u(
+  bars: readonly ResolvedShapeNode[],
+  phases: readonly ResolvedLanePhase[] | undefined,
+  span: number,
+  maxTrack: number,
+  base: number,
+): number {
+  let target = base
+  for (const bar of bars) {
+    target = Math.max(target, bar_required_track_u(bar, span, maxTrack))
+  }
+  for (const phase of phases ?? []) {
+    target = Math.max(target, phase_required_track_u(phase, span, maxTrack))
+  }
+  return target
+}
+
 function compute_track_width(
   node: ResolvedContainerNode,
   ticks: readonly string[] | undefined,
@@ -234,10 +286,13 @@ function compute_track_width(
     MIN_TRACK_WIDTH,
     Math.min(MAX_TRACK_WIDTH, MAX_TOTAL_LANES_WIDTH - offset),
   )
-  let target = base_track_width(ticks)
-  for (const bar of bars) {
-    target = Math.max(target, bar_required_track_u(bar, span, maxTrack))
-  }
+  const target = max_span_track_u(
+    bars,
+    node.phases,
+    span,
+    maxTrack,
+    base_track_width(ticks),
+  )
   return Math.max(MIN_TRACK_WIDTH, Math.min(maxTrack, target))
 }
 
@@ -397,11 +452,17 @@ function build_lane_header(
   }
 }
 
+function should_emit_axis(node: ResolvedContainerNode): boolean {
+  if (node.ticks !== undefined) return node.ticks.length > 0
+  return !node.phases?.length
+}
+
 function build_axis_spec(
   node: ResolvedContainerNode,
   scale: _Scale,
   axisY: number,
 ): LaneAxisSpec | undefined {
+  if (!should_emit_axis(node)) return undefined
   const labels = node.ticks ?? []
   const tickCount = labels.length > 1 ? labels.length - 1 : 4
   return {
@@ -412,6 +473,108 @@ function build_axis_spec(
     labels,
     ...optional('layer', node.layer),
   }
+}
+
+function partition_lanes_children(children: readonly ResolvedNode[]): {
+  readonly rows: ResolvedNode[]
+  readonly overlays: ResolvedShapeNode[]
+} {
+  const rows: ResolvedNode[] = []
+  const overlays: ResolvedShapeNode[] = []
+  for (const child of children) {
+    if (child.nodeType === 'shape' && is_span_region(child)) {
+      overlays.push(child)
+    } else {
+      rows.push(child)
+    }
+  }
+  return { rows, overlays }
+}
+
+function map_domain_x(value: number, scale: _Scale): number {
+  return (
+    scale.trackX + ((value - scale.domainMin) / scale.span) * scale.trackW
+  )
+}
+
+function build_lane_overlays(
+  overlays: readonly ResolvedShapeNode[],
+  scale: _Scale,
+  rowStartY: number,
+  endY: number,
+): LaneOverlaySpec[] {
+  const topY = Math.max(0, rowStartY - OVERLAY_TOP_PAD)
+  const h = Math.max(DEFAULT_BAR_HEIGHT, endY + OVERLAY_BOT_PAD - topY)
+  return overlays.map((ov) => {
+    const span = map_bar_horizontal(ov, scale)
+    return {
+      id: ov.scopedId,
+      x: span.x,
+      y: topY,
+      w: span.w,
+      h,
+      fill: ov.fill,
+      accent: ov.accent,
+      ...optional('shortId', ov.shortId),
+      ...optional('label', ov.label),
+      ...optional('badge', ov.badge),
+      ...optional('color', ov.color),
+      ...optional('border', ov.border),
+      ...optional('layer', ov.layer),
+      ...optional('span', ov.span),
+    }
+  })
+}
+
+function build_lane_phases(
+  phases: readonly ResolvedLanePhase[] | undefined,
+  scale: _Scale,
+): LanePhaseDimSpec[] {
+  if (!phases?.length) return []
+  return phases.map((p) => {
+    const lo = Math.min(p.from, p.to)
+    const hi = Math.max(p.from, p.to)
+    return {
+      id: p.id,
+      from: [map_domain_x(lo, scale), PHASE_HEADER_Y],
+      to: [map_domain_x(hi, scale), PHASE_HEADER_Y],
+      accent: p.accent,
+      ...optional('label', p.label),
+      ...optional('color', p.color),
+      ...optional('layer', p.layer),
+      ...optional('span', p.span),
+    }
+  })
+}
+
+function unique_phase_boundaries(
+  phases: readonly ResolvedLanePhase[],
+): number[] {
+  const sorted = phases.flatMap((p) => [p.from, p.to]).sort((a, b) => a - b)
+  const out: number[] = []
+  for (const val of sorted) {
+    if (!out.some((prev) => Math.abs(prev - val) < 1e-4)) out.push(val)
+  }
+  return out
+}
+
+function build_lane_guides(
+  node: ResolvedContainerNode,
+  scale: _Scale,
+  endY: number,
+): LaneGuideSpec[] {
+  const phases = node.phases ?? []
+  if (phases.length === 0) return []
+  const botY = Math.max(PHASE_ROW_START_Y, endY + OVERLAY_BOT_PAD)
+  return unique_phase_boundaries(phases).map((val, idx) => {
+    const x = map_domain_x(val, scale)
+    return {
+      id: `${node.scopedId}-guide-${idx + 1}`,
+      from: [x, PHASE_GUIDE_TOP_Y],
+      to: [x, botY],
+      ...optional('layer', node.layer),
+    }
+  })
 }
 
 function measure_lane_entry(
@@ -448,10 +611,11 @@ function measure_lane_entry(
 }
 
 function layout_lanes_rows(
-  node: ResolvedContainerNode,
+  rows: readonly ResolvedNode[],
   scale: _Scale,
   headerW: number,
   gap: number,
+  startY: number,
   pairGaps: ReadonlyMap<string, number>,
   ctx: MeasureContext,
 ): {
@@ -461,10 +625,10 @@ function layout_lanes_rows(
 } {
   const children: MeasuredChild[] = []
   const headers: LaneHeaderSpec[] = []
-  let cursorY = 0
-  let endY = 0
-  for (let i = 0; i < node.children.length; i += 1) {
-    const child = node.children[i]
+  let cursorY = startY
+  let endY = startY
+  for (let i = 0; i < rows.length; i += 1) {
+    const child = rows[i]
     if (!child) continue
     const entry = measure_lane_entry(child, cursorY, scale, headerW, ctx)
     children.push(entry.placed)
@@ -476,42 +640,90 @@ function layout_lanes_rows(
   return { children, headers, endY }
 }
 
+function lanes_row_start_y(
+  hasPhases: boolean,
+  hasOverlays: boolean,
+): number {
+  if (hasPhases) return PHASE_ROW_START_Y
+  return hasOverlays ? OVERLAY_ONLY_ROW_START_Y : 0
+}
+
+function non_empty_list<T>(items: readonly T[]): readonly T[] | undefined {
+  return items.length > 0 ? items : undefined
+}
+
+function build_lanes_scale(
+  node: ResolvedContainerNode,
+  rows: readonly ResolvedNode[],
+): { readonly scale: _Scale; readonly headerW: number } {
+  const bars: ResolvedShapeNode[] = []
+  collect_bars(node, bars)
+  const { domainMin, domainMax } = compute_domain(
+    node.ticks,
+    bars,
+    node.phases,
+  )
+  const span = Math.max(0.001, domainMax - domainMin)
+  const headerW = measure_header_width(rows)
+  const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
+  const trackW = compute_track_width(node, node.ticks, headerW, bars, span)
+  return { scale: { domainMin, span, trackX, trackW }, headerW }
+}
+
+function finalize_lanes_height(
+  node: ResolvedContainerNode,
+  axisMark: LaneAxisSpec | undefined,
+  axisY: number,
+  endY: number,
+): number {
+  const totalH = axisMark ? axisY + AXIS_HEIGHT : endY + OVERLAY_BOT_PAD
+  return node.size ? Math.max(node.size[1], totalH) : totalH
+}
+
 /**
  * Measures a `lanes` timeline container, aligning lane headers on the left,
  * positioning `bar` and spanned `region` shapes along a calibrated
- * horizontal scale, and scheduling a timeline `axis` mark.
+ * horizontal scale, supporting cross-lane `region` overlays and top `phase`
+ * interval brackets, and scheduling a timeline `axis` mark.
  */
 export function measureLanes(
   node: ResolvedContainerNode,
   ctx: MeasureContext,
 ): MeasuredNode {
   const gap = node.gap ?? DEFAULT_LANE_GAP
-  const bars: ResolvedShapeNode[] = []
-  collect_bars(node, bars)
-  const { domainMin, domainMax } = compute_domain(node.ticks, bars)
-  const span = Math.max(0.001, domainMax - domainMin)
-  const headerW = measure_header_width(node.children)
-  const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = compute_track_width(node, node.ticks, headerW, bars, span)
-  const scale: _Scale = { domainMin, span, trackX, trackW }
-  const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, false)
+  const { rows, overlays } = partition_lanes_children(node.children)
+  const { scale, headerW } = build_lanes_scale(node, rows)
+  const pairGaps = buildLabeledPairGaps(rows, ctx.wires, false)
+  const startY = lanes_row_start_y(
+    Boolean(node.phases?.length),
+    overlays.length > 0,
+  )
   const { children, headers, endY } = layout_lanes_rows(
-    node,
+    rows,
     scale,
     headerW,
     gap,
+    startY,
     pairGaps,
     ctx,
   )
   const axisY = endY > 0 ? endY + 0.75 : 0.75
-  const totalH = axisY + AXIS_HEIGHT
   const axisMark = build_axis_spec(node, scale, axisY)
+  const laneOverlays = build_lane_overlays(overlays, scale, startY, endY)
+  const lanePhases = build_lane_phases(node.phases, scale)
+  const laneGuides = build_lane_guides(node, scale, endY)
   return {
     node,
-    w: trackX + trackW,
-    h: node.size ? Math.max(node.size[1], totalH) : totalH,
+    w: scale.trackX + scale.trackW,
+    h: finalize_lanes_height(node, axisMark, axisY, endY),
     children,
-    meta: { laneHeaders: headers, ...optional('laneAxis', axisMark) },
+    meta: {
+      laneHeaders: headers,
+      ...optional('laneAxis', axisMark),
+      ...optional('laneOverlays', non_empty_list(laneOverlays)),
+      ...optional('lanePhases', non_empty_list(lanePhases)),
+      ...optional('laneGuides', non_empty_list(laneGuides)),
+    },
   }
 }
 

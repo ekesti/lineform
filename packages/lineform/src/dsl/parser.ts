@@ -10,6 +10,7 @@ import type {
   ColorValue,
   Diagnostic,
   DimSpec,
+  LanePhaseSpec,
   LayerSpec,
   LayoutKind,
   MarkKind,
@@ -99,6 +100,14 @@ const LAYER_FLAGS: ReadonlySet<string> = new Set(['visible'])
 const EMPTY_FLAGS: ReadonlySet<string> = new Set()
 
 const DIM_ATTRS = new Set(['label', 'offset', 'accent', 'color', 'layer'])
+const PHASE_ATTRS = new Set([
+  'label',
+  'from',
+  'to',
+  'accent',
+  'color',
+  'layer',
+])
 const NOTE_ATTRS = new Set(['at', 'side', 'dist', 'text', 'n', 'layer'])
 const MARK_ATTRS = new Set([
   'r',
@@ -213,17 +222,114 @@ function try_parse_sequence_frame(
   return true
 }
 
+interface _MutableLanePhase {
+  label?: string
+  from?: number
+  to?: number
+  accent?: boolean
+  color?: ColorValue
+  layer?: string
+  span?: Span
+}
+
+type _PhaseAttrHandler = (
+  cursor: ParserCursor,
+  phase: _MutableLanePhase,
+  attr: ParsedAttr,
+) => void
+
+const PHASE_HANDLERS: Readonly<Record<string, _PhaseAttrHandler>> = {
+  from: (c, p, a) => {
+    p.from = asNumber(c, a.value, a.rawKey)
+  },
+  to: (c, p, a) => {
+    p.to = asNumber(c, a.value, a.rawKey)
+  },
+  label: (c, p, a) => {
+    p.label = asString(c, a.value, a.rawKey)
+  },
+  accent: (c, p, a) => {
+    p.accent = asBoolean(c, a.value, a.rawKey)
+  },
+  color: (c, p, a) => {
+    const v = asColor(c, a.value)
+    if (v !== undefined) {
+      p.color = v
+      setSubSpan(p, 'color', a.value.span)
+    }
+  },
+  layer: (c, p, a) => {
+    const v = asString(c, a.value, a.rawKey)
+    if (v) {
+      p.layer = v
+      setSubSpan(p, 'layer', a.value.span)
+    }
+  },
+}
+
+function apply_phase_attr(
+  cursor: ParserCursor,
+  phase: _MutableLanePhase,
+  attr: ParsedAttr,
+): void {
+  const handler = PHASE_HANDLERS[attr.key]
+  if (handler) handler(cursor, phase, attr)
+  else reportUnknownAttr(cursor, attr, PHASE_ATTRS, 'phase')
+}
+
+function build_lane_phase(
+  cursor: ParserCursor,
+  startSpan: Span,
+): LanePhaseSpec | undefined {
+  const { text, attrs } = parse_inline_text_and_attrs(cursor, ACCENT_FLAGS)
+  const phase: _MutableLanePhase = text !== undefined ? { label: text } : {}
+  for (const attr of attrs) apply_phase_attr(cursor, phase, attr)
+  const span = mergeSpans(startSpan, cursor.prevSpan(startSpan))
+  if (phase.from === undefined || phase.to === undefined) {
+    cursor.error(
+      'LF1011',
+      "phase requires both 'from' and 'to' domain coordinates",
+      span,
+      'example: phase "8.3 ms" from=0 to=4 accent',
+    )
+    return undefined
+  }
+  phase.span = span
+  return phase as LanePhaseSpec
+}
+
+function try_parse_lane_phase(
+  cursor: ParserCursor,
+  phases: LanePhaseSpec[] | undefined,
+): boolean {
+  if (!phases) return false
+  const tok = cursor.peek()
+  if (tok.kind !== 'ident' || tok.value !== 'phase') return false
+  cursor.advance()
+  const parsed = build_lane_phase(cursor, tok.span)
+  if (parsed) phases.push(parsed)
+  return true
+}
+
 function parse_block_body(
   cursor: ParserCursor,
   nodes: NodeSpec[],
   wires: WireSpec[],
   platePrefix?: string,
   frames?: SequenceFrameSpec[],
+  phases?: LanePhaseSpec[],
 ): Span {
   const open = cursor.advance()
   cursor.skipSeparators()
   while (!cursor.at('rbrace') && !cursor.at('eof')) {
-    parse_member_statement(cursor, nodes, wires, platePrefix, frames)
+    parse_member_statement(
+      cursor,
+      nodes,
+      wires,
+      platePrefix,
+      frames,
+      phases,
+    )
     cursor.skipSeparators()
   }
   const close = cursor.match('rbrace')
@@ -357,8 +463,10 @@ function try_parse_member_node_or_frame(
   nodes: NodeSpec[],
   wires: WireSpec[],
   frames?: SequenceFrameSpec[],
+  phases?: LanePhaseSpec[],
 ): boolean {
   if (try_parse_sequence_frame(cursor, frames)) return true
+  if (try_parse_lane_phase(cursor, phases)) return true
   return try_parse_keyword_node(cursor, nodes, wires)
 }
 
@@ -368,6 +476,7 @@ function parse_member_statement(
   wires: WireSpec[],
   platePrefix?: string,
   frames?: SequenceFrameSpec[],
+  phases?: LanePhaseSpec[],
 ): void {
   if (isWireStart(cursor)) {
     parseWireChain(cursor, wires, platePrefix)
@@ -377,7 +486,11 @@ function parse_member_statement(
     parse_named_node(cursor, nodes, wires)
     return
   }
-  if (try_parse_member_node_or_frame(cursor, nodes, wires, frames)) return
+  if (
+    try_parse_member_node_or_frame(cursor, nodes, wires, frames, phases)
+  ) {
+    return
+  }
   const tok = cursor.peek()
   cursor.error(
     'LF1010',

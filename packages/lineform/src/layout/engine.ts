@@ -9,6 +9,7 @@ import type {
   LineformScene,
   Diagnostic,
   LayoutKind,
+  PlannedDim,
   PlannedLayer,
   PlannedLifeline,
   PlannedMark,
@@ -19,6 +20,7 @@ import type {
   Point,
   Rect,
   ResolvedContainerNode,
+  ResolvedDim,
   ResolvedNode,
   ResolvedShapeNode,
 } from '#src/ir'
@@ -34,6 +36,7 @@ import {
   lerp,
   optional,
   partScreenRect,
+  planDim,
   planMark,
   planWires,
   px,
@@ -54,7 +57,10 @@ import { measureAuto } from './sugiyama'
 import { fitScenePartTexts } from './text-fit'
 import type {
   LaneAxisSpec,
+  LaneGuideSpec,
   LaneHeaderSpec,
+  LaneOverlaySpec,
+  LanePhaseDimSpec,
   MeasureContext,
   MeasuredNode,
   SequenceLayoutMeta,
@@ -253,6 +259,7 @@ interface _PlaceContext {
   readonly parts: PlannedPart[]
   readonly groups: PlannedPart[]
   readonly extraMarks: PlannedMark[]
+  readonly extraDims: PlannedDim[]
   readonly lifelines: PlannedLifeline[]
   readonly frames: PlannedSequenceFrame[]
   readonly sequenceWireRoutes: Map<string, SequenceWireRoute>
@@ -508,6 +515,89 @@ function emit_sequence_meta(
   }
 }
 
+function emit_lane_overlays(
+  overlays: readonly LaneOverlaySpec[] | undefined,
+  wx: number,
+  wy: number,
+  ctx: _PlaceContext,
+): void {
+  if (!overlays) return
+  for (const ov of overlays) {
+    ctx.groups.push({
+      key: ov.id,
+      scopedId: ov.id,
+      shape: 'box',
+      rect: {
+        x: px(wx + ov.x),
+        y: px(wy + ov.y),
+        w: ov.w * UNIT,
+        h: ov.h * UNIT,
+      },
+      fill: ov.fill,
+      accent: ov.accent,
+      ports: [],
+      isGroup: true,
+      border: ov.border ?? 'dashed',
+      ...optional('shortId', ov.shortId),
+      ...optional('label', ov.label),
+      ...optional('badge', ov.badge),
+      ...optional('color', ov.color),
+      ...optional('layer', ov.layer),
+      ...optional('span', ov.span),
+    })
+  }
+}
+
+function emit_lane_phases(
+  phases: readonly LanePhaseDimSpec[] | undefined,
+  wx: number,
+  wy: number,
+  ctx: _PlaceContext,
+): void {
+  if (!phases) return
+  const dummyCtx = {
+    partMap: new Map<string, PlannedPart>(),
+    obstacles: [],
+    groups: [],
+    origin: ctx.origin,
+  }
+  for (const p of phases) {
+    const dim: ResolvedDim = {
+      id: p.id,
+      from: [wx + p.from[0], wy + p.from[1]],
+      to: [wx + p.to[0], wy + p.to[1]],
+      offset: 0,
+      accent: p.accent,
+      ...optional('label', p.label),
+      ...optional('color', p.color),
+      ...optional('layer', p.layer),
+      ...optional('span', p.span),
+    }
+    ctx.extraDims.push(planDim(dim, dummyCtx))
+  }
+}
+
+function emit_lane_guides(
+  guides: readonly LaneGuideSpec[] | undefined,
+  wx: number,
+  wy: number,
+  ctx: _PlaceContext,
+): void {
+  if (!guides) return
+  for (const g of guides) {
+    ctx.extraMarks.push({
+      key: g.id,
+      kind: 'axis',
+      at: toPx([wx + g.from[0], wy + g.from[1]]),
+      to: toPx([wx + g.to[0], wy + g.to[1]]),
+      r: UNIT,
+      ticks: [],
+      accent: false,
+      ...optional('layer', g.layer),
+    })
+  }
+}
+
 function emit_container_extras(
   meta: MeasuredNode['meta'],
   wx: number,
@@ -517,6 +607,9 @@ function emit_container_extras(
   if (!meta) return
   emit_lane_headers(meta.laneHeaders, wx, wy, ctx)
   emit_lane_axis(meta.laneAxis, wx, wy, ctx)
+  emit_lane_overlays(meta.laneOverlays, wx, wy, ctx)
+  emit_lane_phases(meta.lanePhases, wx, wy, ctx)
+  emit_lane_guides(meta.laneGuides, wx, wy, ctx)
   emit_sequence_meta(meta.sequence, wx, wy, ctx)
 }
 
@@ -665,6 +758,7 @@ function place_scene_parts(
     parts: [],
     groups: [],
     extraMarks: [],
+    extraDims: [],
     lifelines: [],
     frames: [],
     sequenceWireRoutes: new Map(),
@@ -742,7 +836,7 @@ function route_and_fit_scene(
     groupsWithPorts,
   )
   const frames = non_empty(placed.frames)
-  const { dims, notes } = solveSceneAttachments({
+  const { dims: resolvedDims, notes } = solveSceneAttachments({
     resolvedDims: analyzed.dims,
     resolvedNotes: analyzed.notes,
     parts: fittedParts,
@@ -753,6 +847,7 @@ function route_and_fit_scene(
     partMap: fittedPartMap,
     origin,
   })
+  const dims = [...placed.extraDims, ...resolvedDims]
   const margin =
     analyzed.variant === 'technical' ? TECHNICAL_MARGIN : MARGIN
   const fitted = fitSceneBounds({

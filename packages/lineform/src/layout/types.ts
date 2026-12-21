@@ -5,6 +5,8 @@
 import type {
   ColorValue,
   Diagnostic,
+  Fill,
+  GroupBorder,
   Point,
   Rect,
   ResolvedNode,
@@ -36,6 +38,50 @@ export interface LaneAxisSpec {
   readonly to: Point
   readonly ticks: number
   readonly labels: readonly string[]
+  readonly layer?: string
+}
+
+/**
+ * A cross-lane spanning region overlay emitted by a `lanes` container.
+ */
+export interface LaneOverlaySpec {
+  readonly id: string
+  readonly shortId?: string
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly label?: string
+  readonly badge?: string
+  readonly fill: Fill
+  readonly accent: boolean
+  readonly color?: ColorValue
+  readonly border?: GroupBorder
+  readonly layer?: string
+  readonly span?: Span
+}
+
+/**
+ * A top phase/interval dimension bracket emitted by a `lanes` container.
+ */
+export interface LanePhaseDimSpec {
+  readonly id: string
+  readonly from: Point
+  readonly to: Point
+  readonly label?: string
+  readonly accent: boolean
+  readonly color?: ColorValue
+  readonly layer?: string
+  readonly span?: Span
+}
+
+/**
+ * A vertical phase boundary guide hairline emitted by a `lanes` container.
+ */
+export interface LaneGuideSpec {
+  readonly id: string
+  readonly from: Point
+  readonly to: Point
   readonly layer?: string
 }
 
@@ -93,6 +139,9 @@ export interface SequenceLayoutMeta {
 export interface MeasuredMeta {
   readonly laneHeaders?: readonly LaneHeaderSpec[]
   readonly laneAxis?: LaneAxisSpec
+  readonly laneOverlays?: readonly LaneOverlaySpec[]
+  readonly lanePhases?: readonly LanePhaseDimSpec[]
+  readonly laneGuides?: readonly LaneGuideSpec[]
   readonly isoStack?: boolean
   readonly sequence?: SequenceLayoutMeta
 }

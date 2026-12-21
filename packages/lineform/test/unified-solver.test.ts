@@ -387,3 +387,75 @@ app.e -> gpu.sw.w style=dashed
     expect(report.totalSeverity).toBe(0)
   })
 })
+
+describe('lanes cross-lane overlay regions and top phase interval headers', () => {
+  test('renders top phase dimension brackets, vertical boundary guides, and cross-lane dashed overlay region', () => {
+    const dsl = `
+lanes {
+  phase "8.3 ms at 120 Hz" from=0 to=4 accent
+  phase "the next frame" from=4 to=8
+  phase "and after" from=8 to=12
+  lane input "Input" {
+    click: bar "click" from=0.1 to=1.1
+    scroll: bar "scroll" from=4.1 to=5.2
+  }
+  lane go "Your Go code" {
+    rebuild: bar "rebuild" note="one scope" from=1.0 to=2.6
+    asleep: region "asleep" from=5.3 to=7.8
+  }
+  lane comp "Compositor" {
+    springs: bar "springs" note="patch scene" from=2.1 to=3.4 accent
+    scrollStep: bar "scroll, hover" note="hit-test, step" from=5.1 to=6.8 accent
+  }
+  lane gpu "GPU" {
+    draw1: bar "draw" from=3.0 to=3.9 fill=solid
+    draw2: bar "draw" note="damage only" from=6.6 to=7.9 fill=solid
+    trim: bar "frees spare memory" note="after idle" from=9.2 to=11.8 fill=hatch
+  }
+  idle: region "settled: nothing runs, nothing is drawn" from=8.15 to=11.9
+}
+input.click -> go.rebuild style=signal
+go.rebuild -> comp.springs style=signal
+comp.springs -> gpu.draw1 style=signal
+input.scroll -> comp.scrollStep style=signal
+comp.scrollStep -> gpu.draw2 style=signal
+`
+    const { scene, diagnostics } = compileLineform(dsl)
+    expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+    expect(scene.dims).toHaveLength(3)
+    expect(scene.dims[0]!.accent).toBe(true)
+    expect(scene.dims[0]!.label).toBe('8.3 ms at 120 Hz')
+    const guides = scene.marks.filter((m) => m.kind === 'axis')
+    expect(guides).toHaveLength(4)
+    const idleGroup = must(
+      scene.groups.find((g) => g.shortId === 'idle'),
+      'idle cross-lane overlay',
+    )
+    const trimBar = must(
+      scene.parts.find((p) => p.shortId === 'trim'),
+      'trim bar',
+    )
+    expect(trimBar.rect.x).toBeGreaterThanOrEqual(idleGroup.rect.x)
+    expect(trimBar.rect.y + trimBar.rect.h).toBeLessThanOrEqual(
+      idleGroup.rect.y + idleGroup.rect.h + 1,
+    )
+    const report = auditSceneCollisions(
+      scene.wires,
+      scene.parts,
+      scene.groups,
+    )
+    expect(report.totalSeverity).toBe(0)
+  })
+
+  test('omits bottom axis mark when ticks=[] is explicitly empty', () => {
+    const dsl = `
+lanes ticks=[] {
+  lane host "Host" {
+    proc: bar "Host process" from=0 to=12 fill=solid
+  }
+}
+`
+    const { scene } = compileLineform(dsl)
+    expect(scene.marks.filter((m) => m.kind === 'axis')).toHaveLength(0)
+  })
+})

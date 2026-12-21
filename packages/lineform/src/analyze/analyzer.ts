@@ -9,6 +9,7 @@ import type {
   ContainerNodeSpec,
   Diagnostic,
   DimSpec,
+  LanePhaseSpec,
   LayerSpec,
   MarkSpec,
   NodeSpec,
@@ -17,6 +18,7 @@ import type {
   RelativeAnchor,
   ResolvedContainerNode,
   ResolvedDim,
+  ResolvedLanePhase,
   ResolvedLayer,
   ResolvedMark,
   ResolvedNode,
@@ -305,6 +307,37 @@ function collect_container_wires_and_frames(
   return undefined
 }
 
+function resolve_lane_phases(
+  state: _BuildState,
+  phases: readonly LanePhaseSpec[] | undefined,
+  scopedId: string,
+): ResolvedLanePhase[] | undefined {
+  if (!phases?.length) return undefined
+  return phases.map((phase, idx) => {
+    validate_layer_ref(
+      state,
+      phase.layer,
+      getSubSpan(phase, 'layer', phase.span),
+    )
+    const { color, accent } = resolveColorAndAccent(
+      phase.color,
+      phase.accent,
+      state.diagnostics,
+      getSubSpan(phase, 'color', phase.span),
+    )
+    return compact<ResolvedLanePhase>({
+      id: `${scopedId}-phase-${idx + 1}`,
+      label: phase.label,
+      from: phase.from,
+      to: phase.to,
+      accent,
+      color,
+      layer: phase.layer,
+      span: phase.span,
+    })
+  })
+}
+
 function resolve_container_tree(
   state: _BuildState,
   spec: ContainerNodeSpec,
@@ -327,6 +360,7 @@ function resolve_container_tree(
     children,
     childScope,
   )
+  const phases = resolve_lane_phases(state, spec.phases, scopedId)
   const common = resolve_common_fields(
     state,
     spec,
@@ -348,6 +382,7 @@ function resolve_container_tree(
     dz: spec.dz,
     ticks: spec.ticks,
     frames,
+    phases,
   })
   record_node(state, node, spec, scopePrefix)
   return node

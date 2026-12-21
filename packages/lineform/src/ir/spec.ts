@@ -117,6 +117,20 @@ export interface SequenceFrameSpec {
 }
 
 /**
+ * A top interval/phase header (`phase "8.3 ms" from=0 to=4 [accent]`)
+ * declared inside a `lanes` timeline container.
+ */
+export interface LanePhaseSpec {
+  readonly label?: string
+  readonly from: number
+  readonly to: number
+  readonly accent?: boolean
+  readonly color?: ColorValue
+  readonly layer?: string
+  readonly span?: Span
+}
+
+/**
  * Fields common to every shape and container node in a lineform tree.
  */
 export interface NodeCommonSpec {
@@ -210,6 +224,10 @@ export interface ContainerNodeSpec extends NodeCommonSpec {
    * `sequence` container.
    */
   readonly frames?: readonly SequenceFrameSpec[]
+  /**
+   * Top phase/interval header brackets declared inside a `lanes` container.
+   */
+  readonly phases?: readonly LanePhaseSpec[]
 }
 
 /**

@@ -148,6 +148,21 @@ export interface ResolvedSequenceFrame {
 }
 
 /**
+ * Semantically resolved top phase/interval header inside a `lanes` timeline
+ * container.
+ */
+export interface ResolvedLanePhase {
+  readonly id: string
+  readonly label?: string
+  readonly from: number
+  readonly to: number
+  readonly accent: boolean
+  readonly color?: ColorValue
+  readonly layer?: string
+  readonly span?: Span
+}
+
+/**
  * Semantically resolved container node in the IR tree.
  */
 export interface ResolvedContainerNode extends ResolvedNodeCommon {
@@ -163,6 +178,7 @@ export interface ResolvedContainerNode extends ResolvedNodeCommon {
   readonly dz?: number
   readonly ticks?: readonly string[]
   readonly frames?: readonly ResolvedSequenceFrame[]
+  readonly phases?: readonly ResolvedLanePhase[]
 }
 
 export type ResolvedNode = ResolvedShapeNode | ResolvedContainerNode

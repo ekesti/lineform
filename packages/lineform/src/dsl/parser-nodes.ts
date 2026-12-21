@@ -14,6 +14,7 @@ import type {
   Fill,
   GroupBorder,
   Justify,
+  LanePhaseSpec,
   LayoutKind,
   NodeSpec,
   Point,
@@ -116,6 +117,7 @@ interface _MutableContainer extends _MutableNodeCommon {
   ticks?: readonly string[]
   wires?: WireSpec[]
   frames?: SequenceFrameSpec[]
+  phases?: LanePhaseSpec[]
 }
 
 interface _MutableWire {
@@ -488,6 +490,7 @@ export type BlockBodyParser = (
   wires: WireSpec[],
   platePrefix?: string,
   frames?: SequenceFrameSpec[],
+  phases?: LanePhaseSpec[],
 ) => Span
 
 function has_anchor_target(anchor: _MutableAnchor | undefined): boolean {
@@ -562,6 +565,17 @@ export function parseShapeNode(
   return finalize_node(node) as ShapeNodeSpec
 }
 
+function flush_container_collections(
+  node: _MutableContainer,
+  wires: WireSpec[],
+  frames: SequenceFrameSpec[],
+  phases: LanePhaseSpec[],
+): void {
+  if (wires.length > 0) node.wires = wires
+  if (frames.length > 0) node.frames = frames
+  if (phases.length > 0) node.phases = phases
+}
+
 function attach_container_body(
   cursor: ParserCursor,
   node: _MutableContainer,
@@ -571,15 +585,16 @@ function attach_container_body(
   if (!cursor.at('lbrace')) return fallbackEnd
   const wires: WireSpec[] = []
   const frames: SequenceFrameSpec[] = []
+  const phases: LanePhaseSpec[] = []
   const endSpan = parseBlock(
     cursor,
     node.children,
     wires,
     undefined,
     node.layout === 'sequence' ? frames : undefined,
+    node.layout === 'lanes' ? phases : undefined,
   )
-  if (wires.length > 0) node.wires = wires
-  if (frames.length > 0) node.frames = frames
+  flush_container_collections(node, wires, frames, phases)
   return endSpan
 }
 

@@ -8,6 +8,7 @@ import type {
   LineformSpec,
   ContainerNodeSpec,
   DimSpec,
+  LanePhaseSpec,
   LayerSpec,
   MarkSpec,
   NodeCommonSpec,
@@ -235,6 +236,16 @@ function format_sequence_frame(
   return `${indent}${header} {\n${body.join('\n')}\n${indent}}`
 }
 
+function format_lane_phase(phase: LanePhaseSpec, indent: string): string {
+  const attrs: string[] = [`from=${phase.from}`, `to=${phase.to}`]
+  push_flag(attrs, phase.accent, 'accent')
+  push_if(attrs, phase.color, (v) => `color=${format_ident_or_string(v)}`)
+  push_if(attrs, phase.layer, (v) => `layer=${format_ident_or_string(v)}`)
+  const label =
+    phase.label !== undefined ? ` ${quote_string(phase.label)}` : ''
+  return `${indent}phase${label}${format_bracket_attrs(attrs)}`
+}
+
 function format_container_node(
   node: ContainerNodeSpec,
   indent: string,
@@ -243,6 +254,9 @@ function format_container_node(
   const header = format_node_header(node.layout, node, attrs)
   const childIndent = `${indent}  `
   const bodyLines = [
+    ...(node.phases ?? []).map((phase) =>
+      format_lane_phase(phase, childIndent),
+    ),
     ...node.children.map((child) => format_node(child, childIndent, false)),
     ...(node.wires ?? []).map(
       (wire) => `${childIndent}${format_wire(wire)}`,
