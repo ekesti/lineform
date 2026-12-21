@@ -1,20 +1,26 @@
-# Lineform
+### Lineform
 
-A schematic engine and DSL for composable 2D and isometric technical diagrams.
+A schematic engine and DSL for composable 2D and isometric technical
+diagrams.
 
-Lineform turns a concise drafting DSL (or typed TypeScript spec) into
+Lineform compiles a concise drafting DSL (or typed TypeScript spec) into
 crisp, SSR-complete, accessible SVGs with zero runtime layout shifts,
-obstacle-aware orthogonal routing, and publication-grade interactive
-exploration.
+obstacle-aware orthogonal routing, ANSI + custom theme palettes, and
+interactive exploration.
 
-## Packages
+#### Packages
 
-| Package            | Description                                                                                                                                                                                                                                                |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lineform`         | Zero-dependency compiler pipeline: lexer/parser/formatter, semantic analyzer with Rust/Oxc-style diagnostics & auto-fixes, recursive composable layout engine, obstacle-aware A\* wire router, 4-variant SVG renderer, and pure interaction state machine. |
-| `@lineform/svelte` | SSR-complete Svelte 5 `<Lineform>` and `<Shot>` components with 60fps DOM class syncing, click-to-pin path tracing, walkthrough steppers, layer filters, part inspector, and fullscreen pan/zoom modal.                                                    |
+- [`packages/lineform`](packages/lineform) (`lineform`): zero-dependency
+  TypeScript compiler pipeline — lexer, parser, formatter, semantic
+  analyzer with actionable diagnostics and auto-fixes, recursive composable
+  layout engine, multi-pass obstacle-aware wire router, 4-variant SVG
+  renderer, 8 dual-scheme ANSI themes, and pure interaction state machine.
+- [`packages/svelte`](packages/svelte) (`@lineform/svelte`): SSR-complete
+  Svelte 5 `<Lineform>` and `<Shot>` components with 60fps DOM class
+  syncing, click-to-pin path tracing, walkthrough steppers, layer filters,
+  opt-in part inspector, and frameless translucent fullscreen pan/zoom.
 
-## DSL Quickstart
+#### DSL Quickstart
 
 ```lineform
 title "Request Lifecycle"
@@ -50,35 +56,45 @@ step "Ingress" focus=[client, edge.waf] wires=[client->edge.waf] caption="TLS te
 step "Persistence" focus=[api, db] wires=[api.db->db] caption="Query execution"
 ```
 
-## Nestable Layouts
+#### Layouts & Shapes
 
-Every container measures its children recursively and can be nested
-arbitrarily (`auto` inside `group` inside `row`, `row` inside isometric
-`plate`, `auto` inside `manual`, etc.):
+Every container measures its children recursively and nests arbitrarily
+(`auto` inside `group` inside `row`, `row` inside isometric `plate`, `auto`
+inside `manual`, etc.):
 
-- **`row`** — Horizontal flex flow (`gap`, `align`, `justify`, `wrap`).
-- **`col`** — Vertical flex flow (`gap`, `align`, `justify`, `wrap`).
-- **`grid`** — CSS-Grid-style tracks (`cols`, `gap`, child `colSpan` / `rowSpan`).
-- **`group`** — Framed region with title, optional `badge`, `border` (`dashed` | `solid` | `none`), and scoped IDs (`edge.waf`).
-- **`auto`** — Layered Sugiyama DAG layout (`dir=lr|tb|rl|bt`, cycle breaking, barycenter crossing reduction).
-- **`lanes`** — Swimlane timelines with calibrated axis ticks and auto-stacked `bar` spans (`from`, `to`).
-- **`stack`** — Exploded isometric elevation stacks (`projection iso`, `dz`, nested 2D layouts projected onto `plate` surfaces, vertical risers).
-- **`manual`** — Explicit grid coordinates (`at=[x, y]`), relative anchors (`right_of`, `left_of`, `above`, `below`, `between`), and `nudge`.
+- **`row` / `col`** — horizontal and vertical flex flows (`gap`, `align`,
+  `justify`, `wrap`).
+- **`grid`** — CSS-Grid-style tracks (`cols`, `gap`, `colSpan`, `rowSpan`).
+- **`group`** — framed region with title, `badge`, `border`
+  (`dashed` | `solid` | `none`), and scoped IDs (`edge.waf`).
+- **`auto`** — layered Sugiyama DAG layout (`dir=lr|tb|rl|bt`, cycle
+  breaking, barycenter crossing reduction).
+- **`lanes`** — swimlane timelines with calibrated axis ticks and stacked
+  `bar` / `region` spans (`from`, `to`).
+- **`sequence`** — message sequence diagrams with lifelines, self-calls,
+  and `alt` / `opt` / `loop` frames.
+- **`stack`** — exploded 2.5D isometric stacks (`projection iso`, `dz`,
+  nested 2D layouts projected onto `plate` surfaces, vertical risers).
+- **`manual`** — explicit grid coordinates (`at=[x, y]`), relative anchors
+  (`right_of`, `left_of`, `above`, `below`, `between`), and `nudge`.
 
-### Shapes
+Shapes: `box` · `plate` · `store` · `bus` · `chip` · `circle` · `diamond` ·
+`cards` · `record` · `packet` · `state` · `bar` · `region` · `label`.
 
-`box` · `plate` · `store` · `bus` · `chip` · `circle` · `bar` · `label`
+#### Variants & Themes
 
-## Style Variants & Tokens
+Pass `variant`, `theme`, and `accent` in the DSL, compiler options, or
+component props:
 
-Pass `variant` in the DSL, compiler options, or component props:
+- **Variants**: `draft` (default) · `sketch` (seed-reproducible hand-drawn)
+  · `technical` (CAD ruler ticks) · `minimal` (paperless editorial).
+- **Color model**: ANSI names (`red`, `green`, `yellow`, `blue`, `magenta`,
+  `cyan`, `accent`, `muted`) plus any custom CSS color literal.
+- **Built-in dual-scheme themes**: `cosmofi` (default) · `catppuccin` ·
+  `tokyo-night` · `nord` · `gruvbox` · `rose-pine` · `dracula` ·
+  `solarized`.
 
-- **`draft`** (default) — Clean technical drafting lines on fading graph paper.
-- **`sketch`** — Deterministic, seed-reproducible hand-drawn ink strokes & hatching.
-- **`technical`** — Monospace CAD aesthetic with perimeter ruler ticks and sharp corners.
-- **`minimal`** — Paperless editorial diagramming with quiet line weights.
-
-Override theme tokens anywhere in CSS:
+Override tokens anywhere in CSS:
 
 ```css
 :root {
@@ -90,9 +106,9 @@ Override theme tokens anywhere in CSS:
 }
 ```
 
-## Usage
+#### Usage
 
-### TypeScript / Headless SVG (`lineform`)
+Headless TypeScript / Node / browser (`lineform`):
 
 ```ts
 import { compileLineform, renderSvg } from 'lineform'
@@ -106,14 +122,14 @@ const result = compileLineform(`
 `)
 
 if (result.ok) {
-  const standaloneSvg = renderSvg(result.scene, {
+  const svg = renderSvg(result.scene, {
     idPrefix: 'arch',
     inlineStyles: true,
   })
 }
 ```
 
-### Svelte 5 (`@lineform/svelte`)
+Svelte 5 (`@lineform/svelte`):
 
 ```svelte
 <script lang="ts">
@@ -137,31 +153,32 @@ if (result.ok) {
 />
 ```
 
-### Interactive Features
+#### Develop
 
-- **Hover & Click-to-Pin Path Tracing** — Hover previews adjacent paths at
-  60fps via direct DOM class syncing (no SVG re-serialization). Click a part
-  to pin focus and switch between `Direct`, `Upstream`, `Downstream`, and
-  `All` trace modes (`Esc` clears).
-- **Walkthrough Steppers** — Declaring `step` blocks renders an accessible
-  stepper with `←`/`→` keyboard support and `aria-live="polite"` captions.
-- **Layer Filtering** — Declaring `layer` blocks adds live visibility toggle
-  chips.
-- **Part Inspector** — Pinned or keyboard-focused parts with metadata show
-  their shape, detail copy, port chips, clickable incoming/outgoing jumps,
-  and external `href` links.
-- **Fullscreen Pan & Zoom Modal** — Accessible dialog with focus trapping,
-  drag-to-pan, `+`/`−`/`Fit` and `Ctrl/Meta + Wheel` zoom, mobile portrait
-  90° auto-rotation, and one-click standalone SVG copy.
-- **Actionable Diagnostics** — Invalid DSL renders caret-underlined error
-  snippets, hints, and fix suggestions while preserving any recovered partial
-  SVG.
-
-## Development
+Enter the dev shell with `direnv allow` (or `nix develop`), then:
 
 ```sh
-nix develop -c bun run fmt:check
-nix develop -c bun run lint
-nix develop -c bun run check
-nix develop -c bun run test
+bun install
+bun run build
+bun run fmt:check
+bun run lint
+bun run check
+bun run test
 ```
+
+#### Release
+
+Configure npm trusted publishers for both `lineform` and `@lineform/svelte`
+with GitHub owner `ekesti`, repository `lineform`, workflow `release.yml`,
+no environment, and permission to publish. No npm token is needed.
+
+Update the version in `packages/lineform/package.json` and
+`packages/svelte/package.json`, run `bun install`, and commit the manifests
+and lockfile. Push a matching `v<version>` tag to run CI, pack and smoke-test
+both tarballs outside the workspace, publish `lineform` and
+`@lineform/svelte` with provenance, and create a GitHub release.
+Prereleases use `next` instead of `latest`.
+
+#### License
+
+[MIT](LICENSE)

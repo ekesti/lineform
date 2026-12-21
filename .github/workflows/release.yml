@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish to npm
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: lineform
+
+      - name: Verify packages and release tag
+        run: |
+          tar -xOf lineform.tgz package/package.json | jq -e --arg tag "$GITHUB_REF_NAME" '
+            .name == "lineform" and ("v" + .version == $tag)
+          '
+          tar -xOf lineform-svelte.tgz package/package.json | jq -e --arg tag "$GITHUB_REF_NAME" '
+            .name == "@lineform/svelte"
+            and ("v" + .version == $tag)
+            and ((.dependencies.lineform | startswith("workspace:")) | not)
+          '
+
+      - name: Publish with npm trusted publishing
+        run: |
+          tag=latest
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then tag=next; fi
+          npm publish ./lineform.tgz --access public --tag "$tag" --registry https://registry.npmjs.org/
+          npm publish ./lineform-svelte.tgz --access public --tag "$tag" --registry https://registry.npmjs.org/
+
+  release:
+    name: Create GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+
+      - name: Generate GitHub release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npx --yes changelogithub@15.0.5 --contributors --emoji false --to "$GITHUB_REF_NAME"

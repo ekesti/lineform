@@ -21,7 +21,7 @@
       "name": "@lineform/svelte",
       "version": "0.1.0",
       "dependencies": {
-        "lineform": "workspace:*",
+        "lineform": "workspace:^",
       },
       "devDependencies": {
         "svelte": "^5.60.2",

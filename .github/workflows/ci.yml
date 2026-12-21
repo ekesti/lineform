@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Validate and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun run fmt:check
+      - run: bun run lint
+      - run: bun run check
+      - run: bun run test
+
+      - name: Pack npm distributions
+        run: |
+          core_tgz=$(cd packages/lineform && bun pm pack --destination "$RUNNER_TEMP" --quiet)
+          mv "$core_tgz" "$RUNNER_TEMP/lineform.tgz"
+          svelte_tgz=$(cd packages/svelte && bun pm pack --destination "$RUNNER_TEMP" --quiet)
+          mv "$svelte_tgz" "$RUNNER_TEMP/lineform-svelte.tgz"
+
+      - name: Smoke test packed tarballs outside the workspace
+        run: |
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          cat > package.json <<EOF
+          {
+            "name": "lineform-smoke",
+            "private": true,
+            "type": "module",
+            "dependencies": {
+              "lineform": "file:$RUNNER_TEMP/lineform.tgz",
+              "@lineform/svelte": "file:$RUNNER_TEMP/lineform-svelte.tgz",
+              "svelte": "^5.0.0"
+            },
+            "overrides": {
+              "lineform": "file:$RUNNER_TEMP/lineform.tgz"
+            }
+          }
+          EOF
+          bun install
+          node --input-type=module -e '
+            import { compileLineform, renderSvg } from "lineform";
+            const res = compileLineform("row { a: box \"A\" b: box \"B\" }\na -> b");
+            if (!res.ok || !res.svg.includes("<svg")) {
+              throw new Error("lineform compile failed");
+            }
+            const svg = renderSvg(res.scene, { inlineStyles: true });
+            if (!svg.includes("<style>")) {
+              throw new Error("lineform renderSvg failed");
+            }
+          '
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { compile } from "svelte/compiler";
+            const pkg = JSON.parse(readFileSync("./node_modules/@lineform/svelte/package.json", "utf8"));
+            if (String(pkg.dependencies?.lineform ?? "").startsWith("workspace:")) {
+              throw new Error("unresolved workspace:* dependency in @lineform/svelte");
+            }
+            const src = readFileSync("./node_modules/@lineform/svelte/dist/lineform.svelte", "utf8");
+            const out = compile(src, { filename: "lineform.svelte", generate: "client" });
+            if (!out.js.code.length) {
+              throw new Error("@lineform/svelte component failed to compile");
+            }
+          '
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: lineform
+          path: |
+            ${{ runner.temp }}/lineform.tgz
+            ${{ runner.temp }}/lineform-svelte.tgz
+          if-no-files-found: error
+          retention-days: 7

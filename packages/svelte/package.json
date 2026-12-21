@@ -57,7 +57,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "lineform": "workspace:*"
+    "lineform": "workspace:^"
   },
   "devDependencies": {
     "svelte": "^5.60.2",
