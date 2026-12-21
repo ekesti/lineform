@@ -4,18 +4,12 @@
  */
 
 import type { ResolvedNode, ResolvedWire } from '#src/ir/index.ts'
-import { UNIT } from '#src/route/index.ts'
+import { UNIT, wirePillWidthPx } from '#src/route/index.ts'
 
 const VERTICAL_LABEL_GAP = 2.5
 const LABEL_SIDE_SLACK_PX = 34
 
-/**
- * Estimates the rendered pixel width of a wire label pill (`label.length *
- * 6.8 + 16`).
- */
-export function wirePillWidthPx(label: string): number {
-  return Math.max(24, label.length * 6.8 + 16)
-}
+export { wirePillWidthPx }
 
 /**
  * Computes the minimum grid-unit gap needed for a labeled wire pill plus

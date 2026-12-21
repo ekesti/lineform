@@ -11,8 +11,10 @@ import type {
   PlannedPart,
   PlannedSequenceFrame,
 } from '../ir/index.ts'
+import { estimateTextWidthPx } from '../route/geom.ts'
 import { classNames, escapeXml, fmt, formatAttrs } from './escape.ts'
 import { hashSeed, mulberry32, sketchRect } from './sketch.ts'
+import { renderGlyphText } from './text.ts'
 import { withToneClasses } from './tone.ts'
 import type { StyleVariantConfig } from './variants.ts'
 
@@ -123,7 +125,7 @@ function renderFrameOutline(
 
 function renderFrameHeader(frame: PlannedSequenceFrame): string {
   const { x, y } = frame.rect
-  const tabW = Math.max(34, frame.kind.length * 7.2 + 16)
+  const tabW = Math.max(32, estimateTextWidthPx(frame.kind, 9.5, true) + 16)
   const tabH = 18
   const chamfer = 6
   const d = [
@@ -135,12 +137,16 @@ function renderFrameHeader(frame: PlannedSequenceFrame): string {
     'Z',
   ].join(' ')
   const kx = fmt(x + (tabW - chamfer * 0.4) / 2)
-  const ky = fmt(y + tabH / 2)
-  const tab = `<path class="bp-seq-frame-tab" d="${d}" /><text class="bp-seq-frame-kind" x="${kx}" y="${ky}">${escapeXml(frame.kind)}</text>`
+  const ky = y + tabH / 2
+  const tab = `<path class="bp-seq-frame-tab" d="${d}" /><text class="bp-seq-frame-kind" x="${kx}" y="${fmt(ky)}">${escapeXml(frame.kind)}</text>`
   if (!frame.label) return tab
-  const cond = escapeXml(formatCondition(frame.label))
-  const cx = fmt(x + tabW + 8)
-  return `${tab}<text class="bp-seq-frame-cond bp-halo" x="${cx}" y="${ky}" aria-hidden="true">${cond}</text><text class="bp-seq-frame-cond" x="${cx}" y="${ky}">${cond}</text>`
+  const cond = renderGlyphText({
+    text: formatCondition(frame.label),
+    x: x + tabW + 8,
+    y: ky,
+    className: 'bp-seq-frame-cond',
+  })
+  return `${tab}${cond}`
 }
 
 function renderFrameDivider(
@@ -152,10 +158,13 @@ function renderFrameDivider(
   const sy = fmt(dy)
   const line = `<line class="bp-seq-frame-div" x1="${fmt(x)}" y1="${sy}" x2="${fmt(x + w)}" y2="${sy}" />`
   if (!label) return line
-  const cond = escapeXml(formatCondition(label))
-  const lx = fmt(x + 10)
-  const ly = fmt(dy + 11)
-  return `${line}<text class="bp-seq-frame-cond bp-halo" x="${lx}" y="${ly}" aria-hidden="true">${cond}</text><text class="bp-seq-frame-cond" x="${lx}" y="${ly}">${cond}</text>`
+  const cond = renderGlyphText({
+    text: formatCondition(label),
+    x: x + 10,
+    y: dy + 11,
+    className: 'bp-seq-frame-cond',
+  })
+  return `${line}${cond}`
 }
 
 function renderFrameDividers(frame: PlannedSequenceFrame): string {

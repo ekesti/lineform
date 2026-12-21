@@ -183,12 +183,6 @@ export const BLUEPRINT_CSS = `
   stroke: var(--_tone);
 }
 
-.bp-group-label-bg {
-  fill: var(--_paper);
-  stroke: none;
-  pointer-events: none;
-}
-
 .bp-group-label {
   fill: var(--_muted);
   font-size: 11px;
@@ -412,6 +406,10 @@ export const BLUEPRINT_CSS = `
   fill: color-mix(in oklab, var(--_ink) 2.5%, var(--_paper));
   stroke: var(--bp-soft);
   stroke-dasharray: 5 4;
+}
+
+.bp-part.is-region:not(.fill-solid) :is(.bp-label, .bp-note) {
+  stroke: color-mix(in oklab, var(--_ink) 2.5%, var(--_paper));
 }
 
 .bp-part.is-region.is-solid-border .bp-face {
@@ -699,26 +697,12 @@ export const BLUEPRINT_CSS = `
   font-weight: 600;
   letter-spacing: -0.01em;
   dominant-baseline: central;
-  paint-order: stroke fill;
-  stroke: var(--_paper);
-  stroke-width: 4.5px;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-
-.bp-record-title {
-  stroke: none;
 }
 
 .bp-note {
   fill: var(--_muted);
   font-size: 11px;
   dominant-baseline: central;
-  paint-order: stroke fill;
-  stroke: var(--_paper);
-  stroke-width: 4.5px;
-  stroke-linejoin: round;
-  stroke-linecap: round;
 }
 
 .bp-lane {
@@ -729,22 +713,20 @@ export const BLUEPRINT_CSS = `
 }
 
 .bp-halo {
-  fill: var(--_paper);
+  paint-order: stroke fill;
   stroke: var(--_paper);
-  stroke-width: 5px;
+  stroke-width: 4.5px;
   stroke-linejoin: round;
   stroke-linecap: round;
-  pointer-events: none;
-  user-select: none;
 }
 
 .bp-port-label.bp-halo,
-.bp-seq-frame-cond.bp-halo {
+.bp-seq-frame-cond.bp-halo,
+.bp-packet-offset.bp-halo {
   stroke-width: 4px;
 }
 
-.bp-group-label.bp-halo,
-.bp-wire-label.bp-halo {
+.bp-group-label.bp-halo {
   stroke-width: 6px;
 }
 
@@ -752,8 +734,7 @@ export const BLUEPRINT_CSS = `
   stroke-width: 10px;
 }
 
-:is(.fill-hatch, .fill-dots, .fill-grid, .fill-accent)
-  .bp-note:not(.bp-halo) {
+:is(.fill-hatch, .fill-dots, .fill-grid, .fill-accent) .bp-note {
   fill: var(--bp-line);
 }
 
@@ -794,12 +775,12 @@ export const BLUEPRINT_CSS = `
   dominant-baseline: central;
 }
 
-.bp-dim.is-accent .bp-dim-label:not(.bp-halo) {
+.bp-dim.is-accent .bp-dim-label {
   fill: var(--_accent);
 }
 
 .bp-dim:is(.tone-accent, .tone-ok, .tone-warn, .tone-danger, .tone-info, .tone-muted)
-  .bp-dim-label:not(.bp-halo) {
+  .bp-dim-label {
   fill: var(--_tone);
 }
 

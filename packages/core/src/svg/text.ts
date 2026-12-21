@@ -4,7 +4,8 @@
  */
 
 import type { Align, PlannedPart, Rect } from '../ir/index.ts'
-import { escapeXml, fmt } from './escape.ts'
+import { badgeWidthPx } from '../route/geom.ts'
+import { escapeXml, fmt, formatAttrs } from './escape.ts'
 
 interface TextBox {
   readonly x: number
@@ -160,28 +161,64 @@ function renderLinesContent(
 }
 
 /**
- * Renders single-line or multi-line (`<tspan>`) SVG `<text>` centered on
- * its baseline, with optional `--_paper` halo clone.
+ * Options for {@link renderGlyphText}, the unified single-element SVG
+ * `<text>` renderer with glyph-boundary `.bp-halo` (`paint-order: stroke
+ * fill`).
  */
-export function renderTextBlock(
-  lines: readonly string[],
-  x: number,
-  firstY: number,
-  lh: number,
-  cls: string,
-  anchor: 'start' | 'middle' | 'end',
-  withHalo: boolean,
+export interface GlyphTextOptions {
+  readonly text: string | readonly string[]
+  readonly x: number
+  readonly y: number
+  readonly className: string
+  readonly anchor?: 'start' | 'middle' | 'end'
+  readonly lineHeight?: number
+  readonly transform?: string
+  readonly halo?: boolean
+}
+
+function toLines(text: string | readonly string[]): readonly string[] {
+  return typeof text === 'string' ? [text] : text
+}
+
+function glyphTextClass(
+  className: string,
+  anchor: 'start' | 'middle' | 'end' | undefined,
+  halo: boolean,
 ): string {
+  const parts = [className]
+  if (anchor === 'middle') parts.push('is-center')
+  if (halo) parts.push('bp-halo')
+  return parts.join(' ')
+}
+
+function explicitAnchor(
+  anchor: 'start' | 'middle' | 'end' | undefined,
+): 'start' | 'end' | undefined {
+  return anchor === 'start' || anchor === 'end' ? anchor : undefined
+}
+
+/**
+ * Renders a single-line or multi-line (`<tspan>`) SVG `<text>` element
+ * using the unified glyph-boundary `.bp-halo` knockout (`paint-order:
+ * stroke fill`) by default (`halo: true`).
+ */
+export function renderGlyphText(options: GlyphTextOptions): string {
+  const lines = toLines(options.text)
   if (lines.length === 0) return ''
-  const sx = fmt(x)
-  const sy = fmt(firstY)
-  const inner = renderLinesContent(lines, x, lh)
-  const anchorAttr = anchor === 'middle' ? '' : ` text-anchor="${anchor}"`
-  const clsFull = anchor === 'middle' ? `${cls} is-center` : cls
-  const halo = withHalo
-    ? `<text class="${clsFull} bp-halo" x="${sx}" y="${sy}"${anchorAttr} aria-hidden="true">${inner}</text>`
-    : ''
-  return `${halo}<text class="${clsFull}" x="${sx}" y="${sy}"${anchorAttr}>${inner}</text>`
+  const halo = options.halo ?? true
+  const attrs = formatAttrs({
+    'class': glyphTextClass(options.className, options.anchor, halo),
+    'x': fmt(options.x),
+    'y': fmt(options.y),
+    'text-anchor': explicitAnchor(options.anchor),
+    'transform': options.transform,
+  })
+  const inner = renderLinesContent(
+    lines,
+    options.x,
+    options.lineHeight ?? 14,
+  )
+  return `<text${attrs}>${inner}</text>`
 }
 
 interface TextLayout {
@@ -217,9 +254,8 @@ function computeTextLayout(
 }
 
 /**
- * Renders centered/aligned label & note text inside an explicit
- * screen-space box (used for standard shapes and 3D extruded isometric
- * cylinders), relying on CSS `paint-order: stroke fill` glyph-tight halos
+ * Renders centered/aligned label & note text inside an explicit local box
+ * using unified `.bp-halo` (`paint-order: stroke fill`) glyph-tight halos
  * for crisp legibility over patterned fills.
  */
 export function renderWordsInBox(
@@ -231,24 +267,22 @@ export function renderWordsInBox(
   if (!label && !note) return ''
   const layout = computeTextLayout(label, note, box.h, box.centerY)
   const { x, anchor } = resolveAnchorX(box, align)
-  const labelEl = renderTextBlock(
-    layout.labelLines,
+  const labelEl = renderGlyphText({
+    text: layout.labelLines,
     x,
-    layout.labelFirstY,
-    layout.metrics.labelLh,
-    'bp-label',
+    y: layout.labelFirstY,
+    lineHeight: layout.metrics.labelLh,
+    className: 'bp-label',
     anchor,
-    false,
-  )
-  const noteEl = renderTextBlock(
-    layout.noteLines,
+  })
+  const noteEl = renderGlyphText({
+    text: layout.noteLines,
     x,
-    layout.noteFirstY,
-    layout.metrics.noteLh,
-    'bp-note',
+    y: layout.noteFirstY,
+    lineHeight: layout.metrics.noteLh,
+    className: 'bp-note',
     anchor,
-    false,
-  )
+  })
   return `${labelEl}${noteEl}`
 }
 
@@ -256,15 +290,14 @@ function renderSmallStateLabel(part: PlannedPart): string {
   if (!part.label) return ''
   const cx = part.rect.x + part.rect.w / 2
   const y = part.rect.y + part.rect.h + 11
-  return renderTextBlock(
-    splitLines(part.label),
-    cx,
+  return renderGlyphText({
+    text: splitLines(part.label),
+    x: cx,
     y,
-    13,
-    'bp-note',
-    'middle',
-    false,
-  )
+    lineHeight: 13,
+    className: 'bp-note',
+    anchor: 'middle',
+  })
 }
 
 function isSmallStateCircle(part: PlannedPart): boolean {
@@ -306,7 +339,7 @@ export function renderLinkCue(rect: Rect, hasBadge: boolean): string {
  */
 export function renderNodeBadge(part: PlannedPart): string {
   if (!part.badge) return ''
-  const badgeW = Math.max(24, part.badge.length * 5.8 + 10)
+  const badgeW = badgeWidthPx(part.badge)
   const bx = part.rect.x + part.rect.w - badgeW - 6
   const by = part.rect.y - 7
   const cx = bx + badgeW / 2

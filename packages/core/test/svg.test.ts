@@ -738,20 +738,40 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     expect(svg).toContain('text-anchor="start">Left Title</text>')
     // store centerY = y + ry + (h - ry) / 2 = 20 + 8.4 + 25.8 = 54.2
     expect(svg).toContain(
-      'class="bp-label is-center" x="350" y="54.2">DB</text>',
+      'class="bp-label is-center bp-halo" x="350" y="54.2">DB</text>',
     )
     // bus centerX inside [420, 420 + 124 - 24] = 470
     expect(svg).toContain(
-      'class="bp-label is-center" x="470" y="40">Kafka</text>',
+      'class="bp-label is-center bp-halo" x="470" y="40">Kafka</text>',
     )
   })
 
-  test('omits .bp-text-plate rectangles, uses glyph-tight paint-order halos, and softens pattern ink', () => {
+  test('omits all borderless rect text masks, unifies glyph-boundary .bp-halo, and softens pattern ink', () => {
     const svg = renderSvg(makeRichScene())
-    expect(svg).not.toContain('bp-text-plate')
-    expect(BLUEPRINT_CSS).not.toContain('.bp-text-plate')
-    expect(BLUEPRINT_CSS).toContain('paint-order: stroke fill;')
-    expect(BLUEPRINT_CSS).toContain('stroke-width: 4.5px;')
+    for (const staleMask of [
+      'bp-text-plate',
+      'bp-group-label-bg',
+      'bp-dim-label-bg',
+    ]) {
+      expect(svg).not.toContain(staleMask)
+      expect(BLUEPRINT_CSS).not.toContain(staleMask)
+    }
+    expect(BLUEPRINT_CSS).not.toContain('.bp-wire-label.bp-halo')
+    expect(BLUEPRINT_CSS).not.toContain(':not(.bp-halo)')
+    expect(BLUEPRINT_CSS).toMatch(
+      /\.bp-halo\s*\{[^}]*paint-order:\s*stroke fill;[^}]*stroke-width:\s*4\.5px;[^}]*stroke-linejoin:\s*round;[^}]*stroke-linecap:\s*round;/,
+    )
+    // Zero duplicated aria-hidden halo <text> clones anywhere
+    expect(svg).not.toMatch(/<text[^>]*aria-hidden="true"/)
+    // Unified single-element .bp-halo across group, dim, callout, port, axis tick, lane, and shape labels/notes
+    expect(svg).toContain('class="bp-group-label bp-halo"')
+    expect(svg).toContain('class="bp-dim-label bp-halo"')
+    expect(svg).toContain('class="bp-callout-text bp-halo"')
+    expect(svg).toContain('class="bp-port-label bp-halo"')
+    expect(svg).toContain('class="bp-tick bp-halo"')
+    expect(svg).toContain('class="bp-lane bp-halo"')
+    expect(svg).toContain('class="bp-label is-center bp-halo"')
+    expect(svg).toContain('class="bp-note is-center bp-halo"')
     expect(BLUEPRINT_CSS).toContain(
       'color-mix(in oklab, var(--_ink) 20%, transparent)',
     )
@@ -898,12 +918,12 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     const svg = renderSvg(scene)
     expect(svg).not.toContain('bp-bus-stripe')
     expect(svg).toContain(
-      'class="bp-lane" x="100" y="50" text-anchor="end">Browser</text>',
+      'class="bp-lane bp-halo" x="100" y="50" text-anchor="end">Browser</text>',
     )
     expect(svg).toContain('class="bp-lane-guide" d="M 120 35 V 100"')
     // Vertical axis draws horizontal tick stubs (H) and vertical tick labels
     expect(svg).toContain('d="M 316 20 H 324"')
-    expect(svg).toContain('class="bp-tick is-vertical"')
+    expect(svg).toContain('class="bp-tick is-vertical bp-halo"')
   })
 
   test('renders precision technical CAD ruler with start and end ticks on both X and Y', () => {
@@ -1338,9 +1358,15 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
     expect(svg).toContain('class="bp-seq-frames"')
     expect(svg).toContain('class="bp-seq-frame-tab"')
     expect(svg).toContain('>alt</text>')
+    expect(svg).toContain('class="bp-seq-frame-cond bp-halo"')
     expect(svg).toContain('[cache hit]')
     expect(svg).toContain('class="bp-seq-frame-div"')
     expect(svg).toContain('[cache miss]')
+    expect(svg).not.toMatch(/<text[^>]*aria-hidden="true"/)
+    // Lifelines render before sequence frames so pentagon tabs and condition halos cleanly part rails
+    expect(svg.indexOf('class="bp-lifelines"')).toBeLessThan(
+      svg.indexOf('class="bp-seq-frames"'),
+    )
 
     const state = pinPart(createInteractionState(seqScene), 'a')
     const focused = renderSvg(seqScene, {
@@ -1460,5 +1486,101 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones'
     // Reduced motion cleanly zeroes all durations and disables transitions
     expect(BLUEPRINT_CSS).toContain('--_dur-in: 0ms;')
     expect(BLUEPRINT_CSS).toContain('--_dur-out: 0ms;')
+  })
+
+  test('sizes bordered badges and wire pills symmetrically to glyph width and keeps record titles halo-free', () => {
+    const scene = makeRichScene({
+      parts: [
+        {
+          key: 'db',
+          scopedId: 'db',
+          shape: 'store',
+          rect: { x: 40, y: 40, w: 120, h: 60 },
+          fill: 'hatch',
+          accent: false,
+          label: 'Postgres',
+          badge: 'PG16',
+          ports: [],
+        },
+        {
+          key: 'rec',
+          scopedId: 'rec',
+          shape: 'record',
+          rect: { x: 220, y: 40, w: 140, h: 80 },
+          fill: 'none',
+          accent: false,
+          label: 'Schema',
+          parsedFields: [{ name: 'id', type: 'u64' }],
+          ports: [],
+        },
+      ],
+      groups: [
+        {
+          key: 'edge',
+          scopedId: 'edge',
+          shape: 'box',
+          rect: { x: 20, y: 20, w: 360, h: 120 },
+          fill: 'none',
+          accent: false,
+          label: 'Edge Layer',
+          badge: 'TLS',
+          border: 'dashed',
+          isGroup: true,
+          ports: [],
+        },
+      ],
+      wires: [
+        {
+          id: 'w-narrow',
+          points: [
+            [160, 70],
+            [220, 70],
+          ],
+          d: 'M 160 70 L 220 70',
+          style: 'line',
+          arrow: 'end',
+          ends: ['db', 'rec'],
+          label: 'Rebuild & layout',
+          labelAt: [190, 70],
+          accent: false,
+        },
+      ],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(scene)
+    // Group label has zero background rect, only unified .bp-halo text
+    expect(svg).not.toContain('bp-group-label-bg')
+    expect(svg).toContain('class="bp-group-label bp-halo"')
+    // Textured store label uses unified .bp-halo
+    expect(svg).toContain('class="bp-label is-center bp-halo"')
+    // Record header title inside solid tinted header band omits .bp-halo
+    expect(svg).toContain('class="bp-label bp-record-title is-center"')
+    expect(svg).not.toContain('bp-record-title is-center bp-halo')
+
+    // Proportional wire pill width is tightly fitted (well under the old bloated 16*6.8+16 = 124.8px)
+    const pillMatch =
+      /<rect class="bp-wire-pill"[^>]*width="([\d.]+)"/.exec(svg)
+    expect(pillMatch).not.toBeNull()
+    const pillW = Number(pillMatch?.[1])
+    expect(pillW).toBeGreaterThan(85)
+    expect(pillW).toBeLessThan(105)
+
+    // Group badge ("TLS") and node badge ("PG16") are centered inside their rects
+    const groupBadgeRect =
+      /<rect class="bp-group-badge-bg" x="([\d.]+)"[^>]*width="([\d.]+)"/.exec(
+        svg,
+      )
+    const groupBadgeText = /<text class="bp-group-badge" x="([\d.]+)"/.exec(
+      svg,
+    )
+    expect(groupBadgeRect).not.toBeNull()
+    expect(groupBadgeText).not.toBeNull()
+    const gx = Number(groupBadgeRect?.[1])
+    const gw = Number(groupBadgeRect?.[2])
+    const gtx = Number(groupBadgeText?.[1])
+    expect(Math.abs(gx + gw / 2 - gtx)).toBeLessThan(0.05)
+    expect(gw).toBeLessThan(30)
   })
 })

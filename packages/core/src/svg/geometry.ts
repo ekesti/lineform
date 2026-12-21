@@ -19,7 +19,7 @@ import {
   sketchLine,
   sketchRect,
 } from './sketch.ts'
-import { renderTextBlock, renderWordsInBox } from './text.ts'
+import { renderGlyphText, renderWordsInBox } from './text.ts'
 import { toneClass } from './tone.ts'
 import type { StyleVariantConfig } from './variants.ts'
 
@@ -29,7 +29,6 @@ import type { StyleVariantConfig } from './variants.ts'
 export interface GeometryContext {
   readonly prefix: string
   readonly variant: StyleVariantConfig
-  readonly iso: boolean
 }
 
 const PATTERN_FILLS = new Set<Fill>(['hatch', 'dots', 'grid', 'accent'])
@@ -371,15 +370,15 @@ function renderRecordHeader(
   const { x, y, w } = part.rect
   const band = `<path class="bp-record-header" d="${topRoundedBandPath(part.rect, headerH, rx)}" />`
   const sep = `<path class="bp-record-sep" d="M ${fmt(x)} ${fmt(y + headerH)} H ${fmt(x + w)}" />`
-  const title = renderTextBlock(
-    [part.label],
-    x + w / 2,
-    y + headerH / 2,
-    15,
-    'bp-label bp-record-title',
-    'middle',
-    false,
-  )
+  const title = renderGlyphText({
+    text: part.label,
+    x: x + w / 2,
+    y: y + headerH / 2,
+    lineHeight: 15,
+    className: 'bp-label bp-record-title',
+    anchor: 'middle',
+    halo: false,
+  })
   return `${band}${sep}${title}`
 }
 
@@ -438,7 +437,13 @@ function renderPacketOffsetTick(
   bitOffset: number,
 ): string {
   const sx = fmt(cx)
-  return `<path class="bp-packet-tick" d="M ${sx} ${fmt(y - 3)} V ${fmt(y)}" /><text class="bp-packet-offset" x="${sx}" y="${fmt(y - 5)}">${bitOffset}</text>`
+  const label = renderGlyphText({
+    text: String(bitOffset),
+    x: cx,
+    y: y - 5,
+    className: 'bp-packet-offset',
+  })
+  return `<path class="bp-packet-tick" d="M ${sx} ${fmt(y - 3)} V ${fmt(y)}" />${label}`
 }
 
 function renderPacketCellWash(
@@ -501,7 +506,13 @@ function renderPacketCaption(
   if (hasHeader) {
     return `<text class="bp-packet-title" x="${fmt(x + w / 2)}" y="${fmt(y + 9)}">${escapeXml(part.label)}</text><path class="bp-packet-sep" d="M ${fmt(x)} ${fmt(y + 18)} H ${fmt(x + w)}" />`
   }
-  return `<text class="bp-note is-center" x="${fmt(x + w / 2)}" y="${fmt(y + h + 11)}">${escapeXml(part.label)}</text>`
+  return renderGlyphText({
+    text: part.label,
+    x: x + w / 2,
+    y: y + h + 11,
+    className: 'bp-note',
+    anchor: 'middle',
+  })
 }
 
 function renderPacketCells(

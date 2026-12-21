@@ -22,6 +22,7 @@ import type {
   Tone,
   Variant,
 } from '../ir/index.ts'
+import { badgeWidthPx, wirePillWidthPx } from '../route/geom.ts'
 import {
   classNames,
   escapeXml,
@@ -39,6 +40,7 @@ import {
   sketchRect,
 } from './sketch.ts'
 import { BLUEPRINT_CSS } from './styles.ts'
+import { renderGlyphText } from './text.ts'
 import { resolveTone, withToneClasses } from './tone.ts'
 import { resolveVariant } from './variants.ts'
 import type { StyleVariantConfig } from './variants.ts'
@@ -339,7 +341,7 @@ function groupClasses(
 
 function renderGroupBadge(group: PlannedPart): string {
   if (!group.badge) return ''
-  const badgeW = Math.max(28, group.badge.length * 6.4 + 12)
+  const badgeW = badgeWidthPx(group.badge)
   const bx = group.rect.x + group.rect.w - badgeW - 8
   const by = group.rect.y - 8
   const cx = bx + badgeW / 2
@@ -352,12 +354,12 @@ function renderGroupBadge(group: PlannedPart): string {
 
 function renderGroupHeader(group: PlannedPart): string {
   if (!group.label) return ''
-  const lx = group.rect.x + 12
-  const ly = group.rect.y
-  const labelW = Math.max(24, group.label.length * 6.8 + 10)
-  const bg = `<rect class="bp-group-label-bg" x="${fmt(lx - 5)}" y="${fmt(ly - 9)}" width="${fmt(labelW)}" height="18" rx="3" aria-hidden="true" />`
-  const txt = `<text class="bp-group-label" x="${fmt(lx)}" y="${fmt(ly)}">${escapeXml(group.label)}</text>`
-  return `${bg}${txt}`
+  return renderGlyphText({
+    text: group.label,
+    x: group.rect.x + 12,
+    y: group.rect.y,
+    className: 'bp-group-label',
+  })
 }
 
 function renderGroupFill(
@@ -434,12 +436,14 @@ function renderVerticalAxisTicks(
     out.push(`<path d="M ${fmt(px - 4)} ${fmt(py)} H ${fmt(px + 4)}" />`)
     if (!tick.label) continue
     const leftSide = px > sceneW - 52
-    const lx = fmt(leftSide ? px - 8 : px + 8)
-    const anchor = leftSide ? 'end' : 'start'
-    const text = escapeXml(tick.label)
     out.push(
-      `<text class="bp-tick is-vertical bp-halo" x="${lx}" y="${fmt(py)}" text-anchor="${anchor}" aria-hidden="true">${text}</text>`,
-      `<text class="bp-tick is-vertical" x="${lx}" y="${fmt(py)}" text-anchor="${anchor}">${text}</text>`,
+      renderGlyphText({
+        text: tick.label,
+        x: leftSide ? px - 8 : px + 8,
+        y: py,
+        className: 'bp-tick is-vertical',
+        anchor: leftSide ? 'end' : 'start',
+      }),
     )
   }
   return out
@@ -460,7 +464,12 @@ function renderHorizontalAxisTicks(
     out.push(`<path d="M ${fmt(px)} ${fmt(py - 4)} V ${fmt(py + 4)}" />`)
     if (tick.label) {
       out.push(
-        `<text class="bp-tick" x="${fmt(px)}" y="${fmt(py + 16)}">${escapeXml(tick.label)}</text>`,
+        renderGlyphText({
+          text: tick.label,
+          x: px,
+          y: py + 16,
+          className: 'bp-tick',
+        }),
       )
     }
   }
@@ -624,10 +633,10 @@ function wirePathD(wire: PlannedWire, env: RenderEnv): string {
   return wire.d
 }
 
-function renderWireLabel(wire: PlannedWire): string {
+function renderWireLabel(wire: PlannedWire, mono: boolean): string {
   if (!wire.label || !wire.labelAt) return ''
   const [lx, ly] = wire.labelAt
-  const pillW = Math.max(24, wire.label.length * 6.8 + 16)
+  const pillW = wirePillWidthPx(wire.label, mono)
   const pillH = 16
   const rx = lx - pillW / 2
   const ry = ly - pillH / 2
@@ -684,7 +693,7 @@ function wireLabelGroupClasses(
 }
 
 function renderWireLabelGroup(wire: PlannedWire, env: RenderEnv): string {
-  const inner = renderWireLabel(wire)
+  const inner = renderWireLabel(wire, env.variant.name === 'technical')
   if (!inner) return ''
   const attrs = formatAttrs({
     'class': wireLabelGroupClasses(wire, env.active),
@@ -922,11 +931,16 @@ function renderDimExtensionsLayer(env: RenderEnv): string {
 function renderDimLabel(dim: PlannedDim): string {
   if (!dim.label) return ''
   const [lx, ly] = dim.labelAt
-  const rot = dim.vertical
-    ? ` transform="rotate(-90 ${fmt(lx)} ${fmt(ly)})"`
-    : ''
-  const txt = escapeXml(dim.label)
-  return `<text class="bp-dim-label bp-halo" x="${fmt(lx)}" y="${fmt(ly)}"${rot} aria-hidden="true">${txt}</text><text class="bp-dim-label" x="${fmt(lx)}" y="${fmt(ly)}"${rot}>${txt}</text>`
+  const transform = dim.vertical
+    ? `rotate(-90 ${fmt(lx)} ${fmt(ly)})`
+    : undefined
+  return renderGlyphText({
+    text: dim.label,
+    x: lx,
+    y: ly,
+    className: 'bp-dim-label',
+    transform,
+  })
 }
 
 function renderDim(dim: PlannedDim, index: number, env: RenderEnv): string {
@@ -1012,15 +1026,18 @@ function renderNote(
   })
   const textX = ax + (note.flip ? -1 : 1) * (note.n ? 23 : 6)
   const textY = ay + 4
-  const escapedText = escapeXml(note.text)
   return [
     `<g${attrs}>`,
     `<path class="bp-draw" d="${noteLeaderPath(note, env)}" pathLength="1" />`,
     `<circle class="bp-ping" cx="${fmt(tx)}" cy="${fmt(ty)}" r="2.5" style="transform-origin:${fmt(tx)}px ${fmt(ty)}px" />`,
     `<circle class="bp-pin" cx="${fmt(tx)}" cy="${fmt(ty)}" r="2.5" />`,
     renderNoteBadge(note),
-    `<text class="bp-callout-text bp-halo" x="${fmt(textX)}" y="${fmt(textY)}" aria-hidden="true">${escapedText}</text>`,
-    `<text class="bp-callout-text" x="${fmt(textX)}" y="${fmt(textY)}">${escapedText}</text>`,
+    renderGlyphText({
+      text: note.text,
+      x: textX,
+      y: textY,
+      className: 'bp-callout-text',
+    }),
     '</g>',
   ].join('')
 }
@@ -1062,8 +1079,8 @@ function renderSceneBody(env: RenderEnv): string {
     renderGridPaper(env),
     renderMarginTicks(env),
     scene.groups.map((group) => renderGroup(group, env)).join(''),
-    renderSequenceFrames(env),
     renderLifelines(env),
+    renderSequenceFrames(env),
     scene.marks.map((mark, index) => renderMark(mark, index, env)).join(''),
     renderDimExtensionsLayer(env),
     baseWires,

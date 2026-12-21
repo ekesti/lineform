@@ -21,7 +21,9 @@ import {
   SIN,
   SLAB_DROP,
   UNIT,
+  badgeWidthPx,
   distance,
+  estimateTextWidthPx,
   facing,
   formatPoint,
   inflateRect,
@@ -46,6 +48,7 @@ import {
   simplifyPolyline,
   toPx,
   wirePillRect,
+  wirePillWidthPx,
 } from './geom.ts'
 import {
   computePorts,
@@ -69,11 +72,13 @@ export {
   SIN,
   SLAB_DROP,
   UNIT,
+  badgeWidthPx,
   buildSelfLoop,
   buildSmoothCurve,
   computePorts,
   computeStraightOverlapAlong,
   distance,
+  estimateTextWidthPx,
   facing,
   formatPoint,
   inflateRect,
@@ -110,6 +115,7 @@ export {
   simplifyPolyline,
   toPx,
   wirePillRect,
+  wirePillWidthPx,
 }
 
 export type { AStarRouteInput } from './astar.ts'

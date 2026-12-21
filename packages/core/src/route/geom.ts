@@ -389,6 +389,55 @@ export function inflateRect(rect: Rect, pad: number): Rect {
   }
 }
 
+const CHAR_WIDTH_FACTOR: Readonly<Record<string, number>> =
+  Object.fromEntries([
+    ...'iIlj|!.,:;'.split('').map((c) => [c, 0.3] as const),
+    ...'ft1r()[]/\\ '.split('').map((c) => [c, 0.39] as const),
+    ...'mwMW@%&'.split('').map((c) => [c, 0.87] as const),
+  ])
+const UPPERCASE_CHAR_RE = /^[A-Z]$/
+
+function proportionalCharFactor(ch: string): number {
+  const mapped = CHAR_WIDTH_FACTOR[ch]
+  if (mapped !== undefined) return mapped
+  return UPPERCASE_CHAR_RE.test(ch) ? 0.69 : 0.57
+}
+
+/**
+ * Estimates the rendered horizontal width (in SVG pixels) of a single-line
+ * label for fitting bordered wire pills, badges, and sequence keyword
+ * tabs.
+ */
+export function estimateTextWidthPx(
+  text: string,
+  fontSize: number,
+  mono = false,
+): number {
+  if (text.length === 0) return 0
+  if (mono) return text.length * fontSize * 0.62
+  let units = 0
+  for (const ch of text) {
+    units += proportionalCharFactor(ch)
+  }
+  return units * fontSize
+}
+
+/**
+ * Estimates the rendered pixel width of a bordered wire label pill with
+ * tight symmetric horizontal padding.
+ */
+export function wirePillWidthPx(label: string, mono = false): number {
+  return Math.max(24, estimateTextWidthPx(label, 10.5, mono) + 12)
+}
+
+/**
+ * Estimates the rendered pixel width of a monospace node or group
+ * micro-badge pill with tight symmetric horizontal padding.
+ */
+export function badgeWidthPx(label: string): number {
+  return Math.max(22, estimateTextWidthPx(label, 9, true) + 10)
+}
+
 /**
  * Estimates the bounding rectangle of a centered wire label pill at
  * `point`.
@@ -397,7 +446,7 @@ export function wirePillRect(
   point: Point,
   label: string | undefined,
 ): Rect {
-  const w = label ? Math.max(24, label.length * 6.8 + 16) : 24
+  const w = label ? wirePillWidthPx(label) : 24
   const h = 16
   return { x: point[0] - w / 2, y: point[1] - h / 2, w, h }
 }

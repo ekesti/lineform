@@ -34,6 +34,7 @@ import {
   sketchRect,
 } from './sketch.ts'
 import { BLUEPRINT_CSS } from './styles.ts'
+import { renderGlyphText } from './text.ts'
 import { resolveTone, toneClass } from './tone.ts'
 import {
   STYLE_VARIANTS,
@@ -58,6 +59,7 @@ export {
   isoPartLiftPx,
   mulberry32,
   parsePlaneTransform,
+  renderGlyphText,
   renderIsoExtrusion,
   renderIsoSlab,
   renderPart,
@@ -80,4 +82,5 @@ export type { IsoExtrusionSpec } from './iso.ts'
 export type { RenderSvgOptions } from './render.ts'
 export type { ShapeRenderContext } from './shapes.ts'
 export type { SketchOptions } from './sketch.ts'
+export type { GlyphTextOptions } from './text.ts'
 export type { StyleVariantConfig } from './variants.ts'

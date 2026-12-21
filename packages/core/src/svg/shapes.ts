@@ -16,6 +16,7 @@ import { renderShapeBody } from './geometry.ts'
 import { isoPartLiftPx, renderIsoSlab, wrapIsoPlane } from './iso.ts'
 import { hashSeed, mulberry32 } from './sketch.ts'
 import {
+  renderGlyphText,
   renderLinkCue,
   renderNodeBadge,
   renderPartWords,
@@ -57,7 +58,7 @@ function resolvePortLabelText(
 function portLabelOffset(port: PlannedPort): {
   readonly x: number
   readonly y: number
-  readonly anchor: string
+  readonly anchor: 'start' | 'end'
 } {
   const [px, py] = port.at
   if (port.side === 'e') return { x: px + 4, y: py - 7, anchor: 'start' }
@@ -72,12 +73,14 @@ function renderSinglePort(port: PlannedPort, showLabels: boolean): string {
   const text = resolvePortLabelText(port, showLabels)
   if (!text) return pin
   const pos = portLabelOffset(port)
-  const sx = fmt(pos.x)
-  const sy = fmt(pos.y)
-  const escaped = escapeXml(text)
-  const halo = `<text class="bp-port-label bp-halo" x="${sx}" y="${sy}" text-anchor="${pos.anchor}" aria-hidden="true">${escaped}</text>`
-  const lbl = `<text class="bp-port-label" x="${sx}" y="${sy}" text-anchor="${pos.anchor}">${escaped}</text>`
-  return `<g class="bp-port">${pin}${halo}${lbl}</g>`
+  const lbl = renderGlyphText({
+    text,
+    x: pos.x,
+    y: pos.y,
+    className: 'bp-port-label',
+    anchor: pos.anchor,
+  })
+  return `<g class="bp-port">${pin}${lbl}</g>`
 }
 
 function renderPorts(part: PlannedPart, ctx: ShapeRenderContext): string {
@@ -151,10 +154,13 @@ function renderLabelPart(
     'style': partStyleAttr(ctx),
   })
   const anchor = resolveLabelPartAlign(part)
-  const text = escapeXml(part.label ?? '')
-  const x = fmt(labelAnchorX(part, anchor))
-  const y = fmt(part.rect.y + part.rect.h / 2)
-  const body = `<text class="bp-lane" x="${x}" y="${y}" text-anchor="${anchor}">${text}</text>`
+  const body = renderGlyphText({
+    text: part.label ?? '',
+    x: labelAnchorX(part, anchor),
+    y: part.rect.y + part.rect.h / 2,
+    className: 'bp-lane',
+    anchor,
+  })
   return `<g${attrs}>${wrapIsoPlane(body, part.plane)}</g>`
 }
 
@@ -173,7 +179,6 @@ function renderPartInner(
   const geomCtx = {
     prefix: ctx.prefix,
     variant: ctx.variant,
-    iso: Boolean(ctx.iso),
   }
   const ports = renderPorts(part, ctx)
   const cue = safeHref ? renderLinkCue(part.rect, Boolean(part.badge)) : ''
