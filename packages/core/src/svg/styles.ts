@@ -37,6 +37,11 @@ export const BLUEPRINT_CSS = `
   font-family: var(--_font);
 }
 
+:where(.bp-svg) text {
+  stroke: none;
+  paint-order: stroke fill;
+}
+
 ${BUILTIN_THEMES_CSS}
 
 .bp-fs-canvas .bp-svg,
@@ -191,6 +196,7 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .bp-group-label {
+  --_halo-w: 5.5px;
   fill: var(--_muted);
   font-size: 11px;
   font-weight: 600;
@@ -408,7 +414,7 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .bp-part.is-region:not(.fill-solid) :is(.bp-label, .bp-note) {
-  stroke: color-mix(in oklab, var(--_ink) 2.5%, var(--_paper));
+  --_halo: color-mix(in oklab, var(--_ink) 2.5%, var(--_paper));
 }
 
 .bp-part.is-region.is-solid-border .bp-face {
@@ -438,6 +444,12 @@ ${BUILTIN_THEMES_CSS}
 
 .bp-record-header {
   fill: color-mix(in oklab, var(--_ink) 6%, var(--_paper));
+  stroke: none;
+}
+
+.bp-record-title {
+  font-family: var(--_font);
+  font-weight: 600;
   stroke: none;
 }
 
@@ -613,7 +625,7 @@ ${BUILTIN_THEMES_CSS}
 
 .fill-solid :is(.bp-label, .bp-note) {
   fill: var(--_paper);
-  stroke: var(--_ink);
+  --_halo: var(--_ink);
 }
 
 .fill-solid :is(.bp-store-cap, .bp-bus-stripe, .bp-link-cue) {
@@ -630,7 +642,7 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .bp-part.is-accent:not(.fill-solid) :is(.bp-label, .bp-note) {
-  stroke: color-mix(in oklab, var(--_accent) 6%, var(--_paper));
+  --_halo: color-mix(in oklab, var(--_accent) 6%, var(--_paper));
 }
 
 .bp-part.is-accent :is(.bp-slab, .bp-slab-wall) {
@@ -655,7 +667,7 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .bp-part.has-color:not(.fill-solid) :is(.bp-label, .bp-note) {
-  stroke: color-mix(in oklab, var(--_color) 6%, var(--_paper));
+  --_halo: color-mix(in oklab, var(--_color) 6%, var(--_paper));
 }
 
 .bp-part.has-color .bp-record-header {
@@ -694,6 +706,7 @@ ${BUILTIN_THEMES_CSS}
 .bp-note {
   fill: var(--_muted);
   font-size: 11px;
+  font-weight: 400;
   dominant-baseline: central;
 }
 
@@ -706,24 +719,10 @@ ${BUILTIN_THEMES_CSS}
 
 .bp-halo {
   paint-order: stroke fill;
-  stroke: var(--_paper);
-  stroke-width: 4.5px;
+  stroke: var(--_halo, var(--_paper));
+  stroke-width: var(--_halo-w, 3.8px);
   stroke-linejoin: round;
   stroke-linecap: round;
-}
-
-.bp-port-label.bp-halo,
-.bp-seq-frame-cond.bp-halo,
-.bp-packet-offset.bp-halo {
-  stroke-width: 4px;
-}
-
-.bp-group-label.bp-halo {
-  stroke-width: 6px;
-}
-
-.bp-dim-label.bp-halo {
-  stroke-width: 10px;
 }
 
 :is(.fill-hatch, .fill-dots, .fill-grid, .fill-accent) .bp-note {
@@ -757,6 +756,7 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .bp-dim-label {
+  --_halo-w: 8px;
   fill: var(--_ink);
   font-size: 11.5px;
   font-weight: 600;
@@ -906,7 +906,7 @@ ${BUILTIN_THEMES_CSS}
 
 .bp-part.has-color.is-lit:not(.fill-solid):not(.is-state-initial)
   :is(.bp-label, .bp-note) {
-  stroke: color-mix(in oklab, var(--_color) 11%, var(--_paper));
+  --_halo: color-mix(in oklab, var(--_color) 11%, var(--_paper));
 }
 
 .bp-part:not(.has-color).is-lit .bp-face {
@@ -920,7 +920,7 @@ ${BUILTIN_THEMES_CSS}
 
 .bp-part:not(.has-color).is-lit:not(.fill-solid):not(.is-state-initial)
   :is(.bp-label, .bp-note) {
-  stroke: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
+  --_halo: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
 }
 
 /* Directly hovered/pinned target emphasizes in its own color */
@@ -940,7 +940,7 @@ ${BUILTIN_THEMES_CSS}
 
 .bp-part:is(.is-pinned, .is-target):not(.fill-solid):not(.is-state-initial)
   :is(.bp-label, .bp-note) {
-  stroke: color-mix(
+  --_halo: color-mix(
     in oklab,
     var(--_color, var(--_accent)) 14%,
     var(--_paper)

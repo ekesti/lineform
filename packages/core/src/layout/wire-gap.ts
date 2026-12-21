@@ -7,6 +7,7 @@ import type { ResolvedNode, ResolvedWire } from '#src/ir'
 import { UNIT, wirePillWidthPx } from '#src/route'
 
 const VERTICAL_LABEL_GAP = 2.5
+const VERTICAL_GROUP_LABEL_GAP = 3.2
 const LABEL_SIDE_SLACK_PX = 34
 const MULTI_WIRE_LABEL_SLACK_PX = 48
 
@@ -53,39 +54,79 @@ function pair_key(a: number, b: number): string {
   return a < b ? `${a}:${b}` : `${b}:${a}`
 }
 
-function resolve_wire_pair(
-  wire: ResolvedWire,
-  owners: ReadonlyMap<string, number>,
-): string | undefined {
-  const u = owners.get(wire.from.nodeId)
-  const v = owners.get(wire.to.nodeId)
-  if (u === undefined || v === undefined || u === v) return undefined
-  return pair_key(u, v)
-}
-
 interface _PairGapStat {
   readonly maxWidth: number
   readonly count: number
+  readonly involvesGroup: boolean
+}
+
+function subtree_has_group(node: ResolvedNode): boolean {
+  if (node.nodeType === 'container' && node.layout === 'group') return true
+  return node.children.some(subtree_has_group)
+}
+
+function build_group_flags(children: readonly ResolvedNode[]): boolean[] {
+  return children.map(subtree_has_group)
+}
+
+function pair_involves_group(
+  u: number,
+  v: number,
+  hasGroup: readonly boolean[],
+): boolean {
+  return Boolean(hasGroup[u] || hasGroup[v])
+}
+
+function resolve_sibling_pair(
+  wire: ResolvedWire,
+  owners: ReadonlyMap<string, number>,
+): readonly [number, number] | undefined {
+  const u = owners.get(wire.from.nodeId)
+  const v = owners.get(wire.to.nodeId)
+  if (u === undefined || v === undefined || u === v) return undefined
+  return [u, v]
+}
+
+function merge_pair_stat(
+  prev: _PairGapStat | undefined,
+  width: number,
+  involvesGroup: boolean,
+): _PairGapStat {
+  if (!prev) return { maxWidth: width, count: 1, involvesGroup }
+  return {
+    maxWidth: Math.max(prev.maxWidth, width),
+    count: prev.count + 1,
+    involvesGroup: prev.involvesGroup || involvesGroup,
+  }
 }
 
 function record_wire_stat(
   wire: ResolvedWire,
   owners: ReadonlyMap<string, number>,
+  hasGroup: readonly boolean[],
   stats: Map<string, _PairGapStat>,
 ): void {
   if (!wire.label) return
-  const key = resolve_wire_pair(wire, owners)
-  if (!key) return
-  const width = wirePillWidthPx(wire.label)
-  const prev = stats.get(key) ?? { maxWidth: 0, count: 0 }
-  stats.set(key, {
-    maxWidth: Math.max(prev.maxWidth, width),
-    count: prev.count + 1,
-  })
+  const pair = resolve_sibling_pair(wire, owners)
+  if (!pair) return
+  const [u, v] = pair
+  const key = pair_key(u, v)
+  stats.set(
+    key,
+    merge_pair_stat(
+      stats.get(key),
+      wirePillWidthPx(wire.label),
+      pair_involves_group(u, v, hasGroup),
+    ),
+  )
 }
 
 function pair_stat_gap(stat: _PairGapStat, horizontal: boolean): number {
-  if (!horizontal) return VERTICAL_LABEL_GAP
+  if (!horizontal) {
+    return stat.involvesGroup
+      ? VERTICAL_GROUP_LABEL_GAP
+      : VERTICAL_LABEL_GAP
+  }
   const slack =
     stat.count >= 2 ? MULTI_WIRE_LABEL_SLACK_PX : LABEL_SIDE_SLACK_PX
   return Math.ceil((stat.maxWidth + slack) / UNIT)
@@ -102,9 +143,10 @@ export function buildLabeledPairGaps(
   horizontal: boolean,
 ): Map<string, number> {
   const owners = buildSiblingOwnerMap(children)
+  const hasGroup = build_group_flags(children)
   const stats = new Map<string, _PairGapStat>()
   for (const wire of wires) {
-    record_wire_stat(wire, owners, stats)
+    record_wire_stat(wire, owners, hasGroup, stats)
   }
   const gaps = new Map<string, number>()
   for (const [key, stat] of stats) {

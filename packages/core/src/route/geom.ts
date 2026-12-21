@@ -3,7 +3,7 @@
  * shared by the Blueprint layout engine and orthogonal/isometric router.
  */
 
-import type { Point, Rect, Side } from '#src/ir'
+import type { PlannedPart, Point, Rect, Side } from '#src/ir'
 
 /**
  * One grid unit, in SVG pixels.
@@ -446,6 +446,13 @@ export function badgeWidthPx(label: string): number {
 }
 
 /**
+ * Default half-width (in SVG pixels) of the forbidden border band around
+ * every group frame edge so wire label pills never straddle a dashed group
+ * border.
+ */
+export const GROUP_BORDER_BAND_PX = 10
+
+/**
  * Estimates the bounding rectangle of a centered wire label pill at
  * `point`.
  */
@@ -456,6 +463,62 @@ export function wirePillRect(
   const w = label ? wirePillWidthPx(label) : 24
   const h = 16
   return { x: point[0] - w / 2, y: point[1] - h / 2, w, h }
+}
+
+/**
+ * Computes the bounding rectangle of a group's top-left header title
+ * rendered along `group.rect.y`.
+ */
+export function groupHeaderRect(group: PlannedPart): Rect | undefined {
+  if (!group.label) return undefined
+  const w = Math.max(24, estimateTextWidthPx(group.label, 11, false) + 12)
+  return {
+    x: group.rect.x + 8,
+    y: group.rect.y - GROUP_BORDER_BAND_PX,
+    w,
+    h: GROUP_BORDER_BAND_PX * 2,
+  }
+}
+
+/**
+ * Computes the bounding rectangle of a group's top-right badge pill
+ * rendered centered along `group.rect.y`.
+ */
+export function groupBadgeRect(group: PlannedPart): Rect | undefined {
+  if (!group.badge) return undefined
+  const badgeW = badgeWidthPx(group.badge)
+  const bx = group.rect.x + group.rect.w - badgeW - 8
+  return {
+    x: bx - 2,
+    y: group.rect.y - GROUP_BORDER_BAND_PX,
+    w: badgeW + 4,
+    h: GROUP_BORDER_BAND_PX * 2,
+  }
+}
+
+function group_border_bands(rect: Rect): Rect[] {
+  const { x, y, w, h } = rect
+  const b = GROUP_BORDER_BAND_PX
+  return [
+    { x: x - 2, y: y - b, w: w + 4, h: b * 2 },
+    { x: x - 2, y: y + h - b, w: w + 4, h: b * 2 },
+    { x: x - b, y: y - 2, w: b * 2, h: h + 4 },
+    { x: x + w - b, y: y - 2, w: b * 2, h: h + 4 },
+  ]
+}
+
+/**
+ * Returns all forbidden wire-label bounding rectangles for a group:
+ * top/bottom/left/right `±10px` border bands (unless borderless) plus its
+ * header title and top-right badge rects when present.
+ */
+export function groupLabelObstacles(group: PlannedPart): Rect[] {
+  const out = group.border === 'none' ? [] : group_border_bands(group.rect)
+  const header = groupHeaderRect(group)
+  if (header) out.push(header)
+  const badge = groupBadgeRect(group)
+  if (badge) out.push(badge)
+  return out
 }
 
 /**

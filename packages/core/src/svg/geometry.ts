@@ -546,6 +546,7 @@ function render_packet_geometry(
       part.note,
       { ...part.rect, centerY: part.rect.y + part.rect.h / 2 },
       'center',
+      PATTERN_FILLS.has(part.fill),
     )
     return `${base}${words}`
   }

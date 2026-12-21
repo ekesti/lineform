@@ -3,9 +3,15 @@
  * optical centering, link cues, and node micro-badge pills.
  */
 
-import type { Align, PlannedPart, Rect } from '../ir'
+import type { Align, Fill, PlannedPart, Rect } from '../ir'
 import { badgeWidthPx } from '../route/geom'
 import { escapeXml, fmt, formatAttrs } from './escape'
+
+const PATTERN_FILLS = new Set<Fill>(['hatch', 'dots', 'grid', 'accent'])
+
+function has_pattern_fill(fill: Fill): boolean {
+  return PATTERN_FILLS.has(fill)
+}
 
 interface _TextBox {
   readonly x: number
@@ -257,15 +263,16 @@ function compute_text_layout(
 }
 
 /**
- * Renders centered/aligned label & note text inside an explicit local box
- * using unified `.bp-halo` (`paint-order: stroke fill`) glyph-tight halos
- * for crisp legibility over patterned fills.
+ * Renders centered/aligned label & note text inside an explicit local box,
+ * applying unified `.bp-halo` (`paint-order: stroke fill`) glyph-tight
+ * halos only when `halo` is `true` (over patterned fills).
  */
 export function renderWordsInBox(
   label: string | undefined,
   note: string | undefined,
   box: _TextBox,
   align: 'start' | 'center' | 'end',
+  halo = false,
 ): string {
   if (!label && !note) return ''
   const layout = compute_text_layout(label, note, box.h, box.centerY)
@@ -277,6 +284,7 @@ export function renderWordsInBox(
     lineHeight: layout.metrics.labelLh,
     className: 'bp-label',
     anchor,
+    halo,
   })
   const noteEl = renderGlyphText({
     text: layout.noteLines,
@@ -285,6 +293,7 @@ export function renderWordsInBox(
     lineHeight: layout.metrics.noteLh,
     className: 'bp-note',
     anchor,
+    halo,
   })
   return `${labelEl}${noteEl}`
 }
@@ -323,6 +332,7 @@ export function renderPartWords(part: PlannedPart): string {
     part.note,
     compute_text_box(part),
     resolve_align(part),
+    has_pattern_fill(part.fill),
   )
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
+import { compileBlueprint } from '#src/compile'
 import type {
   AnalyzedBlueprint,
   BlueprintAnalysis,
@@ -20,6 +21,9 @@ import {
   MARGIN,
   UNIT,
   facing,
+  groupBadgeRect,
+  groupHeaderRect,
+  groupLabelObstacles,
   isoPoint,
   rectsOverlap,
   routeWire,
@@ -1393,5 +1397,77 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
     )
     const xs = scene.wires.map((w) => must(w.labelAt, w.id)[0])
     expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(0.5)
+  })
+
+  test('Prophecy Workspace hero aligns vertical corridor pills clear of Compiled Site header, ZERO TS badge, and group borders with straight overlap snap', () => {
+    const heroDsl = `
+title "Prophecy Workspace"
+
+col gap=2.4 align=center {
+  row gap=1.8 align=stretch {
+    spec: record "prophecy.toml" color=blue badge="SPEC v1" fields=["site: title, nav", "theme: accent, brand", "vars: version", "seo: llms, markdown"] detail="Single declarative spec for metadata, navigation, theming, and discovery"
+    docs: record "content/" color=cyan badge="COMARK" fields=["index: landing", "guides: docs", "_partials: includes", "_theme: user CSS"] detail="Flat single-locale Markdown with typed +++ props and underscore infrastructure"
+  }
+  group out "Compiled Site" badge="ZERO TS" {
+    row gap=1.2 align=center {
+      html: box "Static HTML" accent detail="Prerendered SvelteKit sheets, sidebar, ToC, Limn & Blueprint SVG"
+      search: box "Search Chunks" color=yellow detail="Lazy per-locale inverted index with typo tolerance"
+      ai: store "AI & SEO" fill=hatch color=green detail="Per-page .md mirrors, llms.txt & sitemap.xml"
+    }
+  }
+}
+
+spec.s -> out.html.n "shell"
+docs.s -> out.search.n "index"
+docs.s -> out.ai.n "mirrors"
+`
+    const { scene } = compileBlueprint(heroDsl)
+    const outGroup = must(
+      scene.groups.find((g) => g.scopedId === 'out'),
+      'out group',
+    )
+    const spec = must(
+      scene.parts.find((p) => p.scopedId === 'spec'),
+      'spec record',
+    )
+    const headerRect = must(groupHeaderRect(outGroup), 'group header rect')
+    const badgeRect = must(groupBadgeRect(outGroup), 'group badge rect')
+    const forbidden = groupLabelObstacles(outGroup)
+
+    const byLabel = new Map(scene.wires.map((w) => [w.label, w]))
+    const shell = must(byLabel.get('shell'), 'shell wire')
+    const index = must(byLabel.get('index'), 'index wire')
+    const mirrors = must(byLabel.get('mirrors'), 'mirrors wire')
+
+    // Straight vertical drops for spec -> html and docs -> ai (zero ugly horizontal jog)
+    expect(shell.points).toHaveLength(2)
+    expect(must(shell.points[0], 's0')[0]).toBeCloseTo(
+      must(shell.points[1], 's1')[0],
+      2,
+    )
+    expect(mirrors.points).toHaveLength(2)
+    expect(must(mirrors.points[0], 'm0')[0]).toBeCloseTo(
+      must(mirrors.points[1], 'm1')[0],
+      2,
+    )
+
+    // All three vertical corridor pills align on ONE crisp horizontal Y baseline
+    const ys = [shell, index, mirrors].map((w) => must(w.labelAt, w.id)[1])
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(0.5)
+
+    // Every pill sits strictly in the open corridor above the group header, badge, and top border band
+    const topFloor = spec.rect.y + spec.rect.h
+    const assert_clear = (pill: Rect) => {
+      expect(pill.y).toBeGreaterThanOrEqual(topFloor)
+      expect(pill.y + pill.h).toBeLessThanOrEqual(outGroup.rect.y - 10)
+      expect(rectsOverlap(pill, headerRect, 0)).toBe(false)
+      expect(rectsOverlap(pill, badgeRect, 0)).toBe(false)
+      expect(forbidden.some((obs) => rectsOverlap(pill, obs, 0))).toBe(
+        false,
+      )
+    }
+    for (const w of [shell, index, mirrors]) {
+      assert_clear(wirePillRect(must(w.labelAt, w.id), w.label))
+    }
   })
 })

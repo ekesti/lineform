@@ -62,6 +62,7 @@ export interface CandidateRouteContext {
   readonly obstacles: readonly Rect[]
   readonly nonAncGroups: readonly Rect[]
   readonly allGroups: readonly Rect[]
+  readonly groupLabelObstacles?: readonly Rect[]
   readonly placedSegments: readonly (readonly [Point, Point])[]
   readonly placedPills: readonly Rect[]
   readonly sideUsage: ReadonlyMap<string, number>
@@ -693,13 +694,27 @@ function pill_hits_own_other_segment(
   return false
 }
 
+function pill_hits_group_obstacles(
+  pill: Rect,
+  allGroups: readonly Rect[],
+  groupObstacles: readonly Rect[] | undefined,
+): boolean {
+  if (groupObstacles && groupObstacles.length > 0) {
+    return groupObstacles.some((obs) => rectsOverlap(pill, obs, 0))
+  }
+  return allGroups.some((g) => pill_hits_group_border(pill, g))
+}
+
 function pill_hits_any_group_or_wire(
   pill: Rect,
   padded: Rect,
   allGroups: readonly Rect[],
+  groupObstacles: readonly Rect[] | undefined,
   placedSegments: readonly (readonly [Point, Point])[],
 ): boolean {
-  if (allGroups.some((g) => pill_hits_group_border(pill, g))) return true
+  if (pill_hits_group_obstacles(pill, allGroups, groupObstacles)) {
+    return true
+  }
   return placedSegments.some(([a, b]) =>
     segmentIntersectsRect(a, b, padded, 0),
   )
@@ -710,14 +725,20 @@ function label_obstruction_penalty(
   labelAt: Point | undefined,
   label: string | undefined,
   allGroups: readonly Rect[],
+  groupObstacles: readonly Rect[] | undefined,
   placedSegments: readonly (readonly [Point, Point])[],
 ): number {
   if (!label || !labelAt) return 0
   const pill = wirePillRect(labelAt, label)
   const padded = inflateRect(pill, 2)
   const blocked =
-    pill_hits_any_group_or_wire(pill, padded, allGroups, placedSegments) ||
-    pill_hits_own_other_segment(padded, labelAt, points)
+    pill_hits_any_group_or_wire(
+      pill,
+      padded,
+      allGroups,
+      groupObstacles,
+      placedSegments,
+    ) || pill_hits_own_other_segment(padded, labelAt, points)
   return blocked ? SCORE_LABEL_OBSTRUCTED : 0
 }
 
@@ -857,6 +878,7 @@ function score_polyline(
       labelAt,
       ctx.wire.label,
       ctx.allGroups,
+      ctx.groupLabelObstacles,
       ctx.placedSegments,
     ) +
     corridor_trunk_side_penalty(points, start, end, ctx) +

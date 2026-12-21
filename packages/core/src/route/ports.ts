@@ -491,17 +491,40 @@ function is_solo_side(
   return (pending.get(`${partId}:${side}`)?.length ?? 0) <= 1
 }
 
-function can_straight_snap(
-  wire: ResolvedWire,
-  entry: { from: EndpointPosition; to: EndpointPosition },
+function is_free_solo_end(
+  ref: EndpointRef,
+  side: Side,
   pending: ReadonlyMap<string, _PendingAttachment[]>,
 ): boolean {
-  if (wire.from.nodeId === wire.to.nodeId) return false
-  if (!is_end_free(wire.from) || !is_end_free(wire.to)) return false
-  return (
-    is_solo_side(wire.from.nodeId, entry.from.side, pending) &&
-    is_solo_side(wire.to.nodeId, entry.to.side, pending)
-  )
+  return is_end_free(ref) && is_solo_side(ref.nodeId, side, pending)
+}
+
+function compute_solo_snap_along(
+  fixedCoord: number,
+  targetRect: Rect,
+  horiz: boolean,
+): number | undefined {
+  const [t0, tSize] = perp_interval(targetRect, horiz)
+  const lo = t0 + MIN_ALONG * tSize
+  const hi = t0 + MAX_ALONG * tSize
+  if (fixedCoord < lo || fixedCoord > hi) return undefined
+  return clampAlong((fixedCoord - t0) / Math.max(1, tSize))
+}
+
+function snap_end_to_fixed_peer(
+  fixedAt: Point,
+  targetRect: Rect,
+  targetSide: Side,
+): EndpointPosition | undefined {
+  const horiz = targetSide === 'e' || targetSide === 'w'
+  const coord = horiz ? fixedAt[1] : fixedAt[0]
+  const along = compute_solo_snap_along(coord, targetRect, horiz)
+  if (along === undefined) return undefined
+  return {
+    side: targetSide,
+    along,
+    at: sidePoint(targetRect, targetSide, along),
+  }
 }
 
 function apply_straight_snap(
@@ -528,16 +551,58 @@ function apply_straight_snap(
   }
 }
 
+function apply_one_sided_snap(
+  entry: { from: EndpointPosition; to: EndpointPosition },
+  rectA: Rect,
+  rectB: Rect,
+  fromFreeSolo: boolean,
+  toFreeSolo: boolean,
+): void {
+  if (toFreeSolo) {
+    const snapped = snap_end_to_fixed_peer(
+      entry.from.at,
+      rectB,
+      entry.to.side,
+    )
+    if (snapped) entry.to = snapped
+    return
+  }
+  if (!fromFreeSolo) return
+  const snapped = snap_end_to_fixed_peer(
+    entry.to.at,
+    rectA,
+    entry.from.side,
+  )
+  if (snapped) entry.from = snapped
+}
+
+function apply_pair_snap(
+  wire: ResolvedWire,
+  entry: { from: EndpointPosition; to: EndpointPosition },
+  rectA: Rect,
+  rectB: Rect,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
+): void {
+  const fromFreeSolo = is_free_solo_end(wire.from, entry.from.side, pending)
+  const toFreeSolo = is_free_solo_end(wire.to, entry.to.side, pending)
+  if (fromFreeSolo && toFreeSolo) {
+    apply_straight_snap(entry, rectA, rectB)
+    return
+  }
+  apply_one_sided_snap(entry, rectA, rectB, fromFreeSolo, toFreeSolo)
+}
+
 function snap_straight_single_wire(
   wire: ResolvedWire,
   entry: { from: EndpointPosition; to: EndpointPosition },
   rects: ReadonlyMap<string, Rect>,
   pending: ReadonlyMap<string, _PendingAttachment[]>,
 ): void {
-  if (!can_straight_snap(wire, entry, pending)) return
+  if (wire.from.nodeId === wire.to.nodeId) return
+  if (!is_opposite_sides(entry.from.side, entry.to.side)) return
   const rectA = rects.get(wire.from.nodeId)
   const rectB = rects.get(wire.to.nodeId)
-  if (rectA && rectB) apply_straight_snap(entry, rectA, rectB)
+  if (rectA && rectB) apply_pair_snap(wire, entry, rectA, rectB, pending)
 }
 
 function unordered_pair_key(a: string, b: string): string {

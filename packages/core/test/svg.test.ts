@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
+import { compileBlueprint } from '#src/compile'
 import {
   createInteractionState,
   getInteractionSnapshot,
@@ -665,7 +666,7 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
       '.bp-svg.is-armed.is-live.is-iso .bp-part.is-hidden-layer',
     )
     expect(BLUEPRINT_CSS).toContain(
-      '.fill-solid :is(.bp-label, .bp-note) {\n  fill: var(--_paper);\n  stroke: var(--_ink);\n}',
+      '.fill-solid :is(.bp-label, .bp-note) {\n  fill: var(--_paper);\n  --_halo: var(--_ink);\n}',
     )
     expect(BLUEPRINT_CSS).not.toContain(
       '.fill-solid :is(.bp-label, .bp-note, .bp-port-label)',
@@ -739,13 +740,13 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     expect(svg).toContain('<tspan x="80" dy="0">Line One</tspan>')
     expect(svg).toContain('<tspan x="80" dy="16">Line Two</tspan>')
     expect(svg).toContain('text-anchor="start">Left Title</text>')
-    // store centerY = y + ry + (h - ry) / 2 = 20 + 8.4 + 25.8 = 54.2
+    // store centerY = y + ry + (h - ry) / 2 = 20 + 8.4 + 25.8 = 54.2 (plain fill omits .bp-halo)
     expect(svg).toContain(
-      'class="bp-label is-center bp-halo" x="350" y="54.2">DB</text>',
+      'class="bp-label is-center" x="350" y="54.2">DB</text>',
     )
-    // bus centerX inside [420, 420 + 124 - 24] = 470
+    // bus centerX inside [420, 420 + 124 - 24] = 470 (plain fill omits .bp-halo)
     expect(svg).toContain(
-      'class="bp-label is-center bp-halo" x="470" y="40">Kafka</text>',
+      'class="bp-label is-center" x="470" y="40">Kafka</text>',
     )
   })
 
@@ -762,19 +763,26 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     expect(BLUEPRINT_CSS).not.toContain('.bp-wire-label.bp-halo')
     expect(BLUEPRINT_CSS).not.toContain(':not(.bp-halo)')
     expect(BLUEPRINT_CSS).toMatch(
-      /\.bp-halo\s*\{[^}]*paint-order:\s*stroke fill;[^}]*stroke-width:\s*4\.5px;[^}]*stroke-linejoin:\s*round;[^}]*stroke-linecap:\s*round;/,
+      /:where\(\.bp-svg\)\s+text\s*\{[^}]*stroke:\s*none;[^}]*paint-order:\s*stroke fill;/,
+    )
+    expect(BLUEPRINT_CSS).toMatch(
+      /\.bp-halo\s*\{[^}]*paint-order:\s*stroke fill;[^}]*stroke:\s*var\(--_halo,\s*var\(--_paper\)\);[^}]*stroke-width:\s*var\(--_halo-w,\s*3\.8px\);[^}]*stroke-linejoin:\s*round;[^}]*stroke-linecap:\s*round;/,
     )
     // Zero duplicated aria-hidden halo <text> clones anywhere
     expect(svg).not.toMatch(/<text[^>]*aria-hidden="true"/)
-    // Unified single-element .bp-halo across group, dim, callout, port, axis tick, lane, and shape labels/notes
+    // Unified single-element .bp-halo across group, dim, callout, port, axis tick, lane, and patterned shape labels
     expect(svg).toContain('class="bp-group-label bp-halo"')
     expect(svg).toContain('class="bp-dim-label bp-halo"')
     expect(svg).toContain('class="bp-callout-text bp-halo"')
     expect(svg).toContain('class="bp-port-label bp-halo"')
     expect(svg).toContain('class="bp-tick bp-halo"')
     expect(svg).toContain('class="bp-lane bp-halo"')
+    // Patterned fills (dots, hatch) receive .bp-halo; plain un-patterned boxes/stores do not
     expect(svg).toContain('class="bp-label is-center bp-halo"')
-    expect(svg).toContain('class="bp-note is-center bp-halo"')
+    expect(svg).toContain('>API Gateway</text>')
+    expect(svg).not.toContain(
+      'class="bp-label is-center bp-halo" x="100" y="61">API Gateway</text>',
+    )
     expect(BLUEPRINT_CSS).toContain(
       'color-mix(in oklab, var(--_ink) 20%, transparent)',
     )
@@ -1726,5 +1734,57 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
     expect(svg).toContain('color-green is-lit is-pinned is-target')
     expect(svg).toContain('color-blue is-lit')
     expect(svg).toContain('marker-end="url(#hp-arrow-green)"')
+  })
+
+  test('enforces stroke: none on record titles and plain faces while scoping glyph halos strictly to .bp-halo', () => {
+    expect(BLUEPRINT_CSS).toMatch(
+      /\.bp-record-title\s*\{[^}]*font-family:\s*var\(--_font\);[^}]*font-weight:\s*600;[^}]*stroke:\s*none;/,
+    )
+    // Surface-tint rules only set --_halo, never direct stroke on .bp-label / .bp-note
+    expect(BLUEPRINT_CSS).not.toMatch(
+      /:is\(\.bp-label,\s*\.bp-note\)\s*\{[^}]*\bstroke:/,
+    )
+    const heroDsl = `
+title "Prophecy Workspace"
+
+col gap=2.4 align=center {
+  row gap=1.8 align=stretch {
+    spec: record "prophecy.toml" color=blue badge="SPEC v1" fields=["site: title, nav", "theme: accent, brand", "vars: version", "seo: llms, markdown"]
+    docs: record "content/" color=cyan badge="COMARK" fields=["index: landing", "guides: docs", "_partials: includes", "_theme: user CSS"]
+  }
+  group out "Compiled Site" badge="ZERO TS" {
+    row gap=1.2 align=center {
+      html: box "Static HTML" accent
+      search: box "Search Chunks" color=yellow
+      ai: store "AI & SEO" fill=hatch color=green
+    }
+  }
+}
+
+spec.s -> out.html.n "shell"
+docs.s -> out.search.n "index"
+docs.s -> out.ai.n "mirrors"
+`
+    const { svg } = compileBlueprint(heroDsl)
+    // Record headers and plain solid-surface boxes omit .bp-halo
+    expect(svg).toMatch(
+      /<text class="bp-label bp-record-title is-center"[^>]*>prophecy\.toml<\/text>/,
+    )
+    expect(svg).toMatch(
+      /<text class="bp-label bp-record-title is-center"[^>]*>content\/<\/text>/,
+    )
+    expect(svg).toMatch(
+      /<text class="bp-label is-center"[^>]*>Static HTML<\/text>/,
+    )
+    expect(svg).toMatch(
+      /<text class="bp-label is-center"[^>]*>Search Chunks<\/text>/,
+    )
+    // Patterned store face and group header over dashed border keep .bp-halo
+    expect(svg).toMatch(
+      /<text class="bp-label is-center bp-halo"[^>]*>AI &amp; SEO<\/text>/,
+    )
+    expect(svg).toMatch(
+      /<text class="bp-group-label bp-halo"[^>]*>Compiled Site<\/text>/,
+    )
   })
 })

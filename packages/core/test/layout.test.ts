@@ -1238,4 +1238,51 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
     const leftChild = find_part(scene, 'lefty.a')
     expect(leftChild.rect.x - leftGrp.rect.x).toBeCloseTo(UNIT, 1)
   })
+
+  test('reserves at least 3.2u vertical col gap when labeled wires bridge into a group', () => {
+    const upper = container(
+      'top',
+      'row',
+      [
+        shape('spec', 'record', { label: 'prophecy.toml', size: [10, 6] }),
+        shape('docs', 'record', { label: 'content/', size: [10, 6] }),
+      ],
+      { gap: 1.8 },
+    )
+    const lower = container(
+      'out',
+      'group',
+      [
+        container(
+          'out.row',
+          'row',
+          [
+            shape('out.html', 'box', { label: 'Static HTML' }),
+            shape('out.ai', 'store', { label: 'AI & SEO' }),
+          ],
+          { gap: 1.2 },
+        ),
+      ],
+      { label: 'Compiled Site', badge: 'ZERO TS' },
+    )
+    const root = container('root', 'col', [upper, lower], {
+      gap: 2.4,
+      align: 'center',
+    })
+    const scene = layoutBlueprint(
+      make_analyzed([root], {
+        wires: [
+          wire('w1', 'spec', 'out.html', { label: 'shell' }),
+          wire('w2', 'docs', 'out.ai', { label: 'mirrors' }),
+        ],
+      }),
+    )
+    const specPart = find_part(scene, 'spec')
+    const outGroup = must(
+      scene.groups.find((g) => g.scopedId === 'out'),
+      'out group',
+    )
+    const gapPx = outGroup.rect.y - (specPart.rect.y + specPart.rect.h)
+    expect(gapPx).toBeGreaterThanOrEqual(3.2 * UNIT - 0.1)
+  })
 })

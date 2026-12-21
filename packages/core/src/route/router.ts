@@ -23,6 +23,7 @@ import {
   UNIT,
   distance,
   formatPoint,
+  groupLabelObstacles,
   inflateRect,
   isoPoint,
   lerp,
@@ -182,41 +183,10 @@ function pill_hits_existing_pills(
   return false
 }
 
-function group_edges(rect: Rect): readonly (readonly [Point, Point])[] {
-  const x2 = rect.x + rect.w
-  const y2 = rect.y + rect.h
-  return [
-    [
-      [rect.x, rect.y],
-      [x2, rect.y],
-    ],
-    [
-      [rect.x, y2],
-      [x2, y2],
-    ],
-    [
-      [rect.x, rect.y],
-      [rect.x, y2],
-    ],
-    [
-      [x2, rect.y],
-      [x2, y2],
-    ],
-  ]
-}
-
 function pill_hits_single_group(pill: Rect, group: PlannedPart): boolean {
-  for (const [a, b] of group_edges(group.rect)) {
-    if (segmentIntersectsRect(a, b, pill, 0.5)) return true
-  }
-  if (!group.label) return false
-  const headerRect: Rect = {
-    x: group.rect.x + 10,
-    y: group.rect.y - 6,
-    w: Math.max(24, group.label.length * 7),
-    h: 12,
-  }
-  return rectsOverlap(pill, headerRect, 0.5)
+  return groupLabelObstacles(group).some((obs) =>
+    rectsOverlap(pill, obs, 0),
+  )
 }
 
 function pill_hits_groups(
@@ -991,6 +961,7 @@ function build_routed_multi_side_wire(
     obstacles,
     nonAncGroups,
     allGroups: ctx.groups.map((g) => g.rect),
+    groupLabelObstacles: ctx.groups.flatMap(groupLabelObstacles),
     placedSegments: state.placedSegments,
     placedPills: state.placedPills,
     sideUsage: state.sideUsage,
