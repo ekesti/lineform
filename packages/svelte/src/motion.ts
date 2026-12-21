@@ -52,14 +52,29 @@ export interface MorphDelta {
 }
 
 /**
+ * Optional inner diagram dimensions so FLIP morphing aligns the diagram
+ * inside the expanded card pixel-for-pixel with the inline origin rect.
+ */
+export interface MorphDeltaOptions {
+  readonly fallbackScale?: number
+  readonly diagramWidth?: number
+  readonly diagramHeight?: number
+  readonly headerHeight?: number
+}
+
+/**
  * Options for {@link expandAndRotate}.
  */
 export interface ExpandRotateParams {
   readonly rotateDeg?: number
   readonly duration?: number
   readonly startScale?: number
+  readonly direction?: 'in' | 'out'
   readonly originRect?: MorphRect
   readonly getOriginRect?: () => MorphRect | undefined
+  readonly diagramWidth?: number
+  readonly diagramHeight?: number
+  readonly headerHeight?: number
 }
 
 /**
@@ -180,30 +195,46 @@ export function captionSwap(
   }
 }
 
+function ease_out_quart(t: number): number {
+  return 1 - (1 - t) ** 4
+}
+
+function ease_in_quart(t: number): number {
+  return t ** 4
+}
+
+function resolve_quart_easing(direction: 'in' | 'out' | undefined) {
+  return direction === 'out' ? ease_in_quart : ease_out_quart
+}
+
 /**
- * Subtle opacity fade for the fullscreen architectural grid backdrop.
+ * Smooth opacity fade for fullscreen scrims and card chrome layers, using
+ * symmetric fast-takeoff / cushioned-settle easing on enter and exit.
  */
 export function backdropFade(
   _node: Element,
-  { duration: rawDuration = 220 }: { readonly duration?: number } = {},
+  {
+    duration: rawDuration = 240,
+    direction,
+  }: { readonly duration?: number; readonly direction?: 'in' | 'out' } = {},
 ): TransitionConfig {
   const duration = motionDuration(rawDuration)
   if (duration === 0) return { duration: 0 }
   return {
     duration,
-    easing: cubicOut,
+    easing: resolve_quart_easing(direction),
     css: (t) => `opacity: ${t};`,
   }
 }
 
 const DEFAULT_EXPAND_ROTATE = {
   rotateDeg: 0,
-  duration: 280,
+  duration: 340,
   startScale: 0.9,
 }
 
-const MIN_MORPH_SCALE = 0.25
-const MAX_MORPH_SCALE = 0.96
+const MIN_MORPH_SCALE = 0.22
+const MAX_MORPH_SCALE = 1
 
 function has_positive_size(rect: MorphRect | undefined): rect is MorphRect {
   return Boolean(rect && rect.width > 0 && rect.height > 0)
@@ -221,30 +252,50 @@ function read_node_rect(node: Element): MorphRect | undefined {
   }
 }
 
+function positive_or(value: number | undefined, fallback: number): number {
+  return value && value > 0 ? value : fallback
+}
+
+function normalize_morph_options(
+  options: MorphDeltaOptions | number | undefined,
+): MorphDeltaOptions {
+  return typeof options === 'number'
+    ? { fallbackScale: options }
+    : (options ?? {})
+}
+
 /**
  * Computes the FLIP translation delta (`dx`, `dy`) and clamped uniform
- * scale needed to morph a target card smoothly from `origin`.
+ * scale needed to align the expanded card's inner diagram pixel-for-pixel
+ * with `origin`.
  */
 export function computeMorphDelta(
   origin: MorphRect | undefined,
   target: MorphRect | undefined,
-  fallbackScale = DEFAULT_EXPAND_ROTATE.startScale,
+  options?: MorphDeltaOptions | number,
 ): MorphDelta {
+  const opts = normalize_morph_options(options)
   if (!has_positive_size(origin) || !has_positive_size(target)) {
-    return { dx: 0, dy: 0, scale: fallbackScale }
+    return {
+      dx: 0,
+      dy: 0,
+      scale: opts.fallbackScale ?? DEFAULT_EXPAND_ROTATE.startScale,
+    }
   }
-  const dx =
-    origin.left + origin.width / 2 - (target.left + target.width / 2)
-  const dy =
-    origin.top + origin.height / 2 - (target.top + target.height / 2)
-  const rawScale = Math.min(
-    origin.width / target.width,
-    origin.height / target.height,
-  )
+  const refW = positive_or(opts.diagramWidth, target.width)
+  const refH = positive_or(opts.diagramHeight, target.height)
+  const rawScale = Math.min(origin.width / refW, origin.height / refH)
   const scale = Math.max(
     MIN_MORPH_SCALE,
     Math.min(MAX_MORPH_SCALE, rawScale),
   )
+  const innerOffsetY = (opts.headerHeight ?? 0) / 2
+  const dx =
+    origin.left + origin.width / 2 - (target.left + target.width / 2)
+  const dy =
+    origin.top +
+    origin.height / 2 -
+    (target.top + target.height / 2 + innerOffsetY * scale)
   return { dx, dy, scale }
 }
 
@@ -257,10 +308,11 @@ function format_morph_transform(
   u: number,
   delta: MorphDelta,
   rotateDeg: number,
+  hasOrigin: boolean,
 ): string {
   const scale = delta.scale + (1 - delta.scale) * t
   const angle = rotateDeg * t
-  if (delta.dx === 0 && delta.dy === 0) {
+  if (!hasOrigin) {
     return `scale(${scale}) rotate(${angle}deg)`
   }
   const tx = round_px(u * delta.dx)
@@ -273,18 +325,26 @@ function format_expand_rotate_css(
   u: number,
   delta: MorphDelta,
   rotateDeg: number,
+  hasOrigin: boolean,
 ): string {
-  const hasOrigin = delta.dx !== 0 || delta.dy !== 0
-  const opacity = hasOrigin ? Math.min(1, t * 2.2) : t
-  const transform = format_morph_transform(t, u, delta, rotateDeg)
-  return `opacity: ${opacity}; transform: ${transform};`
+  const transform = format_morph_transform(
+    t,
+    u,
+    delta,
+    rotateDeg,
+    hasOrigin,
+  )
+  if (hasOrigin) {
+    return `transform: ${transform};`
+  }
+  return `opacity: ${t}; transform: ${transform};`
 }
 
 /**
  * Unified, interruptible fullscreen morph transition that smoothly
- * interpolates position (from the original inline graph's bounding box),
- * scale, opacity, and optional portrait rotation in a single GPU
- * transform.
+ * interpolates position (from the original inline graph's bounding box) and
+ * scale with silky quartic deceleration on both open and close, keeping the
+ * diagram itself opaque (`opacity: 1`) throughout the morph.
  */
 export function expandAndRotate(
   node: Element,
@@ -294,15 +354,19 @@ export function expandAndRotate(
   const duration = motionDuration(opts.duration)
   if (duration === 0) return { duration: 0 }
   const origin = opts.getOriginRect?.() ?? opts.originRect
-  const delta = computeMorphDelta(
-    origin,
-    read_node_rect(node),
-    opts.startScale,
-  )
+  const target = read_node_rect(node)
+  const hasOrigin = has_positive_size(origin) && has_positive_size(target)
+  const delta = computeMorphDelta(origin, target, {
+    fallbackScale: opts.startScale,
+    diagramWidth: opts.diagramWidth,
+    diagramHeight: opts.diagramHeight,
+    headerHeight: opts.headerHeight,
+  })
   return {
     duration,
-    easing: cubicOut,
-    css: (t, u) => format_expand_rotate_css(t, u, delta, opts.rotateDeg),
+    easing: resolve_quart_easing(opts.direction),
+    css: (t, u) =>
+      format_expand_rotate_css(t, u, delta, opts.rotateDeg, hasOrigin),
   }
 }
 

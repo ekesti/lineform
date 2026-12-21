@@ -141,6 +141,7 @@ export type {
   ExpandRotateParams,
   HudSlideParams,
   MorphDelta,
+  MorphDeltaOptions,
   MorphRect,
   SlideFadeParams,
   ViewportMetrics,

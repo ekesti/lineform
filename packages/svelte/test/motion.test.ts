@@ -345,11 +345,24 @@ describe('shared motion helpers & expandAndRotate transition', () => {
     expect(wheelZoomFactor(10_000, true)).toBeCloseTo(Math.exp(-0.35), 6)
   })
 
-  test('computeMorphDelta and expandAndRotate FLIP-morph smoothly from originRect to target card', () => {
+  test('computeMorphDelta and expandAndRotate FLIP-morph pixel-accurately without fading the diagram', () => {
     const origin = { left: 100, top: 200, width: 400, height: 200 }
     const target = { left: 200, top: 100, width: 800, height: 400 }
-    const delta = computeMorphDelta(origin, target)
-    expect(delta).toEqual({ dx: -300, dy: 0, scale: 0.5 })
+    expect(computeMorphDelta(origin, target)).toEqual({
+      dx: -300,
+      dy: 0,
+      scale: 0.5,
+    })
+
+    // Inner diagram + headerHeight offset aligns diagram center pixel-for-pixel
+    const innerDelta = computeMorphDelta(origin, target, {
+      diagramWidth: 744,
+      diagramHeight: 372,
+      headerHeight: 44,
+    })
+    expect(innerDelta.scale).toBeCloseTo(400 / 744, 6)
+    expect(innerDelta.dx).toBe(-300)
+    expect(innerDelta.dy).toBeCloseTo(0 - 22 * innerDelta.scale, 6)
 
     // Missing or degenerate rects fall back cleanly to centered scale
     expect(computeMorphDelta(undefined, target, 0.9)).toEqual({
@@ -363,20 +376,34 @@ describe('shared motion helpers & expandAndRotate transition', () => {
     } as unknown as Element
 
     with_match_media(false, () => {
-      const cfg = expandAndRotate(fakeNode, {
+      const enter = expandAndRotate(fakeNode, {
         originRect: origin,
-        duration: 280,
+        duration: 360,
+        direction: 'in',
       })
-      expect(cfg.duration).toBe(280)
-      expect(cfg.css?.(0, 1)).toBe(
-        'opacity: 0; transform: translate3d(-300px, 0px, 0) scale(0.5) rotate(0deg);',
+      const enterCss = enter.css!
+      expect(enter.duration).toBe(360)
+      // Diagram stays opaque (no opacity: 0 fade-out!) throughout origin morph
+      expect(enterCss(0, 1)).toBe(
+        'transform: translate3d(-300px, 0px, 0) scale(0.5) rotate(0deg);',
       )
-      expect(cfg.css?.(0.5, 0.5)).toBe(
-        'opacity: 1; transform: translate3d(-150px, 0px, 0) scale(0.75) rotate(0deg);',
+      expect(enterCss(0.5, 0.5)).toBe(
+        'transform: translate3d(-150px, 0px, 0) scale(0.75) rotate(0deg);',
       )
-      expect(cfg.css?.(1, 0)).toBe(
-        'opacity: 1; transform: translate3d(0px, 0px, 0) scale(1) rotate(0deg);',
+      expect(enterCss(1, 0)).toBe(
+        'transform: translate3d(0px, 0px, 0) scale(1) rotate(0deg);',
       )
+      // Enter easing accelerates fast and settles softly
+      expect(enter.easing!(0.25)).toBeGreaterThan(0.65)
+
+      const exit = expandAndRotate(fakeNode, {
+        originRect: origin,
+        duration: 300,
+        direction: 'out',
+      })
+      expect(exit.duration).toBe(300)
+      // Svelte outro passes x = 1 - progress: at progress=0.25 (x=0.75), t should drop fast toward 0
+      expect(exit.easing!(0.75)).toBeLessThan(0.35)
     })
   })
 
@@ -483,7 +510,10 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
     expect(source).toContain('background: var(--_paper);')
     expect(source).toContain('background: var(--_scrim);')
     expect(source).toContain('linear-gradient(to right, var(--_grid-major)')
-    expect(source).toContain('transition:expandAndRotate|global')
+    expect(source).toContain('in:expandAndRotate|global')
+    expect(source).toContain('out:expandAndRotate|global')
+    expect(source).toContain('lf-fs-card-chrome')
+    expect(source).toContain('MAX_FIT_SCALE = 1.38')
     expect(source).toContain('originRect,')
     expect(source).toContain('getOriginRect,')
     expect(source).toContain('border-radius: var(--_radius);')

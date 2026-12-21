@@ -67,6 +67,7 @@
   }
 
   const HEADER_H = 44
+  const MAX_FIT_SCALE = 1.38
 
   let {
     scene,
@@ -135,16 +136,16 @@
     sceneH: number,
   ) {
     const compact = width < 640
-    const outerPad = compact ? 12 : 28
-    const stagePad = compact ? 16 : 32
-    const maxCardW = Math.max(280, Math.min(width - outerPad * 2, 1320))
-    const maxCardH = Math.max(240, Math.min(height - outerPad * 2, 880))
+    const outerPad = compact ? 14 : 36
+    const stagePad = compact ? 16 : 28
+    const maxCardW = Math.max(280, Math.min(width - outerPad * 2, 1080))
+    const maxCardH = Math.max(240, Math.min(height - outerPad * 2, 760))
     const maxStageW = Math.max(220, maxCardW - stagePad * 2)
     const maxStageH = Math.max(160, maxCardH - HEADER_H - stagePad * 2)
     const [fitW, fitH] = portrait
       ? [maxStageH, maxStageW]
       : [maxStageW, maxStageH]
-    const scale = Math.min(fitW / sceneW, fitH / sceneH)
+    const scale = Math.min(MAX_FIT_SCALE, fitW / sceneW, fitH / sceneH)
     const diagramW = Math.round(sceneW * scale)
     const diagramH = Math.round(sceneH * scale)
     const [visualW, visualH] = portrait
@@ -152,11 +153,11 @@
       : [diagramW, diagramH]
     return {
       cardW: Math.max(
-        Math.min(maxCardW, 560),
+        Math.min(maxCardW, 520),
         Math.min(maxCardW, visualW + stagePad * 2),
       ),
       cardH: Math.max(
-        Math.min(maxCardH, 320),
+        Math.min(maxCardH, 300),
         Math.min(maxCardH, visualH + stagePad * 2 + HEADER_H),
       ),
       diagramW,
@@ -185,10 +186,15 @@
     }
   }
 
+  function request_close(): void {
+    viewport = resetViewport(viewport)
+    onClose()
+  }
+
   function handle_window_keydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault()
-      onClose()
+      request_close()
     } else if (event.key === 'Tab') {
       trapFocusInDialog(event, dialogEl)
     }
@@ -279,7 +285,7 @@
 
   function handle_viewport_click(event: MouseEvent): void {
     if (event.target === event.currentTarget) {
-      onClose()
+      request_close()
     }
   }
 
@@ -340,7 +346,8 @@
   <div
     class="lf-fs-backdrop"
     aria-hidden="true"
-    transition:backdropFade|global={{ duration: 220 }}
+    in:backdropFade|global={{ duration: 280, direction: 'in' }}
+    out:backdropFade|global={{ duration: 240, direction: 'out' }}
   ></div>
 
   <div
@@ -352,115 +359,148 @@
       class="lf-fs-card"
       style:width="{cardBox.cardW}px"
       style:height="{cardBox.cardH}px"
-      transition:expandAndRotate|global={{
+      in:expandAndRotate|global={{
         originRect,
         getOriginRect,
-        duration: 280,
+        diagramWidth: cardBox.diagramW,
+        diagramHeight: cardBox.diagramH,
+        headerHeight: HEADER_H,
+        duration: 360,
+        direction: 'in',
+      }}
+      out:expandAndRotate|global={{
+        originRect,
+        getOriginRect,
+        diagramWidth: cardBox.diagramW,
+        diagramHeight: cardBox.diagramH,
+        headerHeight: HEADER_H,
+        duration: 300,
+        direction: 'out',
       }}
       onoutroend={onOutroEnd}
     >
-      <div class="lf-fs-header">
-        <div class="lf-fs-badge">
-          {#if title}
-            <span class="lf-fs-title">{title}</span>
-          {/if}
-          {#if title && stepBadge}
-            <span class="lf-fs-badge-sep" aria-hidden="true">·</span>
-          {/if}
-          {#if stepBadge}
-            <span class="lf-fs-step">{stepBadge}</span>
-          {/if}
-        </div>
-
-        <div
-          class="lf-fs-toolbar"
-          role="toolbar"
-          aria-label="Diagram controls"
-        >
-          <button
-            type="button"
-            class="lf-fs-btn"
-            aria-label={labels.zoomOut}
-            onclick={handle_zoom_out}
-          >
-            −
-          </button>
-          <span class="lf-fs-zoom">{zoomText}</span>
-          <button
-            type="button"
-            class="lf-fs-btn"
-            aria-label={labels.zoomIn}
-            onclick={handle_zoom_in}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            class="lf-fs-btn is-text"
-            onclick={handle_fit}
-          >
-            {labels.fit}
-          </button>
-          <span class="lf-fs-divider" aria-hidden="true"></span>
-          <button
-            type="button"
-            class="lf-fs-btn is-text"
-            onclick={copy_standalone_svg}
-          >
-            {copied ? labels.copied : labels.copySvg}
-          </button>
-          <button
-            bind:this={closeBtn}
-            type="button"
-            class="lf-fs-btn is-close"
-            aria-label={labels.close}
-            onclick={onClose}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
       <div
-        class={['lf-fs-stage-area', { 'is-dragging': dragging }]}
-        role="presentation"
-        onpointerdown={handle_pointer_down}
-        onpointermove={handle_pointer_move}
-        onpointerup={handle_pointer_up}
-        onpointercancel={handle_pointer_up}
-        onwheel={handle_wheel}
-      >
+        class="lf-fs-card-chrome"
+        aria-hidden="true"
+        in:backdropFade|global={{ duration: 220, direction: 'in' }}
+        out:backdropFade|global={{ duration: 220, direction: 'out' }}
+      ></div>
+
+      <div class="lf-fs-card-inner">
         <div
-          bind:this={canvasEl}
-          class={['lf-fs-canvas', { 'is-iso': scene.iso }]}
-          style:width="{cardBox.diagramW}px"
-          style:height="{cardBox.diagramH}px"
-          style:transform="rotate({activeRotateDeg}deg)"
+          class="lf-fs-header"
+          in:backdropFade|global={{ duration: 220, direction: 'in' }}
+          out:backdropFade|global={{ duration: 180, direction: 'out' }}
+        >
+          <div class="lf-fs-badge">
+            {#if title}
+              <span class="lf-fs-title">{title}</span>
+            {/if}
+            {#if title && stepBadge}
+              <span class="lf-fs-badge-sep" aria-hidden="true">·</span>
+            {/if}
+            {#if stepBadge}
+              <span class="lf-fs-step">{stepBadge}</span>
+            {/if}
+          </div>
+
+          <div
+            class="lf-fs-toolbar"
+            role="toolbar"
+            aria-label="Diagram controls"
+          >
+            <button
+              type="button"
+              class="lf-fs-btn"
+              aria-label={labels.zoomOut}
+              onclick={handle_zoom_out}
+            >
+              −
+            </button>
+            <span class="lf-fs-zoom">{zoomText}</span>
+            <button
+              type="button"
+              class="lf-fs-btn"
+              aria-label={labels.zoomIn}
+              onclick={handle_zoom_in}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              class="lf-fs-btn is-text"
+              onclick={handle_fit}
+            >
+              {labels.fit}
+            </button>
+            <span class="lf-fs-divider" aria-hidden="true"></span>
+            <button
+              type="button"
+              class="lf-fs-btn is-text"
+              onclick={copy_standalone_svg}
+            >
+              {copied ? labels.copied : labels.copySvg}
+            </button>
+            <button
+              bind:this={closeBtn}
+              type="button"
+              class="lf-fs-btn is-close"
+              aria-label={labels.close}
+              onclick={request_close}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div
+          class={['lf-fs-stage-area', { 'is-dragging': dragging }]}
+          role="presentation"
+          onpointerdown={handle_pointer_down}
+          onpointermove={handle_pointer_move}
+          onpointerup={handle_pointer_up}
+          onpointercancel={handle_pointer_up}
+          onwheel={handle_wheel}
         >
           <div
-            bind:this={stageHost}
-            class={['lf-fs-pan', 'is-live', { 'is-dragging': dragging }]}
-            role="presentation"
-            style:transform="translate3d({viewport.tx}px, {viewport.ty}px,
-            0) scale({viewport.scale})"
-            onpointerover={handle_stage_pointer_over}
-            onpointerleave={onClearHover}
-            onclick={handle_stage_click}
+            class="lf-fs-stage-grid"
+            aria-hidden="true"
+            in:backdropFade|global={{ duration: 240, direction: 'in' }}
+            out:backdropFade|global={{ duration: 180, direction: 'out' }}
+          ></div>
+
+          <div
+            bind:this={canvasEl}
+            class={['lf-fs-canvas', { 'is-iso': scene.iso }]}
+            style:width="{cardBox.diagramW}px"
+            style:height="{cardBox.diagramH}px"
+            style:transform="rotate({activeRotateDeg}deg)"
           >
-            {@html svgHtml}
+            <div
+              bind:this={stageHost}
+              class={['lf-fs-pan', 'is-live', { 'is-dragging': dragging }]}
+              role="presentation"
+              style:transform="translate3d({viewport.tx}px, {viewport.ty}px,
+              0) scale({viewport.scale})"
+              onpointerover={handle_stage_pointer_over}
+              onpointerleave={onClearHover}
+              onclick={handle_stage_click}
+            >
+              {@html svgHtml}
+            </div>
           </div>
         </div>
       </div>
@@ -529,17 +569,33 @@
 
   .lf-fs-card {
     position: relative;
-    display: flex;
-    flex-direction: column;
     max-width: 100%;
     max-height: 100%;
-    border: 1px solid var(--_border);
     border-radius: var(--_radius);
+    transform-origin: center center;
+    will-change: transform;
+  }
+
+  .lf-fs-card-chrome {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border: 1px solid var(--_border);
+    border-radius: inherit;
     background: var(--_paper);
     box-shadow: var(--_shadow);
+    pointer-events: none;
+  }
+
+  .lf-fs-card-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
     overflow: hidden;
-    transform-origin: center center;
-    will-change: transform, opacity;
   }
 
   .lf-fs-header {
@@ -653,7 +709,15 @@
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    background-color: var(--_paper);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .lf-fs-stage-grid {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
     background-image:
       linear-gradient(to right, var(--_grid-major) 1px, transparent 1px),
       linear-gradient(to bottom, var(--_grid-major) 1px, transparent 1px),
@@ -665,9 +729,7 @@
       20px 20px,
       20px 20px;
     background-position: center center;
-    cursor: grab;
-    touch-action: none;
-    user-select: none;
+    pointer-events: none;
   }
 
   .lf-fs-stage-area.is-dragging {
@@ -676,6 +738,7 @@
 
   .lf-fs-canvas {
     position: relative;
+    z-index: 1;
     flex-shrink: 0;
     transform-origin: center center;
     overflow: visible;
