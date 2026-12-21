@@ -6,10 +6,12 @@
 
 import type {
   PlannedDim,
+  PlannedExternalLabel,
   PlannedLifeline,
   PlannedMark,
   PlannedNote,
   PlannedPart,
+  PlannedPartTextFit,
   PlannedPort,
   PlannedSequenceFrame,
   PlannedWire,
@@ -19,12 +21,15 @@ import type {
 import {
   MARGIN,
   UNIT,
+  dimLabelRect,
   formatPoint,
   isoPlaneTransform,
   optional,
   partScreenRect,
+  plannedNoteRect,
   round,
   roundedPath,
+  wirePillRect,
 } from '#src/route'
 
 /**
@@ -96,6 +101,19 @@ function include_rect(bounds: _BoxBounds, rect: Rect): void {
 
 const GROUP_BADGE_OVERHANG = 8
 
+function include_part_extras(
+  bounds: _BoxBounds,
+  part: PlannedPart,
+  rect: Rect,
+): void {
+  if (part.isGroup && part.badge) {
+    include_point(bounds, [rect.x, rect.y - GROUP_BADGE_OVERHANG])
+  }
+  if (part.textFit?.external) {
+    include_rect(bounds, part.textFit.external.rect)
+  }
+}
+
 function include_parts(
   bounds: _BoxBounds,
   parts: readonly PlannedPart[],
@@ -104,9 +122,7 @@ function include_parts(
   for (const part of parts) {
     const rect = partScreenRect(part, origin)
     include_rect(bounds, rect)
-    if (part.isGroup && part.badge) {
-      include_point(bounds, [rect.x, rect.y - GROUP_BADGE_OVERHANG])
-    }
+    include_part_extras(bounds, part, rect)
   }
 }
 
@@ -131,13 +147,22 @@ function include_frames(
   }
 }
 
+function include_wire_label(bounds: _BoxBounds, wire: PlannedWire): void {
+  if (!wire.labelAt) return
+  if (wire.label) {
+    include_rect(bounds, wirePillRect(wire.labelAt, wire.label))
+    return
+  }
+  include_point(bounds, wire.labelAt)
+}
+
 function include_wires(
   bounds: _BoxBounds,
   wires: readonly PlannedWire[],
 ): void {
   for (const wire of wires) {
     for (const pt of wire.points) include_point(bounds, pt)
-    if (wire.labelAt) include_point(bounds, wire.labelAt)
+    include_wire_label(bounds, wire)
   }
 }
 
@@ -148,12 +173,17 @@ function include_dims(
   for (const dim of dims) {
     include_point(bounds, dim.line[0])
     include_point(bounds, dim.line[1])
-    include_rect(bounds, {
-      x: dim.labelAt[0] - 8,
-      y: dim.labelAt[1] - 8,
-      w: 16,
-      h: 16,
-    })
+    const labelRect = dimLabelRect(dim)
+    if (labelRect) {
+      include_rect(bounds, labelRect)
+    } else {
+      include_rect(bounds, {
+        x: dim.labelAt[0] - 8,
+        y: dim.labelAt[1] - 8,
+        w: 16,
+        h: 16,
+      })
+    }
     for (const [a, b] of dim.extensions) {
       include_point(bounds, a)
       include_point(bounds, b)
@@ -168,10 +198,7 @@ function include_notes(
   for (const note of notes) {
     include_point(bounds, note.target)
     include_point(bounds, note.anchor)
-    const badgeW = note.n ? 20 : 0
-    const textW = Math.max(36, note.text.length * 7 + 12 + badgeW)
-    const x0 = note.flip ? note.anchor[0] - textW : note.anchor[0]
-    include_rect(bounds, { x: x0, y: note.anchor[1] - 10, w: textW, h: 20 })
+    include_rect(bounds, plannedNoteRect(note))
   }
 }
 
@@ -215,6 +242,32 @@ function shift_ports(
   }))
 }
 
+function shift_external_label(
+  ext: PlannedExternalLabel,
+  dx: number,
+  dy: number,
+): PlannedExternalLabel {
+  return {
+    ...ext,
+    at: shift_pt(ext.at, dx, dy),
+    rect: {
+      x: ext.rect.x + dx,
+      y: ext.rect.y + dy,
+      w: ext.rect.w,
+      h: ext.rect.h,
+    },
+  }
+}
+
+function shift_text_fit(
+  fit: PlannedPartTextFit | undefined,
+  dx: number,
+  dy: number,
+): PlannedPartTextFit | undefined {
+  if (!fit?.external) return fit
+  return { ...fit, external: shift_external_label(fit.external, dx, dy) }
+}
+
 function shift_part(
   part: PlannedPart,
   dx: number,
@@ -227,6 +280,7 @@ function shift_part(
       plane: isoPlaneTransform(part.z ?? 0, shiftedOrigin),
     }
   }
+  const textFit = shift_text_fit(part.textFit, dx, dy)
   return {
     ...part,
     rect: {
@@ -236,6 +290,7 @@ function shift_part(
       h: part.rect.h,
     },
     ports: shift_ports(part.ports, dx, dy),
+    ...(textFit ? { textFit } : {}),
   }
 }
 

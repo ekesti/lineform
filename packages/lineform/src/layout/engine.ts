@@ -34,11 +34,10 @@ import {
   lerp,
   optional,
   partScreenRect,
-  planDim,
   planMark,
-  planNotes,
   planWires,
   px,
+  solveSceneAttachments,
   toPx,
 } from '#src/route'
 
@@ -52,6 +51,7 @@ import { measureShape } from './measure'
 import { measureSequence } from './sequence'
 import { measureStack } from './stack'
 import { measureAuto } from './sugiyama'
+import { fitScenePartTexts } from './text-fit'
 import type {
   LaneAxisSpec,
   LaneHeaderSpec,
@@ -720,26 +720,50 @@ function route_and_fit_scene(
     origin,
     ...optional('sequenceWireRoutes', seqRoutes),
   })
-  const attachCtx = {
+  const baseAttachCtx = {
     partMap,
     obstacles: partsWithPorts.map((p) => partScreenRect(p, origin)),
     groups: groupsWithPorts.map((g) => partScreenRect(g, origin)),
     origin,
   }
+  const marks = [
+    ...placed.extraMarks,
+    ...analyzed.marks.map((m) => planMark(m, baseAttachCtx)),
+  ]
+  const fittedParts = fitScenePartTexts(
+    partsWithPorts,
+    groupsWithPorts,
+    wires,
+    marks,
+    origin,
+  )
+  const { partMap: fittedPartMap } = build_part_maps(
+    fittedParts,
+    groupsWithPorts,
+  )
+  const frames = non_empty(placed.frames)
+  const { dims, notes } = solveSceneAttachments({
+    resolvedDims: analyzed.dims,
+    resolvedNotes: analyzed.notes,
+    parts: fittedParts,
+    groups: groupsWithPorts,
+    wires,
+    ...(frames ? { frames } : {}),
+    marks,
+    partMap: fittedPartMap,
+    origin,
+  })
   const margin =
     analyzed.variant === 'technical' ? TECHNICAL_MARGIN : MARGIN
   const fitted = fitSceneBounds({
-    parts: partsWithPorts,
+    parts: fittedParts,
     groups: groupsWithPorts,
     wires,
-    dims: analyzed.dims.map((d) => planDim(d, attachCtx)),
-    notes: planNotes(analyzed.notes, attachCtx),
-    marks: [
-      ...placed.extraMarks,
-      ...analyzed.marks.map((m) => planMark(m, attachCtx)),
-    ],
+    dims,
+    notes,
+    marks,
     ...optional('lifelines', non_empty(placed.lifelines)),
-    ...optional('frames', non_empty(placed.frames)),
+    ...optional('frames', frames),
     origin,
     margin,
     ...optional('minGrid', analyzed.grid),

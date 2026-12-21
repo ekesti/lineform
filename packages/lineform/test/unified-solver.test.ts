@@ -1,0 +1,242 @@
+import { describe, expect, test } from 'bun:test'
+
+import { compileLineform } from '#src/compile'
+import type { LineformScene, Rect } from '#src/ir'
+import {
+  auditSceneCollisions,
+  dimLabelRect,
+  groupBadgeRect,
+  plannedNoteRect,
+  rectsOverlap,
+  sequenceFrameChromeRects,
+  wirePillRect,
+} from '#src/route'
+
+function must<T>(value: T | undefined, label: string): T {
+  if (value === undefined) throw new Error(`Expected ${label}`)
+  return value
+}
+
+function audit_full_scene(scene: LineformScene) {
+  return auditSceneCollisions(
+    scene.wires,
+    scene.parts,
+    scene.groups,
+    undefined,
+    {
+      dims: scene.dims,
+      notes: scene.notes,
+      ...(scene.frames ? { frames: scene.frames } : {}),
+      marks: scene.marks,
+      iso: scene.iso,
+    },
+  )
+}
+
+function assert_pills_clear_chrome(
+  scene: LineformScene,
+  chrome: readonly Rect[],
+): void {
+  for (const wire of scene.wires) {
+    if (!wire.label || !wire.labelAt) continue
+    const pill = wirePillRect(wire.labelAt, wire.label)
+    for (const rect of chrome) {
+      expect(rectsOverlap(pill, rect, -1)).toBe(false)
+    }
+  }
+}
+
+describe('unified scene collision solver & exhaustive auditor', () => {
+  test('sequence alt/else headers and dividers clear labeled message pills', () => {
+    const dsl = `
+sequence gap=2.6 {
+  app: box "App" color=blue
+  cache: box "Redis" accent
+  db: store "Postgres" fill=hatch color=green
+
+  app -> cache "GET key"
+  alt "cache hit" {
+    cache -> app "200 payload" color=green
+  } else "cache miss" {
+    cache -> app "nil" style=dashed color=yellow
+    app -> db "SELECT *"
+    db -> app "rows" color=cyan
+    app -> cache "SETEX 60s"
+  }
+}
+`
+    const { scene } = compileLineform(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    expect(report.sequenceCollisions).toEqual([])
+    const frame = must(scene.frames?.[0], 'alt frame')
+    assert_pills_clear_chrome(scene, sequenceFrameChromeRects(frame))
+  })
+
+  test('dim and north callout note automatically separate without overlapping', () => {
+    const dsl = `
+row gap=2.5 align=center {
+  ingress: box "Ingress" color=blue
+  worker: box "Worker" accent
+  store: store "Ledger" fill=hatch color=green
+}
+ingress -> worker "dispatch"
+worker -> store "commit"
+dim ingress.w .. store.e "end-to-end SLA (< 25ms)" offset=-1.5
+note worker side=n "Idempotent retry handler" n=1
+`
+    const { scene } = compileLineform(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    expect(report.annotationCollisions).toEqual([])
+    const noteBox = plannedNoteRect(must(scene.notes[0], 'note'))
+    const dimBox = must(
+      dimLabelRect(must(scene.dims[0], 'dim')),
+      'dim label',
+    )
+    expect(rectsOverlap(noteBox, dimBox, -2)).toBe(false)
+    expect(dimBox.y + dimBox.h).toBeLessThan(noteBox.y)
+  })
+
+  test('note clears parent group border & badge while unported wire dodges declared port pin', () => {
+    const dsl = `
+port_labels true
+layer obs "Observability" visible=false
+row gap=2.4 align=center {
+  client: box "Client" color=blue
+  group edge "Edge Layer" badge="TLS 1.3" {
+    auto dir=tb gap=1 {
+      waf: box "WAF" color=yellow
+      auth: box "Auth" color=cyan
+      waf -> auth
+    }
+  }
+  group core "Core Services" badge="VPC" {
+    col gap=1.2 align=stretch {
+      api: box "API Gateway" accent ports=[in, sql, bus]
+      events: bus "Event Bus" color=magenta
+      worker: cards "Workers" color=cyan
+    }
+  }
+  group data "Persistence" badge="DURABLE" {
+    col gap=1.2 align=stretch {
+      pg: store "Postgres" fill=hatch color=green
+      otel: chip "OTel Collector" color=yellow layer=obs
+    }
+  }
+}
+client -> edge.waf "HTTPS"
+edge.auth -> core.api.in "JWT"
+core.api.sql -> data.pg "SQL" color=green
+core.api.bus -> core.events "emit" color=magenta
+core.events -> core.worker "consume"
+core.worker -> data.pg "upsert" color=green
+core.api -> data.otel "traces" style=dashed color=yellow layer=obs
+dim client.w .. core.api.e "synchronous critical path" offset=-1.5
+note core.api side=n "Stateless & horizontally scaled" n=1
+`
+    const { scene } = compileLineform(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    expect(report.collidingWires).toEqual([])
+    expect(report.annotationCollisions).toEqual([])
+    const coreGrp = must(
+      scene.groups.find((g) => g.scopedId === 'core'),
+      'core group',
+    )
+    const vpcBadge = must(groupBadgeRect(coreGrp), 'VPC badge')
+    const noteBox = plannedNoteRect(must(scene.notes[0], 'note'))
+    expect(rectsOverlap(noteBox, vpcBadge, -1)).toBe(false)
+    expect(noteBox.y + noteBox.h).toBeLessThan(coreGrp.rect.y)
+  })
+
+  test('sibling callout notes and stacked dimensions clear each other', () => {
+    const dsl = `
+row gap=2 {
+  a: box "Alpha"
+  b: box "Beta"
+  c: box "Gamma"
+}
+note b side=n "First callout" n=1
+note b side=n "Second callout" n=2
+dim a.w .. b.e "phase 1" offset=-1
+dim a.w .. c.e "total pipeline" offset=-1
+`
+    const { scene } = compileLineform(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    const n1 = plannedNoteRect(must(scene.notes[0], 'n1'))
+    const n2 = plannedNoteRect(must(scene.notes[1], 'n2'))
+    expect(rectsOverlap(n1, n2, -1)).toBe(false)
+    const d1 = must(dimLabelRect(must(scene.dims[0], 'd1')), 'd1 label')
+    const d2 = must(dimLabelRect(must(scene.dims[1], 'd2')), 'd2 label')
+    expect(rectsOverlap(d1, d2, -1)).toBe(false)
+  })
+})
+
+describe('lanes sizing & universal box-overflow typography fitting', () => {
+  test('tightens left header gutter, expands track for bar labels, and places sliver labels externally', () => {
+    const dsl = `
+lanes {
+  lane input "Input & State" {
+    ev: bar "Events" from=0 to=2.5 color=blue
+    reconcile: bar "Arena Diff" from=2.5 to=6 color=cyan
+  }
+  lane layout "Layout & Paint" {
+    measure: bar "Flex / Grid" from=5 to=9.5 accent
+    encode: bar "Draw List" from=9.5 to=12.5 color=yellow
+  }
+  lane gpu "GPU Present" {
+    submit: bar "Command Buffer" from=11.5 to=15 color=green
+    vsync: region "VSync" from=15 to=16 color=magenta
+  }
+}
+input.reconcile -> layout.measure
+layout.encode -> gpu.submit
+`
+    const { scene, svg } = compileLineform(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    const header = must(
+      scene.parts.find((p) => p.scopedId === 'layout-header'),
+      'layout header',
+    )
+    expect(header.rect.w).toBeLessThanOrEqual(105)
+    const submit = must(
+      scene.parts.find((p) => p.scopedId === 'gpu.submit'),
+      'submit bar',
+    )
+    expect(submit.rect.w).toBeGreaterThanOrEqual(120)
+    expect(submit.textFit?.external).toBeUndefined()
+    const vsync = must(
+      scene.parts.find((p) => p.scopedId === 'gpu.vsync'),
+      'vsync region',
+    )
+    const ext = must(vsync.textFit?.external, 'vsync external label')
+    expect(ext.rect.x + ext.rect.w).toBeLessThanOrEqual(scene.width)
+    expect(rectsOverlap(ext.rect, submit.rect, -1)).toBe(false)
+    expect(svg).toContain('lf-label is-external')
+  })
+
+  test('wraps multi-word labels or bounds unbreakable text inside compact explicit boxes', () => {
+    const dsl = `
+row gap=2 {
+  wrapped: box "Command Buffer Queue" size=[4, 2]
+  tight: box "Supercalifragilistic" size=[3, 2]
+}
+`
+    const { scene, svg } = compileLineform(dsl)
+    const wrapped = must(
+      scene.parts.find((p) => p.scopedId === 'wrapped'),
+      'wrapped box',
+    )
+    const tight = must(
+      scene.parts.find((p) => p.scopedId === 'tight'),
+      'tight box',
+    )
+    expect((wrapped.textFit?.labelLines?.length ?? 0) >= 2).toBe(true)
+    expect(tight.textFit?.maxTextWidth).toBeDefined()
+    expect(svg).toContain('textLength=')
+    expect(svg).toContain('lengthAdjust="spacingAndGlyphs"')
+  })
+})

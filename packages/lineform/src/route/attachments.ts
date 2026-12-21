@@ -1,7 +1,7 @@
 /**
- * Semantic attachment planners for engineering dimensions (`planDim`),
- * directional callout notes (`planNote`), and geometric construction marks
- * (`planMark`).
+ * Semantic attachment planners for engineering dimensions (`planDim`,
+ * `planDims`), directional callout notes (`planNote`, `planNotes`), and
+ * geometric construction marks (`planMark`).
  */
 
 import type {
@@ -24,17 +24,24 @@ import type {
 import {
   ISO_STORE_LIFT,
   UNIT,
+  dimLabelRect,
+  dimLineBandRect,
   distance,
+  groupBadgeRect,
+  groupHeaderRect,
   isoPoint,
   isoScreenRect,
   lerp,
   nearestOnRect,
+  nodeBadgeRect,
   optional,
+  plannedNoteRect,
   rectCenter,
-  rectsOverlap,
   sidePoint,
   toPx,
 } from './geom'
+import { NOTE_VECTORS, solveDirectionalNote } from './note-solve'
+import type { SceneObstacles } from './obstacles'
 
 /**
  * Shared lookup context for resolving semantic attachments.
@@ -43,32 +50,9 @@ export interface AttachmentContext {
   readonly partMap: ReadonlyMap<string, PlannedPart>
   readonly obstacles: readonly Rect[]
   readonly groups?: readonly Rect[]
+  readonly scene?: SceneObstacles
   readonly origin: Point
 }
-
-const DIAG = Math.SQRT1_2
-
-const NOTE_VECTORS: Record<NoteSide, Point> = {
-  n: [0, -1],
-  ne: [DIAG, -DIAG],
-  e: [1, 0],
-  se: [DIAG, DIAG],
-  s: [0, 1],
-  sw: [-DIAG, DIAG],
-  w: [-1, 0],
-  nw: [-DIAG, -DIAG],
-}
-
-const NOTE_SIDE_ORDER: readonly NoteSide[] = [
-  'ne',
-  'e',
-  'se',
-  'n',
-  's',
-  'nw',
-  'w',
-  'sw',
-]
 
 function is_point(value: EndpointRef | Point): value is Point {
   return Array.isArray(value)
@@ -120,13 +104,39 @@ export function resolveAttachmentPoint(
   return resolve_ref_on_part(target, part, ctx.origin)
 }
 
-function collect_dim_obstacles(ctx: AttachmentContext): Rect[] {
-  if (ctx.groups) return [...ctx.obstacles, ...ctx.groups]
-  const out = [...ctx.obstacles]
+function collect_scene_dim_extras(
+  scene: SceneObstacles | undefined,
+): readonly Rect[] {
+  if (!scene) return []
+  return [
+    ...scene.chromeRects,
+    ...scene.wirePills,
+    ...scene.noteRects,
+    ...scene.externalLabels,
+    ...scene.dimLineBands,
+    ...scene.dimLabels,
+  ]
+}
+
+function collect_group_rects(ctx: AttachmentContext): Rect[] {
+  if (ctx.groups) return [...ctx.groups]
+  const out: Rect[] = []
   for (const part of ctx.partMap.values()) {
     if (part.isGroup) out.push(partScreenRect(part, ctx.origin))
   }
   return out
+}
+
+function collect_dim_obstacles(
+  ctx: AttachmentContext,
+  extraRects: readonly Rect[] = [],
+): Rect[] {
+  return [
+    ...ctx.obstacles,
+    ...collect_group_rects(ctx),
+    ...collect_scene_dim_extras(ctx.scene),
+    ...extraRects,
+  ]
 }
 
 function rect_overlaps_span(
@@ -219,7 +229,11 @@ function offset_clear_coord(
   return clear + offset * UNIT
 }
 
-function is_coord_only_dim(dim: ResolvedDim): boolean {
+/**
+ * Returns `true` when both dimension endpoints are explicit raw grid
+ * coordinates rather than semantic part references.
+ */
+export function isCoordOnlyDim(dim: ResolvedDim): boolean {
   return is_point(dim.from) && is_point(dim.to)
 }
 
@@ -229,7 +243,7 @@ function explicit_point_dim_coord(
   cb: number,
 ): number | undefined {
   if (dim.offset === 0) return (ca + cb) / 2
-  if (dim.offset === undefined || !is_coord_only_dim(dim)) return undefined
+  if (dim.offset === undefined || !isCoordOnlyDim(dim)) return undefined
   const base = dim.offset > 0 ? Math.max(ca, cb) : Math.min(ca, cb)
   return base + dim.offset * UNIT
 }
@@ -281,15 +295,38 @@ function expanded_part_rect(part: PlannedPart, origin: Point): Rect {
   }
 }
 
+function push_group_chrome(part: PlannedPart, out: Rect[]): void {
+  const hdr = groupHeaderRect(part)
+  if (hdr) out.push(hdr)
+  const badge = groupBadgeRect(part)
+  if (badge) out.push(badge)
+}
+
+function collect_part_ext_boxes(
+  skipId: string | undefined,
+  ctx: AttachmentContext,
+): Rect[] {
+  const out: Rect[] = []
+  for (const part of ctx.partMap.values()) {
+    if (part.isGroup) {
+      push_group_chrome(part, out)
+      continue
+    }
+    if (part.scopedId !== skipId) {
+      out.push(expanded_part_rect(part, ctx.origin))
+    }
+  }
+  return out
+}
+
 function collect_extension_obstacles(
   target: EndpointRef | Point,
   ctx: AttachmentContext,
 ): Rect[] {
   const skipId = is_point(target) ? undefined : target.nodeId
-  const out: Rect[] = []
-  for (const part of ctx.partMap.values()) {
-    if (part.isGroup || part.scopedId === skipId) continue
-    out.push(expanded_part_rect(part, ctx.origin))
+  const out = collect_part_ext_boxes(skipId, ctx)
+  if (ctx.scene) {
+    out.push(...ctx.scene.noteRects, ...ctx.scene.externalLabels)
   }
   return out
 }
@@ -369,14 +406,10 @@ function trim_dim_extension(
   return [startPt, dimEnd]
 }
 
-/**
- * Plans an engineering dimension line with extension lines and centered
- * label anchor, automatically clearing any parts or groups spanning its
- * extent and trimming extension lines past intervening obstacles.
- */
-export function planDim(
+function plan_single_dim(
   dim: ResolvedDim,
   ctx: AttachmentContext,
+  extraObstacles: readonly Rect[],
 ): PlannedDim {
   const fromPt = resolveAttachmentPoint(dim.from, ctx)
   const toPt = resolveAttachmentPoint(dim.to, ctx)
@@ -387,7 +420,7 @@ export function planDim(
     fromPt,
     toPt,
     vertical,
-    collect_dim_obstacles(ctx),
+    collect_dim_obstacles(ctx, extraObstacles),
   )
   const [a, b] = dim_line_endpoints(fromPt, toPt, vertical, lineCoord)
   const base: PlannedDim = {
@@ -409,9 +442,46 @@ export function planDim(
   }
 }
 
-function side_anchor_on_rect(rect: Rect, side: NoteSide): Point {
-  const cx = rect.x + rect.w / 2
-  const cy = rect.y + rect.h / 2
+/**
+ * Plans an engineering dimension line with extension lines and centered
+ * label anchor, automatically clearing any parts, groups, chrome, notes, or
+ * wire pills spanning its extent and trimming extension lines past
+ * intervening obstacles.
+ */
+export function planDim(
+  dim: ResolvedDim,
+  ctx: AttachmentContext,
+): PlannedDim {
+  return plan_single_dim(dim, ctx, [])
+}
+
+/**
+ * Plans all engineering dimensions sequentially so overlapping dimensions
+ * stack cleanly without colliding with each other or scene annotations.
+ */
+export function planDims(
+  dims: readonly ResolvedDim[],
+  ctx: AttachmentContext,
+): PlannedDim[] {
+  const out: PlannedDim[] = []
+  const placedRects: Rect[] = []
+  for (const dim of dims) {
+    const planned = plan_single_dim(dim, ctx, placedRects)
+    out.push(planned)
+    placedRects.push(dimLineBandRect(planned))
+    const lbl = dimLabelRect(planned)
+    if (lbl) placedRects.push(lbl)
+  }
+  return out
+}
+
+function side_anchor_on_rect(
+  rect: Rect,
+  side: NoteSide,
+  along = 0.5,
+): Point {
+  const cx = rect.x + rect.w * along
+  const cy = rect.y + rect.h * along
   const rx = rect.x + rect.w
   const by = rect.y + rect.h
   const table: Record<NoteSide, Point> = {
@@ -425,52 +495,6 @@ function side_anchor_on_rect(rect: Rect, side: NoteSide): Point {
     nw: [rect.x, rect.y],
   }
   return table[side]
-}
-
-function note_anchor_box(anchor: Point, text: string, flip: boolean): Rect {
-  const w = Math.max(40, text.length * 7 + 16)
-  const h = 20
-  const x = flip ? anchor[0] - w : anchor[0]
-  return { x, y: anchor[1] - h / 2, w, h }
-}
-
-function score_note_candidate(
-  anchor: Point,
-  target: Point,
-  text: string,
-  obstacles: readonly Rect[],
-): number {
-  const flip = target[0] > anchor[0]
-  const box = note_anchor_box(anchor, text, flip)
-  let overlaps = 0
-  let minClear = 400
-  for (const obs of obstacles) {
-    if (rectsOverlap(box, obs, -2)) overlaps += 1
-    const dist = distance(anchor, rectCenter(obs))
-    minClear = Math.min(minClear, dist)
-  }
-  return overlaps * 10_000 - minClear
-}
-
-function pick_best_note_side(
-  rect: Rect,
-  distPx: number,
-  text: string,
-  obstacles: readonly Rect[],
-): NoteSide {
-  let bestSide: NoteSide = 'ne'
-  let bestScore = Infinity
-  for (const side of NOTE_SIDE_ORDER) {
-    const target = side_anchor_on_rect(rect, side)
-    const [vx, vy] = NOTE_VECTORS[side]
-    const anchor: Point = [target[0] + vx * distPx, target[1] + vy * distPx]
-    const score = score_note_candidate(anchor, target, text, obstacles)
-    if (score < bestScore) {
-      bestScore = score
-      bestSide = side
-    }
-  }
-  return bestSide
 }
 
 function note_target_rect(
@@ -577,15 +601,14 @@ function resolve_note_target_part(
   return is_point(to) ? undefined : ctx.partMap.get(to.nodeId)
 }
 
-function resolve_directional_target(
+function resolve_plan_target(
   note: ResolvedNote,
   rect: Rect,
   side: NoteSide,
   ctx: AttachmentContext,
+  along: number,
 ): Point {
-  const part = resolve_note_target_part(note.to, ctx)
-  if (part?.plane) return iso_diamond_anchor(part, side, ctx.origin)
-  const rawTarget = side_anchor_on_rect(rect, side)
+  const rawTarget = side_anchor_on_rect(rect, side, along)
   const cardinal = as_cardinal_side(side)
   const ports = note_target_ports(note.to, ctx)
   return cardinal && ports.length > 0
@@ -593,47 +616,171 @@ function resolve_directional_target(
     : rawTarget
 }
 
+function resolve_directional_target(
+  note: ResolvedNote,
+  rect: Rect,
+  side: NoteSide,
+  ctx: AttachmentContext,
+  along = 0.5,
+): Point {
+  const part = resolve_note_target_part(note.to, ctx)
+  if (part?.plane) return iso_diamond_anchor(part, side, ctx.origin)
+  return resolve_plan_target(note, rect, side, ctx, along)
+}
+
+function collect_fallback_chrome(ctx: AttachmentContext): Rect[] {
+  const out: Rect[] = []
+  for (const part of ctx.partMap.values()) {
+    if (part.isGroup) {
+      push_group_chrome(part, out)
+      continue
+    }
+    const nb = nodeBadgeRect(part)
+    if (nb) out.push(nb)
+  }
+  return out
+}
+
+function collect_note_box_obstacles(
+  ctx: AttachmentContext,
+  extraNotes: readonly Rect[],
+): Rect[] {
+  const s = ctx.scene
+  if (!s) {
+    return [
+      ...ctx.obstacles,
+      ...collect_fallback_chrome(ctx),
+      ...extraNotes,
+    ]
+  }
+  return [
+    ...s.partRects,
+    ...s.chromeRects,
+    ...s.groupBorderBands,
+    ...s.wirePills,
+    ...s.frameChrome,
+    ...s.dimLineBands,
+    ...s.dimLabels,
+    ...s.markRects,
+    ...s.externalLabels,
+    ...s.noteRects,
+    ...extraNotes,
+  ]
+}
+
+function collect_non_target_parts(
+  targetId: string | undefined,
+  ctx: AttachmentContext,
+): Rect[] {
+  const out: Rect[] = []
+  for (const part of ctx.partMap.values()) {
+    if (part.isGroup || part.scopedId === targetId) continue
+    out.push(partScreenRect(part, ctx.origin))
+  }
+  return out
+}
+
+function collect_note_leader_obstacles(
+  targetId: string | undefined,
+  ctx: AttachmentContext,
+  extraNotes: readonly Rect[],
+): Rect[] {
+  const base = collect_non_target_parts(targetId, ctx)
+  const s = ctx.scene
+  if (!s) return [...base, ...collect_fallback_chrome(ctx), ...extraNotes]
+  return [
+    ...base,
+    ...s.chromeRects,
+    ...s.wirePills,
+    ...s.frameChrome,
+    ...s.dimLabels,
+    ...s.externalLabels,
+    ...s.noteRects,
+    ...extraNotes,
+  ]
+}
+
+function collect_note_segments(
+  ctx: AttachmentContext,
+): readonly (readonly [Point, Point])[] {
+  if (!ctx.scene) return []
+  return [...ctx.scene.wireSegments, ...ctx.scene.dimExtensions]
+}
+
+function resolve_iso_directional_note(
+  note: ResolvedNote,
+  rect: Rect,
+  distPx: number,
+  ctx: AttachmentContext,
+): { target: Point; anchor: Point; flip: boolean } {
+  const side = note.side ?? 'e'
+  const target = resolve_directional_target(note, rect, side, ctx)
+  const [vx, vy] = NOTE_VECTORS[side]
+  const anchor: Point = [target[0] + vx * distPx, target[1] + vy * distPx]
+  return { target, anchor, flip: target[0] > anchor[0] }
+}
+
 function resolve_directional_note(
   note: ResolvedNote,
   ctx: AttachmentContext,
-): { target: Point; anchor: Point } {
+  extraNotes: readonly Rect[],
+): { target: Point; anchor: Point; flip: boolean } {
   const rect = note_target_rect(note.to, ctx)
   const distPx = (note.dist ?? 2) * UNIT
-  const side =
-    note.side ?? pick_best_note_side(rect, distPx, note.text, ctx.obstacles)
-  const target = resolve_directional_target(note, rect, side, ctx)
-  const [vx, vy] = NOTE_VECTORS[side]
-  return {
-    target,
-    anchor: [target[0] + vx * distPx, target[1] + vy * distPx],
+  const targetPart = resolve_note_target_part(note.to, ctx)
+  if (targetPart?.plane) {
+    return resolve_iso_directional_note(note, rect, distPx, ctx)
   }
+  const targetId = targetPart?.scopedId
+  return solveDirectionalNote({
+    note,
+    distPx,
+    boxObstacles: collect_note_box_obstacles(ctx, extraNotes),
+    leaderObstacles: collect_note_leader_obstacles(
+      targetId,
+      ctx,
+      extraNotes,
+    ),
+    segmentObstacles: collect_note_segments(ctx),
+    resolveTarget: (side, along) =>
+      resolve_directional_target(note, rect, side, ctx, along),
+  })
 }
 
-/**
- * Plans an annotation callout note with explicit, isometric diamond-edge,
- * or least-crowded directional placement.
- */
-export function planNote(
+function plan_single_note(
   note: ResolvedNote,
   ctx: AttachmentContext,
+  extraNotes: readonly Rect[],
 ): PlannedNote {
   const pos = note.at
-    ? {
-        anchor: toPx(note.at),
-        target: resolve_explicit_note_target(note.to, toPx(note.at), ctx),
-      }
-    : resolve_directional_note(note, ctx)
+    ? (() => {
+        const anchor = toPx(note.at)
+        const target = resolve_explicit_note_target(note.to, anchor, ctx)
+        return { anchor, target, flip: target[0] > anchor[0] }
+      })()
+    : resolve_directional_note(note, ctx, extraNotes)
   const part = is_point(note.to) ? undefined : note.to.nodeId
   return {
     key: note.id,
     target: pos.target,
     anchor: pos.anchor,
     text: note.text,
-    flip: pos.target[0] > pos.anchor[0],
+    flip: pos.flip,
     ...optional('n', note.n),
     ...optional('part', part),
     ...optional('layer', note.layer),
   }
+}
+
+/**
+ * Plans an annotation callout note with explicit, isometric diamond-edge,
+ * or unified collision-avoiding directional placement.
+ */
+export function planNote(
+  note: ResolvedNote,
+  ctx: AttachmentContext,
+): PlannedNote {
+  return plan_single_note(note, ctx, [])
 }
 
 function is_iso_side_note(
@@ -679,6 +826,26 @@ function compute_iso_rail_x(
   return railX
 }
 
+const RAIL_MIN_GAP_Y = 24
+
+function separate_rail_notes_y(
+  indices: readonly number[],
+  planned: PlannedNote[],
+): void {
+  const sorted = [...indices].sort(
+    (a, b) => (planned[a]?.anchor[1] ?? 0) - (planned[b]?.anchor[1] ?? 0),
+  )
+  for (let i = 1; i < sorted.length; i += 1) {
+    const prev = planned[sorted[i - 1]!]
+    const curr = planned[sorted[i]!]
+    if (!prev || !curr) continue
+    const minY = prev.anchor[1] + RAIL_MIN_GAP_Y
+    if (curr.anchor[1] < minY) {
+      planned[sorted[i]!] = { ...curr, anchor: [curr.anchor[0], minY] }
+    }
+  }
+}
+
 function align_iso_rail(
   indices: readonly number[],
   planned: PlannedNote[],
@@ -697,23 +864,29 @@ function align_iso_rail(
       }
     }
   }
+  separate_rail_notes_y(indices, planned)
 }
 
 /**
- * Plans all annotation notes for a scene, aligning multiple sibling
- * isometric notes on `'e'` or `'w'` onto a single crisp vertical callout
- * rail.
+ * Plans all annotation notes sequentially against unified scene obstacles
+ * (preventing sibling note overlaps as well as chrome/dim/wire collisions)
+ * and aligns multiple sibling isometric notes on `'e'` or `'w'` onto a
+ * crisp vertical callout rail.
  */
 export function planNotes(
   notes: readonly ResolvedNote[],
   ctx: AttachmentContext,
 ): PlannedNote[] {
-  const planned = notes.map((n) => planNote(n, ctx))
+  const planned: PlannedNote[] = []
+  const placedRects: Rect[] = []
   const eastIdx: number[] = []
   const westIdx: number[] = []
   for (let i = 0; i < notes.length; i += 1) {
     const note = notes[i]
     if (!note) continue
+    const item = plan_single_note(note, ctx, placedRects)
+    planned.push(item)
+    placedRects.push(plannedNoteRect(item))
     if (is_iso_side_note(note, 'e', ctx)) eastIdx.push(i)
     if (is_iso_side_note(note, 'w', ctx)) westIdx.push(i)
   }
@@ -758,13 +931,16 @@ export function planMark(
   const to = mark.to ? resolveAttachmentPoint(mark.to, ctx) : undefined
   const labels = mark.labels ?? []
   const tickCount = mark_tick_count(mark, labels)
-  return {
+  const base: PlannedMark = {
     key: mark.id,
     kind: mark.kind,
     at,
-    r: (mark.r ?? 1) * UNIT,
+    r: (mark.r ?? 1.5) * UNIT,
     ticks: build_axis_ticks(at, to, tickCount, labels),
     accent: mark.accent,
+  }
+  return {
+    ...base,
     ...optional('color', mark.color),
     ...optional('to', to),
     ...optional('layer', mark.layer),

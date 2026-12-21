@@ -3,7 +3,16 @@
  * shared by the Lineform layout engine and orthogonal/isometric router.
  */
 
-import type { PlannedPart, Point, Rect, Side } from '#src/ir'
+import type {
+  PlannedDim,
+  PlannedMark,
+  PlannedNote,
+  PlannedPart,
+  PlannedSequenceFrame,
+  Point,
+  Rect,
+  Side,
+} from '#src/ir'
 
 /**
  * One grid unit, in SVG pixels.
@@ -514,6 +523,155 @@ export function nodeBadgeRect(part: PlannedPart): Rect | undefined {
     w: badgeW + 4,
     h: 16,
   }
+}
+
+/**
+ * Computes the bounding rectangle of a dimension's centered label text
+ * (including `.lf-dim-label` bold weight and glyph halo), accounting for
+ * `-90deg` rotation on vertical dimensions.
+ */
+export function dimLabelRect(dim: PlannedDim): Rect | undefined {
+  if (!dim.label) return undefined
+  const w = Math.ceil(
+    estimateTextWidthPx(dim.label, 11.5, false) * 1.08 + 14,
+  )
+  const h = 18
+  const [lx, ly] = dim.labelAt
+  if (dim.vertical) {
+    return { x: lx - h / 2, y: ly - w / 2, w: h, h: w }
+  }
+  return { x: lx - w / 2, y: ly - h / 2, w, h }
+}
+
+/**
+ * Computes the bounding rectangle covering a dimension's main stroke and
+ * `±4px` slash end-ticks.
+ */
+export function dimLineBandRect(dim: PlannedDim): Rect {
+  const [a, b] = dim.line
+  const minX = Math.min(a[0], b[0])
+  const maxX = Math.max(a[0], b[0])
+  const minY = Math.min(a[1], b[1])
+  const maxY = Math.max(a[1], b[1])
+  return {
+    x: minX - 5,
+    y: minY - 6,
+    w: maxX - minX + 10,
+    h: maxY - minY + 12,
+  }
+}
+
+/**
+ * Computes the bounding rectangle of a callout note's badge circle and text
+ * label anchored at `anchor`.
+ */
+export function noteContentRect(
+  anchor: Point,
+  text: string,
+  flip: boolean,
+  n?: string,
+): Rect {
+  const lead = n ? 23 : 6
+  const textW = Math.ceil(estimateTextWidthPx(text, 12.5, false) * 1.06)
+  const w = Math.max(36, lead + textW + 6)
+  const h = 20
+  const x = flip ? anchor[0] - w : anchor[0]
+  return { x, y: anchor[1] - h / 2, w, h }
+}
+
+/**
+ * Convenience wrapper computing the bounding rectangle of a
+ * {@link PlannedNote}'s rendered badge and label.
+ */
+export function plannedNoteRect(note: PlannedNote): Rect {
+  return noteContentRect(note.anchor, note.text, note.flip, note.n)
+}
+
+function format_seq_cond(label: string): string {
+  const trimmed = label.trim()
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) return trimmed
+  return `[${trimmed}]`
+}
+
+function append_divider_rects(
+  frame: PlannedSequenceFrame,
+  dy: number,
+  lbl: string | undefined,
+  out: Rect[],
+): void {
+  out.push({ x: frame.rect.x, y: dy - 3, w: frame.rect.w, h: 6 })
+  if (!lbl) return
+  const cw = Math.ceil(
+    estimateTextWidthPx(format_seq_cond(lbl), 10, true) + 10,
+  )
+  out.push({ x: frame.rect.x + 6, y: dy + 2, w: cw, h: 18 })
+}
+
+function seq_frame_divider_rects(frame: PlannedSequenceFrame): Rect[] {
+  const ys = frame.dividerYs ?? []
+  const out: Rect[] = []
+  for (let i = 0; i < ys.length; i += 1) {
+    const dy = ys[i]
+    if (dy !== undefined) {
+      append_divider_rects(frame, dy, frame.dividerLabels?.[i], out)
+    }
+  }
+  return out
+}
+
+/**
+ * Computes all rendered chrome rectangles for a `sequence` combined
+ * fragment frame: its top-left keyword tab, header `[condition]` text, and
+ * every `else` horizontal divider band and `[condition]` text.
+ */
+export function sequenceFrameChromeRects(
+  frame: PlannedSequenceFrame,
+): Rect[] {
+  const tabW = Math.max(32, estimateTextWidthPx(frame.kind, 9.5, true) + 16)
+  const out: Rect[] = [{ x: frame.rect.x, y: frame.rect.y, w: tabW, h: 18 }]
+  if (frame.label) {
+    const cw = Math.ceil(
+      estimateTextWidthPx(format_seq_cond(frame.label), 10, true) + 10,
+    )
+    out.push({ x: frame.rect.x + tabW + 4, y: frame.rect.y, w: cw, h: 18 })
+  }
+  out.push(...seq_frame_divider_rects(frame))
+  return out
+}
+
+function tick_label_rect(
+  at: Point,
+  label: string,
+  vertical: boolean,
+): Rect {
+  const w = Math.ceil(estimateTextWidthPx(label, 10.5, false) + 8)
+  const [px, py] = at
+  return vertical
+    ? { x: px + 4, y: py - 8, w, h: 16 }
+    : { x: px - w / 2, y: py + 8, w, h: 16 }
+}
+
+/**
+ * Computes bounding rectangles for an `axis` mark's calibrated line and
+ * tick labels.
+ */
+export function markLabelRects(mark: PlannedMark): Rect[] {
+  if (mark.kind !== 'axis' || !mark.to) return []
+  const [ax, ay] = mark.at
+  const [tx, ty] = mark.to
+  const vertical = Math.abs(ty - ay) > Math.abs(tx - ax)
+  const out: Rect[] = [
+    {
+      x: Math.min(ax, tx) - 4,
+      y: Math.min(ay, ty) - 4,
+      w: Math.abs(tx - ax) + 8,
+      h: Math.abs(ty - ay) + 8,
+    },
+  ]
+  for (const tick of mark.ticks) {
+    if (tick.label) out.push(tick_label_rect(tick.at, tick.label, vertical))
+  }
+  return out
 }
 
 function push_if_rect(out: Rect[], rect: Rect | undefined): void {

@@ -763,6 +763,95 @@ function resolve_all_wires(
   return mutableEnds
 }
 
+const PORT_PIN_MIN_ALONG_GAP = 0.16
+const PORT_DODGE_SLOTS: readonly number[] = [0.78, 0.22, 0.85, 0.15]
+
+function collides_declared_port(
+  along: number,
+  sidePorts: readonly PlannedPort[],
+): boolean {
+  return sidePorts.some(
+    (p) => Math.abs(p.along - along) < PORT_PIN_MIN_ALONG_GAP,
+  )
+}
+
+function ordered_dodge_slots(
+  side: Side,
+  rect: Rect,
+  peerRect: Rect | undefined,
+): readonly number[] {
+  if (!peerRect) return PORT_DODGE_SLOTS
+  const [sx, sy] = rectCenter(rect)
+  const [px, py] = rectCenter(peerRect)
+  const preferHigh = side === 'e' || side === 'w' ? py >= sy : px >= sx
+  return preferHigh ? [0.78, 0.22, 0.85, 0.15] : [0.22, 0.78, 0.15, 0.85]
+}
+
+function pick_clear_dodge_end(
+  end: EndpointPosition,
+  rect: Rect,
+  peerRect: Rect | undefined,
+  sidePorts: readonly PlannedPort[],
+): EndpointPosition {
+  if (!collides_declared_port(end.along, sidePorts)) return end
+  const slots = ordered_dodge_slots(end.side, rect, peerRect)
+  const clear = slots.find((s) => !collides_declared_port(s, sidePorts))
+  if (clear === undefined) return end
+  return {
+    side: end.side,
+    along: clear,
+    at: sidePoint(rect, end.side, clear),
+  }
+}
+
+function is_fixed_ref(ref: EndpointRef): boolean {
+  return Boolean(ref.portId) || ref.along !== undefined
+}
+
+function dodge_declared_end(
+  ref: EndpointRef,
+  peerId: string,
+  end: EndpointPosition,
+  rects: ReadonlyMap<string, Rect>,
+  portsByPart: ReadonlyMap<string, readonly PlannedPort[]>,
+): EndpointPosition {
+  if (is_fixed_ref(ref)) return end
+  const rect = rects.get(ref.nodeId)
+  const ports = portsByPart.get(ref.nodeId)
+  if (!rect || !ports?.length) return end
+  const sidePorts = ports.filter((p) => p.side === end.side)
+  return pick_clear_dodge_end(end, rect, rects.get(peerId), sidePorts)
+}
+
+function dodge_declared_ports(
+  wires: readonly ResolvedWire[],
+  rects: ReadonlyMap<string, Rect>,
+  portsByPart: ReadonlyMap<string, readonly PlannedPort[]>,
+  mutableEnds: Map<
+    string,
+    { from: EndpointPosition; to: EndpointPosition }
+  >,
+): void {
+  for (const wire of wires) {
+    const entry = mutableEnds.get(wire.id)
+    if (!entry) continue
+    entry.from = dodge_declared_end(
+      wire.from,
+      wire.to.nodeId,
+      entry.from,
+      rects,
+      portsByPart,
+    )
+    entry.to = dodge_declared_end(
+      wire.to,
+      wire.from.nodeId,
+      entry.to,
+      rects,
+      portsByPart,
+    )
+  }
+}
+
 /**
  * Computes concrete port coordinates on every part, positions `record`
  * field ports at exact row Y centers, snaps overlapping peers straight,
@@ -790,5 +879,6 @@ export function computePorts(
     if (entry) snap_straight_single_wire(wire, entry, rects, pending)
   }
   separate_parallel_pairs(wires, rects, mutableEnds)
+  dodge_declared_ports(wires, rects, portsByPart, mutableEnds)
   return { portsByPart, wireEnds: mutableEnds }
 }

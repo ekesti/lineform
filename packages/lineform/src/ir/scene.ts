@@ -299,6 +299,28 @@ export interface PlannedPort {
 }
 
 /**
+ * External label anchor for narrow shapes (e.g. timeline `bar` or `region`
+ * slivers) whose label cannot legibly fit inside the box.
+ */
+export interface PlannedExternalLabel {
+  readonly at: Point
+  readonly anchor: 'start' | 'middle' | 'end'
+  readonly rect: Rect
+}
+
+/**
+ * Computed overflow-safe typography fit for a laid-out {@link PlannedPart}
+ * when its label exceeds the inner box width.
+ */
+export interface PlannedPartTextFit {
+  readonly labelLines?: readonly string[]
+  readonly fontSize?: number
+  readonly lineHeight?: number
+  readonly maxTextWidth?: number
+  readonly external?: PlannedExternalLabel
+}
+
+/**
  * Laid-out visual part or group frame ready for rendering.
  */
 export interface PlannedPart {
@@ -321,6 +343,7 @@ export interface PlannedPart {
   readonly state?: StateKind
   readonly parsedFields?: readonly FieldEntry[]
   readonly ports: readonly PlannedPort[]
+  readonly textFit?: PlannedPartTextFit
   /**
    * Isometric only: SVG transform laying the part on its plane.
    */

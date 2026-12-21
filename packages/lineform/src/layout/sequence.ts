@@ -12,7 +12,7 @@ import type {
   ResolvedSequenceFrame,
   ResolvedWire,
 } from '#src/ir'
-import { UNIT, optional } from '#src/route'
+import { UNIT, estimateTextWidthPx, optional } from '#src/route'
 
 import type {
   MeasureContext,
@@ -30,8 +30,10 @@ const MSG_ROW_STEP = 2.1
 const SELF_LOOP_H = 1.4
 const SELF_ROW_STEP = 2.8
 const SELF_LOOP_W = 1.8
-const FRAME_HEADER_H = 1.5
-const FRAME_DIVIDER_H = 1.4
+const FRAME_HEADER_H = 1.6
+const FRAME_HEADER_LABELED_H = 2.35
+const FRAME_DIVIDER_H = 1.6
+const FRAME_DIVIDER_LABELED_H = 2.35
 const FRAME_BOTTOM_PAD = 0.75
 const FRAME_PAD_X = 1.2
 const LIFELINE_TAIL = 1
@@ -322,16 +324,22 @@ function flatten_frames(
   }
 }
 
+function is_labeled_horizontal_wire(wire: ResolvedWire): boolean {
+  return Boolean(wire.label && wire.from.nodeId !== wire.to.nodeId)
+}
+
 function open_frames_at(
   wireIdx: number,
+  labeledHoriz: boolean,
   frames: readonly _FrameLayoutBounds[],
   cursorY: number,
 ): number {
+  const step = labeledHoriz ? FRAME_HEADER_LABELED_H : FRAME_HEADER_H
   let y = cursorY
   for (const fb of frames) {
     if (fb.firstWire === wireIdx) {
       fb.topY = y
-      y += FRAME_HEADER_H
+      y += step
     }
   }
   return y
@@ -339,15 +347,17 @@ function open_frames_at(
 
 function apply_dividers_at(
   wireIdx: number,
+  labeledHoriz: boolean,
   frames: readonly _FrameLayoutBounds[],
   cursorY: number,
 ): number {
+  const step = labeledHoriz ? FRAME_DIVIDER_LABELED_H : FRAME_DIVIDER_H
   let y = cursorY
   for (const fb of frames) {
     for (const divIdx of fb.dividerWireIndices) {
       if (divIdx === wireIdx) {
         fb.dividerYs.push(y)
-        y += FRAME_DIVIDER_H
+        y += step
       }
     }
   }
@@ -397,10 +407,12 @@ function step_message_row(
   cursorY: number,
   rows: SequenceWireLayoutSpec[],
 ): number {
+  const labeledHoriz = is_labeled_horizontal_wire(wire)
   const y = apply_dividers_at(
     index,
+    labeledHoriz,
     frames,
-    open_frames_at(index, frames, cursorY),
+    open_frames_at(index, labeledHoriz, frames, cursorY),
   )
   const row = build_row_spec(wire, participants, partIndex, y)
   if (row) rows.push(row)
@@ -464,6 +476,28 @@ function update_span_with_wire(
   if (v) extend_span_x(span, v.cx)
 }
 
+function frame_min_label_width_u(fb: _FrameLayoutBounds): number {
+  const tabW = Math.max(
+    32,
+    estimateTextWidthPx(fb.frame.primary.kind, 9.5, true) + 16,
+  )
+  const headerW = fb.frame.primary.label
+    ? tabW +
+      estimateTextWidthPx(`[${fb.frame.primary.label}]`, 10, true) +
+      20
+    : tabW + 12
+  let maxPx = headerW
+  for (const divLbl of fb.dividerLabels) {
+    if (divLbl) {
+      maxPx = Math.max(
+        maxPx,
+        estimateTextWidthPx(`[${divLbl}]`, 10, true) + 24,
+      )
+    }
+  }
+  return maxPx / UNIT
+}
+
 function frame_horizontal_span(
   fb: _FrameLayoutBounds,
   wires: readonly ResolvedWire[],
@@ -478,8 +512,9 @@ function frame_horizontal_span(
   }
   const pad = FRAME_PAD_X + Math.max(0, 2 - fb.frame.depth) * 0.3
   const left = Number.isFinite(span.minX) ? Math.max(0, span.minX - pad) : 0
-  const right = Number.isFinite(span.maxX) ? span.maxX + pad : 8
-  return { minX: left, maxX: right }
+  const baseRight = Number.isFinite(span.maxX) ? span.maxX + pad : 8
+  const minRight = left + Math.max(4, frame_min_label_width_u(fb))
+  return { minX: left, maxX: Math.max(baseRight, minRight) }
 }
 
 function build_planned_frames(

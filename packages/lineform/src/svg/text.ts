@@ -3,7 +3,13 @@
  * optical centering, link cues, and node micro-badge pills.
  */
 
-import type { Align, Fill, PlannedPart, Rect } from '../ir'
+import type {
+  Align,
+  Fill,
+  PlannedPart,
+  PlannedPartTextFit,
+  Rect,
+} from '../ir'
 import { badgeWidthPx } from '../route/geom'
 import { escapeXml, fmt, formatAttrs } from './escape'
 
@@ -181,6 +187,8 @@ export interface GlyphTextOptions {
   readonly className: string
   readonly anchor?: 'start' | 'middle' | 'end'
   readonly lineHeight?: number
+  readonly fontSize?: number
+  readonly textLength?: number
   readonly transform?: string
   readonly halo?: boolean
 }
@@ -206,6 +214,20 @@ function explicit_anchor(
   return anchor === 'start' || anchor === 'end' ? anchor : undefined
 }
 
+function glyph_style_attr(
+  fontSize: number | undefined,
+): string | undefined {
+  return fontSize === undefined ? undefined : `font-size:${fmt(fontSize)}px`
+}
+
+function text_length_attrs(
+  textLength: number | undefined,
+  lineCount: number,
+): { readonly textLength?: string; readonly lengthAdjust?: string } {
+  if (textLength === undefined || lineCount !== 1) return {}
+  return { textLength: fmt(textLength), lengthAdjust: 'spacingAndGlyphs' }
+}
+
 /**
  * Renders a single-line or multi-line (`<tspan>`) SVG `<text>` element
  * using the unified glyph-boundary `.lf-halo` knockout (`paint-order:
@@ -215,11 +237,14 @@ export function renderGlyphText(options: GlyphTextOptions): string {
   const lines = to_lines(options.text)
   if (lines.length === 0) return ''
   const halo = options.halo ?? true
+  const lenAttrs = text_length_attrs(options.textLength, lines.length)
   const attrs = formatAttrs({
     'class': glyph_text_class(options.className, options.anchor, halo),
     'x': fmt(options.x),
     'y': fmt(options.y),
     'text-anchor': explicit_anchor(options.anchor),
+    'style': glyph_style_attr(options.fontSize),
+    ...lenAttrs,
     'transform': options.transform,
   })
   const inner = render_lines_content(
@@ -238,27 +263,58 @@ interface _TextLayout {
   readonly noteFirstY: number
 }
 
+function apply_line_height_override(
+  base: _TypographyMetrics,
+  lineHeight: number | undefined,
+): _TypographyMetrics {
+  return lineHeight === undefined ? base : { ...base, labelLh: lineHeight }
+}
+
+function resolve_label_lines(
+  label: string | undefined,
+  textFit?: PlannedPartTextFit,
+): readonly string[] {
+  return textFit?.labelLines ?? split_lines(label)
+}
+
 function compute_text_layout(
   label: string | undefined,
   note: string | undefined,
   boxH: number,
   centerY: number,
+  textFit?: PlannedPartTextFit,
 ): _TextLayout {
-  const labelLines = split_lines(label)
+  const labelLines = resolve_label_lines(label, textFit)
   const noteLines = split_lines(note)
   const hasBoth = labelLines.length > 0 && noteLines.length > 0
-  const metrics = resolve_metrics(boxH, hasBoth)
+  const metrics = apply_line_height_override(
+    resolve_metrics(boxH, hasBoth),
+    textFit?.lineHeight,
+  )
   const labelH = labelLines.length * metrics.labelLh
   const noteH = noteLines.length * metrics.noteLh
   const gap = hasBoth ? metrics.gap : 0
-  const totalH = labelH + gap + noteH
-  const topY = centerY - totalH / 2
+  const topY = centerY - (labelH + gap + noteH) / 2
   return {
     labelLines,
     noteLines,
     metrics,
     labelFirstY: topY + metrics.labelLh / 2,
     noteFirstY: topY + labelH + gap + metrics.noteLh / 2,
+  }
+}
+
+function fit_glyph_overrides(textFit?: PlannedPartTextFit): {
+  readonly fontSize?: number
+  readonly textLength?: number
+} {
+  return {
+    ...(textFit?.fontSize === undefined
+      ? {}
+      : { fontSize: textFit.fontSize }),
+    ...(textFit?.maxTextWidth === undefined
+      ? {}
+      : { textLength: textFit.maxTextWidth }),
   }
 }
 
@@ -273,9 +329,16 @@ export function renderWordsInBox(
   box: _TextBox,
   align: 'start' | 'center' | 'end',
   halo = false,
+  textFit?: PlannedPartTextFit,
 ): string {
   if (!label && !note) return ''
-  const layout = compute_text_layout(label, note, box.h, box.centerY)
+  const layout = compute_text_layout(
+    label,
+    note,
+    box.h,
+    box.centerY,
+    textFit,
+  )
   const { x, anchor } = resolve_anchor_x(box, align)
   const labelEl = renderGlyphText({
     text: layout.labelLines,
@@ -285,6 +348,7 @@ export function renderWordsInBox(
     className: 'lf-label',
     anchor,
     halo,
+    ...fit_glyph_overrides(textFit),
   })
   const noteEl = renderGlyphText({
     text: layout.noteLines,
@@ -296,6 +360,20 @@ export function renderWordsInBox(
     halo,
   })
   return `${labelEl}${noteEl}`
+}
+
+function render_external_part_label(part: PlannedPart): string {
+  const ext = part.textFit?.external
+  if (!ext || !part.label) return ''
+  return renderGlyphText({
+    text: part.label.replace(/\s+/g, ' ').trim(),
+    x: ext.at[0],
+    y: ext.at[1],
+    className: 'lf-label is-external',
+    anchor: ext.anchor,
+    halo: true,
+    ...fit_glyph_overrides(part.textFit),
+  })
 }
 
 function render_small_state_label(part: PlannedPart): string {
@@ -320,19 +398,32 @@ function is_small_state_circle(part: PlannedPart): boolean {
   )
 }
 
+const STRUCTURED_SHAPES = new Set<PlannedPart['shape']>([
+  'record',
+  'packet',
+])
+
+function render_special_part_words(part: PlannedPart): string | undefined {
+  if (STRUCTURED_SHAPES.has(part.shape)) return ''
+  if (is_small_state_circle(part)) return render_small_state_label(part)
+  if (part.textFit?.external) return render_external_part_label(part)
+  return undefined
+}
+
 /**
  * Renders a part's label and subtitle note with shape-specific optical
  * centering and multi-line `<tspan>` support.
  */
 export function renderPartWords(part: PlannedPart): string {
-  if (part.shape === 'record' || part.shape === 'packet') return ''
-  if (is_small_state_circle(part)) return render_small_state_label(part)
+  const special = render_special_part_words(part)
+  if (special !== undefined) return special
   return renderWordsInBox(
     part.label,
     part.note,
     compute_text_box(part),
     resolve_align(part),
     has_pattern_fill(part.fill),
+    part.textFit,
   )
 }
 

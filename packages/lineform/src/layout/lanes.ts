@@ -9,9 +9,9 @@ import type {
   ResolvedNode,
   ResolvedShapeNode,
 } from '#src/ir'
-import { UNIT, optional } from '#src/route'
+import { UNIT, estimateTextWidthPx, optional } from '#src/route'
 
-import { estimateTextWidth, snapHalf } from './measure'
+import { snapHalf } from './measure'
 import type {
   LaneAxisSpec,
   LaneHeaderSpec,
@@ -22,12 +22,15 @@ import type {
 import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
 
 const DEFAULT_LANE_GAP = 1
-const HEADER_GAP = 1
+const HEADER_GAP = 0.65
+const MIN_HEADER_WIDTH = 2
 const AXIS_HEIGHT = 1.5
 const BAR_ROW_GAP = 0.5
 const DEFAULT_BAR_HEIGHT = 1.5
 const MIN_TRACK_WIDTH = 18
-const MAX_TRACK_WIDTH = 34
+const MAX_TRACK_WIDTH = 38
+const MAX_TOTAL_LANES_WIDTH = 46
+const MIN_LABEL_DRIVE_FRAC = 0.11
 const SEAM_TOLERANCE = 1 / UNIT
 const SEAM_HALF_GAP = 1.5 / UNIT
 const MIN_BAR_SPAN = 0.4
@@ -143,24 +146,99 @@ function compute_domain(
   }
 }
 
+function snap_quarter(value: number): number {
+  return Math.ceil(value * 4) / 4
+}
+
+function lane_header_width_u(label: string | undefined): number {
+  if (!label) return 0
+  const textPx = estimateTextWidthPx(label, 12, false) * 1.04
+  return snap_quarter(Math.max(MIN_HEADER_WIDTH, textPx / UNIT + 0.3))
+}
+
 function measure_header_width(children: readonly ResolvedNode[]): number {
   let maxW = 0
   for (const child of children) {
-    maxW = Math.max(maxW, estimateTextWidth(child.label) + 0.8)
+    maxW = Math.max(maxW, lane_header_width_u(child.label))
   }
-  return maxW > 0 ? snapHalf(Math.max(4, maxW)) : 0
+  return maxW
+}
+
+function two_line_width_px(label: string): number {
+  const words = label.trim().split(/\s+/)
+  if (words.length < 2) {
+    return estimateTextWidthPx(label, 11.5, false) * 1.04
+  }
+  let best = Infinity
+  for (let split = 1; split < words.length; split += 1) {
+    const a = estimateTextWidthPx(
+      words.slice(0, split).join(' '),
+      11.5,
+      false,
+    )
+    const b = estimateTextWidthPx(words.slice(split).join(' '), 11.5, false)
+    best = Math.min(best, Math.max(a, b) * 1.04)
+  }
+  return best
+}
+
+function bar_span_frac(bar: ResolvedShapeNode, span: number): number {
+  if (bar.from === undefined || bar.to === undefined) return 0
+  return Math.abs(bar.to - bar.from) / span
+}
+
+function bar_required_track_u(
+  bar: ResolvedShapeNode,
+  span: number,
+  maxTrack: number,
+): number {
+  const frac = bar_span_frac(bar, span)
+  if (!bar.label || frac < MIN_LABEL_DRIVE_FRAC) return 0
+  const singlePx = estimateTextWidthPx(bar.label, 13.5, false) * 1.1 + 16
+  const singleU = singlePx / frac / UNIT
+  if (singleU <= maxTrack) return snapHalf(singleU)
+  const twoPx = two_line_width_px(bar.label) + 16
+  return Math.min(maxTrack, snapHalf(twoPx / frac / UNIT))
+}
+
+function tick_required_track_u(
+  ticks: readonly string[] | undefined,
+): number {
+  if (!ticks || ticks.length < 2) return 0
+  let maxTickPx = 0
+  for (const tick of ticks) {
+    maxTickPx = Math.max(maxTickPx, estimateTextWidthPx(tick, 10.5, false))
+  }
+  return snapHalf(((maxTickPx + 14) * (ticks.length - 1)) / UNIT)
+}
+
+function base_track_width(ticks: readonly string[] | undefined): number {
+  const segs = ticks && ticks.length >= 2 ? ticks.length - 1 : 0
+  return Math.max(
+    MIN_TRACK_WIDTH,
+    Math.max(segs, 4) * 5,
+    tick_required_track_u(ticks),
+  )
 }
 
 function compute_track_width(
   node: ResolvedContainerNode,
   ticks: readonly string[] | undefined,
   headerW: number,
+  bars: readonly ResolvedShapeNode[],
+  span: number,
 ): number {
   const offset = headerW > 0 ? headerW + HEADER_GAP : 0
   if (node.size) return Math.max(4, node.size[0] - offset)
-  const tickSegments = ticks && ticks.length >= 2 ? ticks.length - 1 : 0
-  const byTicks = Math.max(tickSegments, 4) * 5
-  return Math.max(MIN_TRACK_WIDTH, Math.min(MAX_TRACK_WIDTH, byTicks))
+  const maxTrack = Math.max(
+    MIN_TRACK_WIDTH,
+    Math.min(MAX_TRACK_WIDTH, MAX_TOTAL_LANES_WIDTH - offset),
+  )
+  let target = base_track_width(ticks)
+  for (const bar of bars) {
+    target = Math.max(target, bar_required_track_u(bar, span, maxTrack))
+  }
+  return Math.max(MIN_TRACK_WIDTH, Math.min(maxTrack, target))
 }
 
 interface _PlacedBar {
@@ -414,7 +492,7 @@ export function measureLanes(
   const span = Math.max(0.001, domainMax - domainMin)
   const headerW = measure_header_width(node.children)
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = compute_track_width(node, node.ticks, headerW)
+  const trackW = compute_track_width(node, node.ticks, headerW, bars, span)
   const scale: _Scale = { domainMin, span, trackX, trackW }
   const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, false)
   const { children, headers, endY } = layout_lanes_rows(
@@ -448,11 +526,9 @@ export function measureStandaloneLane(
   collect_bars(node, bars)
   const { domainMin, domainMax } = compute_domain(undefined, bars)
   const span = Math.max(0.001, domainMax - domainMin)
-  const headerW = node.label
-    ? snapHalf(Math.max(4, estimateTextWidth(node.label) + 0.8))
-    : 0
+  const headerW = lane_header_width_u(node.label)
   const trackX = headerW > 0 ? headerW + HEADER_GAP : 0
-  const trackW = compute_track_width(node, undefined, headerW)
+  const trackW = compute_track_width(node, undefined, headerW, bars, span)
   const scale: _Scale = { domainMin, span, trackX, trackW }
   const { children, height } = place_lane_children(node, scale, ctx)
   const header = build_lane_header(node, 0, height, headerW)

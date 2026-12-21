@@ -34,6 +34,12 @@ import {
   wirePillRect,
 } from './geom'
 import type { ResolvedWireEnds } from './ports'
+import { auditAnnotations, auditSequenceCollisions } from './scene-audit'
+import type {
+  AnnotationCollisionAudit,
+  SceneAuditExtras,
+  SequenceCollisionAudit,
+} from './scene-audit'
 
 const MAX_REFINEMENT_PASSES = 3
 const GROUP_BORDER_CLEARANCE = 6
@@ -67,6 +73,8 @@ export interface WireCollisionAudit {
 export interface SceneCollisionReport {
   readonly totalSeverity: number
   readonly collidingWires: readonly WireCollisionAudit[]
+  readonly annotationCollisions: readonly AnnotationCollisionAudit[]
+  readonly sequenceCollisions: readonly SequenceCollisionAudit[]
 }
 
 /**
@@ -526,30 +534,69 @@ function infer_ancestors(
   return map
 }
 
+function sum_severities(
+  items: readonly { readonly severity: number }[],
+): number {
+  let total = 0
+  for (const item of items) total += item.severity
+  return total
+}
+
+function audit_plan_wires(
+  wires: readonly PlannedWire[],
+  env: _AuditEnv,
+): WireCollisionAudit[] {
+  const out: WireCollisionAudit[] = []
+  for (let i = 0; i < wires.length; i += 1) {
+    const report = audit_wire_if_eligible(wires[i], i, wires, env)
+    if (report) out.push(report)
+  }
+  out.sort((a, b) => b.severity - a.severity)
+  return out
+}
+
+function skip_plan_wire_audit(
+  extras: SceneAuditExtras | undefined,
+): boolean {
+  if (!extras) return false
+  return Boolean(extras.iso ?? extras.isSequence ?? extras.frames?.length)
+}
+
 /**
- * Audits all orthogonal plan wires and label pills in a scene for
- * collisions against parts, chrome (group headers, group badges, node
- * badges), group borders, sibling pills, and collinear sibling segments.
+ * Exhaustively audits all elements of a Lineform scene: orthogonal plan
+ * wires and label pills, callout notes and engineering dimensions, and
+ * sequence message wires/pills against combined fragment frames.
  */
 export function auditSceneCollisions(
   wires: readonly PlannedWire[],
   parts: readonly PlannedPart[],
   groups: readonly PlannedPart[],
   ancestors?: ReadonlyMap<string, ReadonlySet<string>>,
+  extras?: SceneAuditExtras,
 ): SceneCollisionReport {
   const resolvedAnc = ancestors ?? infer_ancestors(parts, groups)
   const env = build_audit_env(parts, groups, resolvedAnc)
-  const collidingWires: WireCollisionAudit[] = []
-  let totalSeverity = 0
-  for (let i = 0; i < wires.length; i += 1) {
-    const report = audit_wire_if_eligible(wires[i], i, wires, env)
-    if (report) {
-      collidingWires.push(report)
-      totalSeverity += report.severity
-    }
+  const collidingWires = skip_plan_wire_audit(extras)
+    ? []
+    : audit_plan_wires(wires, env)
+  const annotationCollisions = extras
+    ? auditAnnotations(parts, groups, wires, extras)
+    : []
+  const sequenceCollisions = auditSequenceCollisions(
+    wires,
+    parts,
+    extras?.frames,
+  )
+  const totalSeverity =
+    sum_severities(collidingWires) +
+    sum_severities(annotationCollisions) +
+    sum_severities(sequenceCollisions)
+  return {
+    totalSeverity,
+    collidingWires,
+    annotationCollisions,
+    sequenceCollisions,
   }
-  collidingWires.sort((a, b) => b.severity - a.severity)
-  return { totalSeverity, collidingWires }
 }
 
 function is_reroutable_resolved(resolved: ResolvedWire): boolean {

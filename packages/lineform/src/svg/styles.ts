@@ -722,6 +722,12 @@ ${BUILTIN_THEMES_CSS}
   dominant-baseline: central;
 }
 
+.lf-part .lf-label.is-external {
+  --_halo: var(--_paper);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
 .lf-note {
   fill: var(--_muted);
   font-size: 11px;

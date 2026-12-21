@@ -7,6 +7,7 @@ import { routeAStar, segmentKey } from './astar'
 import {
   partScreenRect,
   planDim,
+  planDims,
   planMark,
   planNote,
   planNotes,
@@ -24,6 +25,8 @@ import {
   UNIT,
   badgeWidthPx,
   collectChromeObstacles,
+  dimLabelRect,
+  dimLineBandRect,
   distance,
   estimateTextWidthPx,
   facing,
@@ -36,9 +39,12 @@ import {
   isoPoint,
   isoScreenRect,
   lerp,
+  markLabelRects,
   nearestOnRect,
   nodeBadgeRect,
+  noteContentRect,
   optional,
+  plannedNoteRect,
   pointInRect,
   px,
   rectCenter,
@@ -49,6 +55,7 @@ import {
   segmentNearRectBorder,
   segmentRidesRectBorder,
   segmentsCross,
+  sequenceFrameChromeRects,
   sideNormal,
   sidePoint,
   simplifyPolyline,
@@ -56,12 +63,14 @@ import {
   wirePillRect,
   wirePillWidthPx,
 } from './geom'
+import { collectSceneObstacles } from './obstacles'
 import {
   computePorts,
   computeStraightOverlapAlong,
   recordFieldAlong,
 } from './ports'
 import { pickLabelPoint, planRiser, planWires, routeWire } from './router'
+import { solveSceneAttachments } from './scene-audit'
 import { auditSceneCollisions } from './solver'
 
 export const ROUTE_ENGINE_VERSION = 1 as const
@@ -80,8 +89,11 @@ export {
   buildSelfLoop,
   buildSmoothCurve,
   collectChromeObstacles,
+  collectSceneObstacles,
   computePorts,
   computeStraightOverlapAlong,
+  dimLabelRect,
+  dimLineBandRect,
   distance,
   estimateTextWidthPx,
   facing,
@@ -94,17 +106,21 @@ export {
   isoPoint,
   isoScreenRect,
   lerp,
+  markLabelRects,
   nearestOnRect,
   nodeBadgeRect,
+  noteContentRect,
   optional,
   partScreenRect,
   pickLabelPoint,
   planDim,
+  planDims,
   planMark,
   planNote,
   planNotes,
   planRiser,
   planWires,
+  plannedNoteRect,
   pointInRect,
   px,
   recordFieldAlong,
@@ -119,9 +135,11 @@ export {
   segmentNearRectBorder,
   segmentRidesRectBorder,
   segmentsCross,
+  sequenceFrameChromeRects,
   sideNormal,
   sidePoint,
   simplifyPolyline,
+  solveSceneAttachments,
   toPx,
   wirePillRect,
   wirePillWidthPx,
@@ -130,6 +148,10 @@ export {
 export type { AStarRouteInput } from './astar'
 export type { AttachmentContext } from './attachments'
 export type { SmoothCurveResult } from './curves'
+export type {
+  CollectSceneObstaclesInput,
+  SceneObstacles,
+} from './obstacles'
 export type {
   EndpointPosition,
   PortLayoutResult,
@@ -140,5 +162,11 @@ export type {
   RouteWireInput,
   SequenceWireRoute,
 } from './router'
+export type {
+  AnnotationCollisionAudit,
+  SceneAuditExtras,
+  SequenceCollisionAudit,
+  SolveAttachmentsInput,
+} from './scene-audit'
 export type { SceneCollisionReport, WireCollisionAudit } from './solver'
 export { resolveAttachmentPoint }
