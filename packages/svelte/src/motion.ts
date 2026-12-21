@@ -31,12 +31,35 @@ export interface CaptionSwapParams {
 }
 
 /**
+ * Viewport-relative bounding box used to FLIP-morph an expanded card from
+ * and back to the original inline diagram's screen coordinates.
+ */
+export interface MorphRect {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * Computed FLIP offset and uniform start scale from an inline origin rect
+ * to a target expanded card rect.
+ */
+export interface MorphDelta {
+  readonly dx: number
+  readonly dy: number
+  readonly scale: number
+}
+
+/**
  * Options for {@link expandAndRotate}.
  */
 export interface ExpandRotateParams {
   readonly rotateDeg?: number
   readonly duration?: number
   readonly startScale?: number
+  readonly originRect?: MorphRect
+  readonly getOriginRect?: () => MorphRect | undefined
 }
 
 /**
@@ -175,37 +198,111 @@ export function backdropFade(
 
 const DEFAULT_EXPAND_ROTATE = {
   rotateDeg: 0,
-  duration: 260,
+  duration: 280,
   startScale: 0.9,
+}
+
+const MIN_MORPH_SCALE = 0.25
+const MAX_MORPH_SCALE = 0.96
+
+function has_positive_size(rect: MorphRect | undefined): rect is MorphRect {
+  return Boolean(rect && rect.width > 0 && rect.height > 0)
+}
+
+function read_node_rect(node: Element): MorphRect | undefined {
+  if (typeof node.getBoundingClientRect !== 'function') return undefined
+  const rect = node.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return undefined
+  return {
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+  }
+}
+
+/**
+ * Computes the FLIP translation delta (`dx`, `dy`) and clamped uniform
+ * scale needed to morph a target card smoothly from `origin`.
+ */
+export function computeMorphDelta(
+  origin: MorphRect | undefined,
+  target: MorphRect | undefined,
+  fallbackScale = DEFAULT_EXPAND_ROTATE.startScale,
+): MorphDelta {
+  if (!has_positive_size(origin) || !has_positive_size(target)) {
+    return { dx: 0, dy: 0, scale: fallbackScale }
+  }
+  const dx =
+    origin.left + origin.width / 2 - (target.left + target.width / 2)
+  const dy =
+    origin.top + origin.height / 2 - (target.top + target.height / 2)
+  const rawScale = Math.min(
+    origin.width / target.width,
+    origin.height / target.height,
+  )
+  const scale = Math.max(
+    MIN_MORPH_SCALE,
+    Math.min(MAX_MORPH_SCALE, rawScale),
+  )
+  return { dx, dy, scale }
+}
+
+function round_px(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+function format_morph_transform(
+  t: number,
+  u: number,
+  delta: MorphDelta,
+  rotateDeg: number,
+): string {
+  const scale = delta.scale + (1 - delta.scale) * t
+  const angle = rotateDeg * t
+  if (delta.dx === 0 && delta.dy === 0) {
+    return `scale(${scale}) rotate(${angle}deg)`
+  }
+  const tx = round_px(u * delta.dx)
+  const ty = round_px(u * delta.dy)
+  return `translate3d(${tx}px, ${ty}px, 0) scale(${scale}) rotate(${angle}deg)`
 }
 
 function format_expand_rotate_css(
   t: number,
-  startScale: number,
+  u: number,
+  delta: MorphDelta,
   rotateDeg: number,
 ): string {
-  const scale = startScale + (1 - startScale) * t
-  const angle = rotateDeg * t
-  return `opacity: ${t}; transform: scale(${scale}) rotate(${angle}deg);`
+  const hasOrigin = delta.dx !== 0 || delta.dy !== 0
+  const opacity = hasOrigin ? Math.min(1, t * 2.2) : t
+  const transform = format_morph_transform(t, u, delta, rotateDeg)
+  return `opacity: ${opacity}; transform: ${transform};`
 }
 
 /**
- * Unified, interruptible fullscreen expand-and-rotate transition that
- * interpolates opacity (`0 -> 1`), scale (`0.9 -> 1`), and rotation (`0deg
- * -> rotateDeg`) simultaneously in a single `transform` curve.
+ * Unified, interruptible fullscreen morph transition that smoothly
+ * interpolates position (from the original inline graph's bounding box),
+ * scale, opacity, and optional portrait rotation in a single GPU
+ * transform.
  */
 export function expandAndRotate(
-  _node: Element,
+  node: Element,
   params?: ExpandRotateParams,
 ): TransitionConfig {
   const opts = { ...DEFAULT_EXPAND_ROTATE, ...params }
   const duration = motionDuration(opts.duration)
   if (duration === 0) return { duration: 0 }
+  const origin = opts.getOriginRect?.() ?? opts.originRect
+  const delta = computeMorphDelta(
+    origin,
+    read_node_rect(node),
+    opts.startScale,
+  )
   return {
     duration,
     easing: cubicOut,
-    css: (t) =>
-      format_expand_rotate_css(t, opts.startScale, opts.rotateDeg),
+    css: (t, u) => format_expand_rotate_css(t, u, delta, opts.rotateDeg),
   }
 }
 

@@ -43,7 +43,7 @@
   import { createHoverScheduler } from './hover'
   import InspectorBar from './inspector-bar.svelte'
   import { readViewportMetrics } from './motion'
-  import type { ViewportMetrics } from './motion'
+  import type { MorphRect, ViewportMetrics } from './motion'
   import type { LineformProps } from './types'
 
   let {
@@ -134,6 +134,8 @@
   )
   let keyboardFocusId = $state<string | undefined>()
   let expanded = $state(false)
+  let morphHidden = $state(false)
+  let originRect = $state<MorphRect | undefined>()
   let expandViewport = $state<ViewportMetrics>({
     width: 1024,
     height: 768,
@@ -360,6 +362,22 @@
     handle_part_key_activation(event)
   }
 
+  function to_morph_rect(rect: DOMRect | undefined): MorphRect | undefined {
+    if (!rect || rect.width <= 0 || rect.height <= 0) return undefined
+    return {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    }
+  }
+
+  function measure_origin_rect(): MorphRect | undefined {
+    const el =
+      stageEl?.querySelector<SVGSVGElement>('svg.lf-svg') ?? stageEl
+    return to_morph_rect(el?.getBoundingClientRect())
+  }
+
   function open_fullscreen(): void {
     hoverScheduler.cancel()
     previouslyFocused =
@@ -367,15 +385,23 @@
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null
+    originRect = measure_origin_rect()
     expandViewport = readViewportMetrics()
+    morphHidden = true
     expanded = true
   }
 
   function close_fullscreen(): void {
+    originRect = measure_origin_rect() ?? originRect
     expanded = false
-    if (triggerBtn) triggerBtn.focus()
-    else previouslyFocused?.focus()
+    if (prefersReducedMotion()) morphHidden = false
+    if (triggerBtn) triggerBtn.focus({ preventScroll: true })
+    else previouslyFocused?.focus({ preventScroll: true })
     previouslyFocused = null
+  }
+
+  function handle_fullscreen_outro_end(): void {
+    if (!expanded) morphHidden = false
   }
 
   const observe_visibility: Attachment<HTMLElement> = (node) => {
@@ -434,7 +460,7 @@
   {/if}
 
   {#if hasVisualContent}
-    <div class="lf-canvas">
+    <div class={['lf-canvas', { 'is-morphed': morphHidden }]}>
       <div
         bind:this={stageEl}
         class="lf-stage-host"
@@ -521,6 +547,7 @@
     {theme}
     {accent}
     {customThemes}
+    themeStyle={figureThemeStyle}
     {snapshot}
     {interactive}
     inspectable={showInspector}
@@ -528,7 +555,10 @@
     rotateDeg={expandViewport.rotateDeg}
     initialWidth={expandViewport.width}
     initialHeight={expandViewport.height}
+    {originRect}
+    getOriginRect={measure_origin_rect}
     onClose={close_fullscreen}
+    onOutroEnd={handle_fullscreen_outro_end}
     onHoverPart={handle_hover_part}
     onHoverWire={handle_hover_wire}
     onClearHover={handle_clear_hover}
@@ -573,6 +603,11 @@
   .lf-canvas {
     position: relative;
     width: 100%;
+  }
+
+  .lf-canvas.is-morphed {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .lf-stage-host {
@@ -624,8 +659,7 @@
     height: 1.625rem;
     border: 1px solid color-mix(in oklab, var(--_border) 82%, transparent);
     border-radius: 5px;
-    background: color-mix(in oklab, var(--_paper) 88%, transparent);
-    backdrop-filter: blur(4px);
+    background: var(--_paper);
     transition: border-color var(--_dur) var(--_ease);
   }
 

@@ -67,18 +67,45 @@ export function trapFocusInDialog(
   focus_next_in_dialog(dialogEl, items, event)
 }
 
+interface _ScrollLock {
+  count: number
+  readonly prevOverflow: string
+}
+
+const rootScrollLocks = new WeakMap<HTMLElement, _ScrollLock>()
+
+function release_root_scroll(root: HTMLElement): void {
+  const state = rootScrollLocks.get(root)
+  if (!state) return
+  state.count -= 1
+  if (state.count > 0) return
+  rootScrollLocks.delete(root)
+  root.style.overflow = state.prevOverflow
+}
+
 /**
- * Locks page scroll while a modal is open and returns a cleanup callback.
+ * Locks viewport scrolling on `document.documentElement` only (never
+ * `document.body`, which would create a second scroll container at
+ * `scrollTop = 0` and detach `position: sticky` headers when scrolled).
  */
 export function lockDocumentScroll(): () => void {
   if (typeof document === 'undefined') return () => undefined
-  const bodyOverflow = document.body.style.overflow
-  const rootOverflow = document.documentElement.style.overflow
-  document.body.style.overflow = 'hidden'
-  document.documentElement.style.overflow = 'hidden'
+  const root = document.documentElement
+  const existing = rootScrollLocks.get(root)
+  if (existing) {
+    existing.count += 1
+  } else {
+    rootScrollLocks.set(root, {
+      count: 1,
+      prevOverflow: root.style.overflow,
+    })
+    root.style.overflow = 'hidden'
+  }
+  let released = false
   return () => {
-    document.body.style.overflow = bodyOverflow
-    document.documentElement.style.overflow = rootOverflow
+    if (released) return
+    released = true
+    release_root_scroll(root)
   }
 }
 

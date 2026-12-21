@@ -33,6 +33,7 @@ import LineformComponent from './lineform.svelte'
 import {
   backdropFade,
   captionSwap,
+  computeMorphDelta,
   expandAndRotate,
   hudSlide,
   motionDuration,
@@ -59,6 +60,7 @@ export {
   captionSwap,
   compileLineform,
   compileLineformSvg,
+  computeMorphDelta,
   computeScrollFade,
   createHoverScheduler,
   createInteractionState,
@@ -138,6 +140,8 @@ export type {
   CaptionSwapParams,
   ExpandRotateParams,
   HudSlideParams,
+  MorphDelta,
+  MorphRect,
   SlideFadeParams,
   ViewportMetrics,
 } from './motion'

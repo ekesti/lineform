@@ -13,6 +13,7 @@ import { render } from 'svelte/server'
 import { resolveLineformInput, resolveLabels } from '#src'
 import ControlsBar from '#src/controls-bar.svelte'
 import type { LineformTarget } from '#src/dom'
+import { lockDocumentScroll } from '#src/focus-trap'
 import FullscreenModal from '#src/fullscreen-modal.svelte'
 import { createHoverScheduler } from '#src/hover'
 import type { TimerHandle } from '#src/hover'
@@ -20,6 +21,7 @@ import InspectorBar from '#src/inspector-bar.svelte'
 import {
   backdropFade,
   captionSwap,
+  computeMorphDelta,
   expandAndRotate,
   hudSlide,
   motionDuration,
@@ -343,6 +345,67 @@ describe('shared motion helpers & expandAndRotate transition', () => {
     expect(wheelZoomFactor(10_000, true)).toBeCloseTo(Math.exp(-0.35), 6)
   })
 
+  test('computeMorphDelta and expandAndRotate FLIP-morph smoothly from originRect to target card', () => {
+    const origin = { left: 100, top: 200, width: 400, height: 200 }
+    const target = { left: 200, top: 100, width: 800, height: 400 }
+    const delta = computeMorphDelta(origin, target)
+    expect(delta).toEqual({ dx: -300, dy: 0, scale: 0.5 })
+
+    // Missing or degenerate rects fall back cleanly to centered scale
+    expect(computeMorphDelta(undefined, target, 0.9)).toEqual({
+      dx: 0,
+      dy: 0,
+      scale: 0.9,
+    })
+
+    const fakeNode = {
+      getBoundingClientRect: () => target,
+    } as unknown as Element
+
+    with_match_media(false, () => {
+      const cfg = expandAndRotate(fakeNode, {
+        originRect: origin,
+        duration: 280,
+      })
+      expect(cfg.duration).toBe(280)
+      expect(cfg.css?.(0, 1)).toBe(
+        'opacity: 0; transform: translate3d(-300px, 0px, 0) scale(0.5) rotate(0deg);',
+      )
+      expect(cfg.css?.(0.5, 0.5)).toBe(
+        'opacity: 1; transform: translate3d(-150px, 0px, 0) scale(0.75) rotate(0deg);',
+      )
+      expect(cfg.css?.(1, 0)).toBe(
+        'opacity: 1; transform: translate3d(0px, 0px, 0) scale(1) rotate(0deg);',
+      )
+    })
+  })
+
+  test('lockDocumentScroll locks documentElement only so body never breaks position:sticky headers', () => {
+    const prevDocument = globalThis.document
+    const rootStyle = { overflow: '' }
+    const bodyStyle = { overflow: '' }
+    ;(globalThis as { document?: unknown }).document = {
+      documentElement: { style: rootStyle },
+      body: { style: bodyStyle },
+    }
+    try {
+      const unlock1 = lockDocumentScroll()
+      expect(rootStyle.overflow).toBe('hidden')
+      expect(bodyStyle.overflow).toBe('')
+
+      const unlock2 = lockDocumentScroll()
+      unlock1()
+      expect(rootStyle.overflow).toBe('hidden')
+      expect(bodyStyle.overflow).toBe('')
+
+      unlock2()
+      expect(rootStyle.overflow).toBe('')
+      expect(bodyStyle.overflow).toBe('')
+    } finally {
+      ;(globalThis as { document?: unknown }).document = prevDocument
+    }
+  })
+
   test('readViewportMetrics detects portrait vs landscape synchronously', () => {
     with_window_size(390, 844, () => {
       expect(readViewportMetrics()).toEqual({
@@ -364,8 +427,8 @@ describe('shared motion helpers & expandAndRotate transition', () => {
   })
 })
 
-describe('FullscreenModal frameless canvas & ControlsBar editorial markup', () => {
-  test('FullscreenModal renders frameless grid canvas with synchronous portrait rotate and separate pan wrapper', () => {
+describe('FullscreenModal solid morph card & ControlsBar editorial markup', () => {
+  test('FullscreenModal renders solid non-blurred card with FLIP morph, portrait rotate, and wheel zoom', () => {
     const compiled = resolveLineformInput({
       source: `
 title "Sync Pipeline"
@@ -401,6 +464,9 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
 
     expect(out.body).toContain('lf-fs-backdrop')
     expect(out.body).toContain('lf-fs-viewport')
+    expect(out.body).toContain('lf-fs-card')
+    expect(out.body).toContain('lf-fs-header')
+    expect(out.body).toContain('lf-fs-stage-area')
     expect(out.body).toContain('lf-fs-canvas')
     expect(out.body).toContain('lf-fs-pan')
     expect(out.body).toContain('transform: rotate(90deg)')
@@ -408,22 +474,18 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
     expect(out.body).toContain('lf-fs-badge')
     expect(out.body).toContain('Sync Pipeline')
     expect(out.body).toContain('1/1 · Write')
-    expect(out.body).not.toContain('lf-fs-stage')
 
     const source = readFileSync(
       join(import.meta.dir, '../src/fullscreen-modal.svelte'),
       'utf8',
     )
-    expect(source).toContain(
-      'background-color: color-mix(in oklab, var(--_paper) 78%, transparent);',
-    )
-    expect(source).toContain('backdrop-filter: blur(14px);')
-    expect(source).toContain('-webkit-backdrop-filter: blur(14px);')
+    expect(source).not.toContain('backdrop-filter')
+    expect(source).toContain('background: var(--_paper);')
+    expect(source).toContain('background: var(--_scrim);')
     expect(source).toContain('linear-gradient(to right, var(--_grid-major)')
     expect(source).toContain('transition:expandAndRotate|global')
-    expect(source).toContain('in:hudSlide|global={{ duration: 220 }}')
-    expect(source).toContain('out:hudSlide|global={{ duration: 160 }}')
-    expect(source).toContain('--_radius: var(--lf-radius, 8px);')
+    expect(source).toContain('originRect,')
+    expect(source).toContain('getOriginRect,')
     expect(source).toContain('border-radius: var(--_radius);')
     expect(source).toContain('border-radius: var(--_radius-inner);')
     expect(source).not.toContain('border-radius: 999px')
@@ -431,11 +493,7 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
     expect(source).not.toContain(
       'if (!event.ctrlKey && !event.metaKey) return',
     )
-    expect(source).not.toContain('.lf-fs-stage')
-    expect(source).not.toContain('box-shadow:')
-    const canvasRule = source.match(/\.lf-fs-canvas\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(canvasRule).not.toContain('border:')
-    expect(canvasRule).not.toContain('border-radius:')
+    expect(source).toContain('preventScroll: true')
   })
 
   test('ControlsBar renders stepper & layers while InspectorBar owns integrated trace controls', () => {

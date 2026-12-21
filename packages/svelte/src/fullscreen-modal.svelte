@@ -34,11 +34,10 @@
   import {
     backdropFade,
     expandAndRotate,
-    hudSlide,
     readViewportMetrics,
     wheelZoomFactor,
   } from './motion'
-  import type { ViewportMetrics } from './motion'
+  import type { MorphRect, ViewportMetrics } from './motion'
   import type { ResolvedLineformLabels } from './types'
 
   interface _Props {
@@ -49,6 +48,7 @@
     readonly theme?: string
     readonly accent?: ColorValue
     readonly customThemes?: Readonly<Record<string, LineformTheme>>
+    readonly themeStyle?: string
     readonly snapshot: InteractionSnapshot
     readonly interactive: boolean
     readonly inspectable?: boolean
@@ -56,12 +56,17 @@
     readonly rotateDeg?: number
     readonly initialWidth?: number
     readonly initialHeight?: number
+    readonly originRect?: MorphRect
+    readonly getOriginRect?: () => MorphRect | undefined
     readonly onClose: () => void
+    readonly onOutroEnd?: () => void
     readonly onHoverPart: (partId: string | undefined) => void
     readonly onHoverWire: (wireId: string | undefined) => void
     readonly onClearHover: () => void
     readonly onTogglePin: (partId: string) => void
   }
+
+  const HEADER_H = 44
 
   let {
     scene,
@@ -71,6 +76,7 @@
     theme,
     accent,
     customThemes,
+    themeStyle,
     snapshot,
     interactive,
     inspectable = false,
@@ -78,7 +84,10 @@
     rotateDeg: initialRotateDeg = 0,
     initialWidth = 1024,
     initialHeight = 768,
+    originRect,
+    getOriginRect,
     onClose,
+    onOutroEnd,
     onHoverPart,
     onHoverWire,
     onClearHover,
@@ -118,17 +127,46 @@
       : '',
   )
 
-  const fsBox = $derived.by(() => {
-    const padLong = isPortrait ? 56 : 96
-    const padShort = isPortrait ? 36 : 112
-    const maxW = Math.max(240, (isPortrait ? vpH : vpW) - padLong)
-    const maxH = Math.max(180, (isPortrait ? vpW : vpH) - padShort)
-    const scale = Math.min(maxW / scene.width, maxH / scene.height)
+  function compute_card_box(
+    width: number,
+    height: number,
+    portrait: boolean,
+    sceneW: number,
+    sceneH: number,
+  ) {
+    const compact = width < 640
+    const outerPad = compact ? 12 : 28
+    const stagePad = compact ? 16 : 32
+    const maxCardW = Math.max(280, Math.min(width - outerPad * 2, 1320))
+    const maxCardH = Math.max(240, Math.min(height - outerPad * 2, 880))
+    const maxStageW = Math.max(220, maxCardW - stagePad * 2)
+    const maxStageH = Math.max(160, maxCardH - HEADER_H - stagePad * 2)
+    const [fitW, fitH] = portrait
+      ? [maxStageH, maxStageW]
+      : [maxStageW, maxStageH]
+    const scale = Math.min(fitW / sceneW, fitH / sceneH)
+    const diagramW = Math.round(sceneW * scale)
+    const diagramH = Math.round(sceneH * scale)
+    const [visualW, visualH] = portrait
+      ? [diagramH, diagramW]
+      : [diagramW, diagramH]
     return {
-      w: Math.round(scene.width * scale),
-      h: Math.round(scene.height * scale),
+      cardW: Math.max(
+        Math.min(maxCardW, 560),
+        Math.min(maxCardW, visualW + stagePad * 2),
+      ),
+      cardH: Math.max(
+        Math.min(maxCardH, 320),
+        Math.min(maxCardH, visualH + stagePad * 2 + HEADER_H),
+      ),
+      diagramW,
+      diagramH,
     }
-  })
+  }
+
+  const cardBox = $derived(
+    compute_card_box(vpW, vpH, isPortrait, scene.width, scene.height),
+  )
 
   function handle_window_resize(): void {
     resizedViewport = readViewportMetrics()
@@ -157,7 +195,7 @@
   }
 
   function stage_center(): readonly [number, number] {
-    return [fsBox.w / 2, fsBox.h / 2]
+    return [cardBox.diagramW / 2, cardBox.diagramH / 2]
   }
 
   function handle_zoom_in(): void {
@@ -210,7 +248,7 @@
     const dx = event.clientX - (rect.left + rect.width / 2)
     const dy = event.clientY - (rect.top + rect.height / 2)
     const [ux, uy] = rotateDragDelta(dx, dy, activeRotateDeg)
-    return [fsBox.w / 2 + ux, fsBox.h / 2 + uy]
+    return [cardBox.diagramW / 2 + ux, cardBox.diagramH / 2 + uy]
   }
 
   function handle_wheel(event: WheelEvent): void {
@@ -240,7 +278,6 @@
   }
 
   function handle_viewport_click(event: MouseEvent): void {
-    if (dragMoved) return
     if (event.target === event.currentTarget) {
       onClose()
     }
@@ -274,7 +311,7 @@
   $effect(() => {
     const unlockScroll = lockDocumentScroll()
     const unbind = bind_window_resize()
-    ;(closeBtn ?? dialogEl)?.focus()
+    ;(closeBtn ?? dialogEl)?.focus({ preventScroll: true })
     return () => {
       unlockScroll()
       unbind()
@@ -293,6 +330,7 @@
 <div
   bind:this={dialogEl}
   class={['lf-fs-root', { 'is-inspectable': interactive && inspectable }]}
+  style={themeStyle}
   {@attach portalToBody}
   role="dialog"
   aria-modal="true"
@@ -305,115 +343,126 @@
     transition:backdropFade|global={{ duration: 220 }}
   ></div>
 
-  {#if title || stepBadge}
-    <div
-      class="lf-fs-badge"
-      in:hudSlide|global={{ duration: 220 }}
-      out:hudSlide|global={{ duration: 160 }}
-    >
-      {#if title}
-        <span class="lf-fs-title">{title}</span>
-      {/if}
-      {#if title && stepBadge}
-        <span class="lf-fs-badge-sep" aria-hidden="true">·</span>
-      {/if}
-      {#if stepBadge}
-        <span class="lf-fs-step">{stepBadge}</span>
-      {/if}
-    </div>
-  {/if}
-
   <div
-    class="lf-fs-toolbar"
-    role="toolbar"
-    aria-label="Diagram controls"
-    in:hudSlide|global={{ duration: 220 }}
-    out:hudSlide|global={{ duration: 160 }}
-  >
-    <button
-      type="button"
-      class="lf-fs-btn"
-      aria-label={labels.zoomOut}
-      onclick={handle_zoom_out}
-    >
-      −
-    </button>
-    <span class="lf-fs-zoom">{zoomText}</span>
-    <button
-      type="button"
-      class="lf-fs-btn"
-      aria-label={labels.zoomIn}
-      onclick={handle_zoom_in}
-    >
-      +
-    </button>
-    <button type="button" class="lf-fs-btn is-text" onclick={handle_fit}>
-      {labels.fit}
-    </button>
-    <span class="lf-fs-divider" aria-hidden="true"></span>
-    <button
-      type="button"
-      class="lf-fs-btn is-text"
-      onclick={copy_standalone_svg}
-    >
-      {copied ? labels.copied : labels.copySvg}
-    </button>
-    <button
-      bind:this={closeBtn}
-      type="button"
-      class="lf-fs-btn is-close"
-      aria-label={labels.close}
-      onclick={onClose}
-    >
-      <svg
-        width="15"
-        height="15"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M18 6 6 18" />
-        <path d="m6 6 12 12" />
-      </svg>
-    </button>
-  </div>
-
-  <div
-    class={['lf-fs-viewport', { 'is-dragging': dragging }]}
+    class="lf-fs-viewport"
     role="presentation"
-    onpointerdown={handle_pointer_down}
-    onpointermove={handle_pointer_move}
-    onpointerup={handle_pointer_up}
-    onpointercancel={handle_pointer_up}
-    onwheel={handle_wheel}
     onclick={handle_viewport_click}
   >
     <div
-      bind:this={canvasEl}
-      class={['lf-fs-canvas', { 'is-iso': scene.iso }]}
-      style:width="{fsBox.w}px"
-      style:height="{fsBox.h}px"
-      style:transform="rotate({activeRotateDeg}deg)"
+      class="lf-fs-card"
+      style:width="{cardBox.cardW}px"
+      style:height="{cardBox.cardH}px"
       transition:expandAndRotate|global={{
-        rotateDeg: activeRotateDeg,
-        duration: 260,
+        originRect,
+        getOriginRect,
+        duration: 280,
       }}
+      onoutroend={onOutroEnd}
     >
+      <div class="lf-fs-header">
+        <div class="lf-fs-badge">
+          {#if title}
+            <span class="lf-fs-title">{title}</span>
+          {/if}
+          {#if title && stepBadge}
+            <span class="lf-fs-badge-sep" aria-hidden="true">·</span>
+          {/if}
+          {#if stepBadge}
+            <span class="lf-fs-step">{stepBadge}</span>
+          {/if}
+        </div>
+
+        <div
+          class="lf-fs-toolbar"
+          role="toolbar"
+          aria-label="Diagram controls"
+        >
+          <button
+            type="button"
+            class="lf-fs-btn"
+            aria-label={labels.zoomOut}
+            onclick={handle_zoom_out}
+          >
+            −
+          </button>
+          <span class="lf-fs-zoom">{zoomText}</span>
+          <button
+            type="button"
+            class="lf-fs-btn"
+            aria-label={labels.zoomIn}
+            onclick={handle_zoom_in}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            class="lf-fs-btn is-text"
+            onclick={handle_fit}
+          >
+            {labels.fit}
+          </button>
+          <span class="lf-fs-divider" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="lf-fs-btn is-text"
+            onclick={copy_standalone_svg}
+          >
+            {copied ? labels.copied : labels.copySvg}
+          </button>
+          <button
+            bind:this={closeBtn}
+            type="button"
+            class="lf-fs-btn is-close"
+            aria-label={labels.close}
+            onclick={onClose}
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
       <div
-        bind:this={stageHost}
-        class={['lf-fs-pan', 'is-live', { 'is-dragging': dragging }]}
+        class={['lf-fs-stage-area', { 'is-dragging': dragging }]}
         role="presentation"
-        style:transform="translate3d({viewport.tx}px, {viewport.ty}px, 0)
-        scale({viewport.scale})"
-        onpointerover={handle_stage_pointer_over}
-        onpointerleave={onClearHover}
-        onclick={handle_stage_click}
+        onpointerdown={handle_pointer_down}
+        onpointermove={handle_pointer_move}
+        onpointerup={handle_pointer_up}
+        onpointercancel={handle_pointer_up}
+        onwheel={handle_wheel}
       >
-        {@html svgHtml}
+        <div
+          bind:this={canvasEl}
+          class={['lf-fs-canvas', { 'is-iso': scene.iso }]}
+          style:width="{cardBox.diagramW}px"
+          style:height="{cardBox.diagramH}px"
+          style:transform="rotate({activeRotateDeg}deg)"
+        >
+          <div
+            bind:this={stageHost}
+            class={['lf-fs-pan', 'is-live', { 'is-dragging': dragging }]}
+            role="presentation"
+            style:transform="translate3d({viewport.tx}px, {viewport.ty}px,
+            0) scale({viewport.scale})"
+            onpointerover={handle_stage_pointer_over}
+            onpointerleave={onClearHover}
+            onclick={handle_stage_click}
+          >
+            {@html svgHtml}
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -423,23 +472,36 @@
   .lf-fs-root {
     --_ink: var(--lf-ink, light-dark(#1e1e1e, #e4e4e4));
     --_paper: var(--lf-paper, light-dark(#ffffff, #181818));
+    --_surface: var(
+      --lf-surface,
+      color-mix(in oklab, var(--_ink) 3.5%, var(--_paper))
+    );
+    --_scrim: var(
+      --lf-scrim,
+      light-dark(rgb(18 17 15 / 0.42), rgb(0 0 0 / 0.6))
+    );
+    --_shadow: var(
+      --lf-shadow,
+      0 24px 64px -20px rgb(0 0 0 / 0.45),
+      0 2px 10px -2px rgb(0 0 0 / 0.2)
+    );
     --_accent: var(--lf-accent, light-dark(#975172, #c88da5));
     --_border: var(
       --lf-border,
-      color-mix(in oklab, var(--_ink) 20%, transparent)
+      color-mix(in oklab, var(--_ink) 18%, transparent)
     );
     --_muted: var(
       --lf-muted,
       color-mix(in oklab, var(--_ink) 60%, var(--_paper))
     );
-    --_grid-minor: color-mix(in oklab, var(--_ink) 5.5%, transparent);
-    --_grid-major: color-mix(in oklab, var(--_ink) 11.5%, transparent);
+    --_grid-minor: color-mix(in oklab, var(--_ink) 4.5%, transparent);
+    --_grid-major: color-mix(in oklab, var(--_ink) 9.5%, transparent);
     --_font: var(--lf-font, ui-sans-serif, system-ui, sans-serif);
     --_mono: var(--lf-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
     --_dur: var(--lf-dur, 200ms);
     --_ease: var(--lf-ease, cubic-bezier(0.22, 1, 0.36, 1));
-    --_radius: var(--lf-radius, 8px);
-    --_radius-inner: max(0px, calc(var(--_radius) - 3px));
+    --_radius: var(--lf-radius, 10px);
+    --_radius-inner: max(0px, calc(var(--_radius) - 4px));
     position: fixed;
     inset: 0;
     z-index: 120;
@@ -451,44 +513,53 @@
     position: fixed;
     inset: 0;
     z-index: 0;
-    background-color: color-mix(in oklab, var(--_paper) 78%, transparent);
-    background-image:
-      linear-gradient(to right, var(--_grid-major) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--_grid-major) 1px, transparent 1px),
-      linear-gradient(to right, var(--_grid-minor) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--_grid-minor) 1px, transparent 1px);
-    background-size:
-      100px 100px,
-      100px 100px,
-      20px 20px,
-      20px 20px;
-    background-position: center center;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: var(--_scrim);
   }
 
-  .lf-fs-badge,
-  .lf-fs-toolbar {
+  .lf-fs-viewport {
     position: fixed;
-    top: max(0.875rem, env(safe-area-inset-top));
-    z-index: 2;
-    display: inline-flex;
+    inset: 0;
+    z-index: 1;
+    display: flex;
     align-items: center;
+    justify-content: center;
+    padding: clamp(0.75rem, 2.5vw, 1.75rem);
+    overscroll-behavior: contain;
+  }
+
+  .lf-fs-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    max-width: 100%;
+    max-height: 100%;
     border: 1px solid var(--_border);
     border-radius: var(--_radius);
-    background: color-mix(in oklab, var(--_paper) 84%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    color: var(--_ink);
+    background: var(--_paper);
+    box-shadow: var(--_shadow);
+    overflow: hidden;
+    transform-origin: center center;
+    will-change: transform, opacity;
+  }
+
+  .lf-fs-header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    height: 2.75rem;
+    padding: 0 0.45rem 0 0.875rem;
+    border-bottom: 1px solid var(--_border);
+    background: var(--_surface);
   }
 
   .lf-fs-badge {
-    left: max(0.875rem, env(safe-area-inset-left));
-    max-width: min(50vw, 26rem);
+    display: inline-flex;
+    align-items: center;
     gap: 0.4rem;
-    height: 2.35rem;
-    padding: 0 0.75rem;
-    font-size: 0.78rem;
+    min-width: 0;
+    font-size: 0.8rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -502,6 +573,7 @@
 
   .lf-fs-badge-sep {
     color: var(--_muted);
+    flex: none;
   }
 
   .lf-fs-step {
@@ -514,9 +586,10 @@
   }
 
   .lf-fs-toolbar {
-    right: max(0.875rem, env(safe-area-inset-right));
+    flex: none;
+    display: inline-flex;
+    align-items: center;
     gap: 0.2rem;
-    padding: 0.25rem;
   }
 
   .lf-fs-btn {
@@ -542,7 +615,7 @@
 
   .lf-fs-btn.is-text {
     font-size: 0.72rem;
-    padding: 0 0.6rem;
+    padding: 0 0.55rem;
   }
 
   .lf-fs-btn:is(:hover, :focus-visible) {
@@ -557,7 +630,7 @@
   }
 
   .lf-fs-zoom {
-    min-width: 3.1rem;
+    min-width: 3rem;
     text-align: center;
     color: var(--_muted);
     font-family: var(--_mono);
@@ -567,25 +640,37 @@
 
   .lf-fs-divider {
     width: 1px;
-    height: 1.05rem;
+    height: 1rem;
     margin: 0 0.15rem;
     background: var(--_border);
   }
 
-  .lf-fs-viewport {
-    position: fixed;
-    inset: 0;
-    z-index: 1;
+  .lf-fs-stage-area {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
+    background-color: var(--_paper);
+    background-image:
+      linear-gradient(to right, var(--_grid-major) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--_grid-major) 1px, transparent 1px),
+      linear-gradient(to right, var(--_grid-minor) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--_grid-minor) 1px, transparent 1px);
+    background-size:
+      100px 100px,
+      100px 100px,
+      20px 20px,
+      20px 20px;
+    background-position: center center;
     cursor: grab;
     touch-action: none;
     user-select: none;
   }
 
-  .lf-fs-viewport.is-dragging {
+  .lf-fs-stage-area.is-dragging {
     cursor: grabbing;
   }
 
@@ -594,7 +679,6 @@
     flex-shrink: 0;
     transform-origin: center center;
     overflow: visible;
-    will-change: transform, opacity;
   }
 
   .lf-fs-pan {
@@ -630,7 +714,10 @@
   }
 
   @media (width < 640px) {
-    .lf-fs-badge {
+    .lf-fs-header {
+      padding: 0 0.35rem 0 0.65rem;
+    }
+    .lf-fs-zoom {
       display: none;
     }
   }
