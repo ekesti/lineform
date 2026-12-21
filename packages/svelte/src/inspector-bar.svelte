@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { InspectorInfo } from '@ekesti/blueprint-core'
 
+  import { captionSwap, slideFade } from './motion.ts'
   import type { ResolvedBlueprintLabels } from './types.ts'
 
   interface Props {
@@ -33,136 +34,150 @@
   )
 </script>
 
-<aside class="bp-inspector" aria-label="Part details">
-  <div class="bp-inspector-head">
-    <div class="bp-inspector-title-row">
-      <strong class="bp-inspector-title">{info.label}</strong>
-      <span class="bp-inspector-tag">{info.shape}</span>
-      {#if info.state}
-        <span class="bp-inspector-tag">{info.state}</span>
-      {/if}
-      {#if info.tone}
-        <span class={['bp-inspector-tone', `is-tone-${info.tone}`]}>
-          {info.tone}
-        </span>
-      {/if}
-      {#if info.badge}
-        <span class="bp-inspector-badge">{info.badge}</span>
-      {/if}
-      {#if info.layer}
-        <span class="bp-inspector-tag">{info.layer}</span>
-      {/if}
-    </div>
+<aside
+  class="bp-inspector"
+  aria-label="Part details"
+  transition:slideFade={{ duration: 240, y: 6 }}
+>
+  <div class="bp-inspector-swap">
+    {#key info.id}
+      <div
+        class="bp-inspector-body"
+        in:captionSwap={{ duration: 210, y: 4 }}
+        out:captionSwap={{ duration: 110, y: -3 }}
+      >
+        <div class="bp-inspector-head">
+          <div class="bp-inspector-title-row">
+            <strong class="bp-inspector-title">{info.label}</strong>
+            <span class="bp-inspector-tag">{info.shape}</span>
+            {#if info.state}
+              <span class="bp-inspector-tag">{info.state}</span>
+            {/if}
+            {#if info.tone}
+              <span class={['bp-inspector-tone', `is-tone-${info.tone}`]}>
+                {info.tone}
+              </span>
+            {/if}
+            {#if info.badge}
+              <span class="bp-inspector-badge">{info.badge}</span>
+            {/if}
+            {#if info.layer}
+              <span class="bp-inspector-tag">{info.layer}</span>
+            {/if}
+          </div>
 
-    <div class="bp-inspector-actions">
-      {#if safeHref}
-        <a
-          class="bp-inspector-link"
-          href={safeHref}
-          target={safeHref.startsWith('http') ? '_blank' : undefined}
-          rel={safeHref.startsWith('http')
-            ? 'noopener noreferrer'
-            : undefined}
-        >
-          {labels.openLink} →
-        </a>
-      {/if}
-      {#if pinned}
-        <button
-          type="button"
-          class="bp-inspector-close"
-          aria-label={labels.clearPin}
-          onclick={onClearPin}
-        >
-          ×
-        </button>
-      {/if}
-    </div>
+          <div class="bp-inspector-actions">
+            {#if safeHref}
+              <a
+                class="bp-inspector-link"
+                href={safeHref}
+                target={safeHref.startsWith('http') ? '_blank' : undefined}
+                rel={safeHref.startsWith('http')
+                  ? 'noopener noreferrer'
+                  : undefined}
+              >
+                {labels.openLink} →
+              </a>
+            {/if}
+            {#if pinned}
+              <button
+                type="button"
+                class="bp-inspector-close"
+                aria-label={labels.clearPin}
+                onclick={onClearPin}
+              >
+                ×
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        {#if info.detail || info.note}
+          <p class="bp-inspector-copy">
+            {#if info.detail}
+              <span>{info.detail}</span>
+            {/if}
+            {#if info.detail && info.note}
+              <span class="bp-inspector-dot" aria-hidden="true">·</span>
+            {/if}
+            {#if info.note}
+              <span class="bp-inspector-note">{info.note}</span>
+            {/if}
+          </p>
+        {/if}
+
+        {#if hasMeta}
+          <div class="bp-inspector-meta">
+            {#if fields.length > 0}
+              <div class="bp-inspector-group">
+                <span class="bp-inspector-key">Fields</span>
+                {#each fields as field, index (`${field.name}-${index}`)}
+                  <span
+                    class={[
+                      'bp-field-chip',
+                      field.tone ? `is-tone-${field.tone}` : '',
+                    ]}
+                  >
+                    <span class="bp-field-name">{field.name}</span>
+                    {#if field.type}
+                      <span class="bp-field-meta">: {field.type}</span>
+                    {:else if field.bits !== undefined}
+                      <span class="bp-field-meta">({field.bits}b)</span>
+                    {/if}
+                  </span>
+                {/each}
+              </div>
+            {/if}
+
+            {#if info.ports.length > 0}
+              <div class="bp-inspector-group">
+                <span class="bp-inspector-key">Ports</span>
+                {#each info.ports as port (port.id)}
+                  <span class="bp-port-chip">{port.label ?? port.id}</span>
+                {/each}
+              </div>
+            {/if}
+
+            {#if info.incoming.length > 0}
+              <div class="bp-inspector-group">
+                <span class="bp-inspector-key">In</span>
+                {#each info.incoming as conn (conn.wireId)}
+                  <button
+                    type="button"
+                    class="bp-conn-chip"
+                    onclick={() => onJumpPart(conn.partId)}
+                  >
+                    ← {conn.label}
+                    {#if conn.wireLabel}
+                      <span class="bp-conn-wire">({conn.wireLabel})</span>
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+
+            {#if info.outgoing.length > 0}
+              <div class="bp-inspector-group">
+                <span class="bp-inspector-key">Out</span>
+                {#each info.outgoing as conn (conn.wireId)}
+                  <button
+                    type="button"
+                    class="bp-conn-chip"
+                    onclick={() => onJumpPart(conn.partId)}
+                  >
+                    → {conn.label}
+                    {#if conn.wireLabel}
+                      <span class="bp-conn-wire">({conn.wireLabel})</span>
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/key}
   </div>
-
-  {#if info.detail || info.note}
-    <p class="bp-inspector-copy">
-      {#if info.detail}
-        <span>{info.detail}</span>
-      {/if}
-      {#if info.detail && info.note}
-        <span class="bp-inspector-dot" aria-hidden="true">·</span>
-      {/if}
-      {#if info.note}
-        <span class="bp-inspector-note">{info.note}</span>
-      {/if}
-    </p>
-  {/if}
-
-  {#if hasMeta}
-    <div class="bp-inspector-meta">
-      {#if fields.length > 0}
-        <div class="bp-inspector-group">
-          <span class="bp-inspector-key">Fields</span>
-          {#each fields as field, index (`${field.name}-${index}`)}
-            <span
-              class={[
-                'bp-field-chip',
-                field.tone ? `is-tone-${field.tone}` : '',
-              ]}
-            >
-              <span class="bp-field-name">{field.name}</span>
-              {#if field.type}
-                <span class="bp-field-meta">: {field.type}</span>
-              {:else if field.bits !== undefined}
-                <span class="bp-field-meta">({field.bits}b)</span>
-              {/if}
-            </span>
-          {/each}
-        </div>
-      {/if}
-
-      {#if info.ports.length > 0}
-        <div class="bp-inspector-group">
-          <span class="bp-inspector-key">Ports</span>
-          {#each info.ports as port (port.id)}
-            <span class="bp-port-chip">{port.label ?? port.id}</span>
-          {/each}
-        </div>
-      {/if}
-
-      {#if info.incoming.length > 0}
-        <div class="bp-inspector-group">
-          <span class="bp-inspector-key">In</span>
-          {#each info.incoming as conn (conn.wireId)}
-            <button
-              type="button"
-              class="bp-conn-chip"
-              onclick={() => onJumpPart(conn.partId)}
-            >
-              ← {conn.label}
-              {#if conn.wireLabel}
-                <span class="bp-conn-wire">({conn.wireLabel})</span>
-              {/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      {#if info.outgoing.length > 0}
-        <div class="bp-inspector-group">
-          <span class="bp-inspector-key">Out</span>
-          {#each info.outgoing as conn (conn.wireId)}
-            <button
-              type="button"
-              class="bp-conn-chip"
-              onclick={() => onJumpPart(conn.partId)}
-            >
-              → {conn.label}
-              {#if conn.wireLabel}
-                <span class="bp-conn-wire">({conn.wireLabel})</span>
-              {/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {/if}
 </aside>
 
 <style>
@@ -191,6 +206,18 @@
     color: var(--_ink);
     font-family: var(--_font);
     font-size: 0.8rem;
+  }
+
+  .bp-inspector-swap {
+    display: grid;
+  }
+
+  .bp-inspector-body {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
   }
 
   .bp-inspector-head {
@@ -313,12 +340,22 @@
     font-size: 0.9rem;
     line-height: 1;
     cursor: pointer;
+    transition:
+      border-color 180ms var(--_ease),
+      color 180ms var(--_ease),
+      background-color 180ms var(--_ease),
+      transform 140ms var(--_ease);
   }
 
   .bp-inspector-close:is(:hover, :focus-visible) {
     border-color: var(--_accent);
+    background: color-mix(in oklab, var(--_accent) 8%, var(--_paper));
     color: var(--_ink);
     outline: none;
+  }
+
+  .bp-inspector-close:active {
+    transform: scale(0.94);
   }
 
   .bp-inspector-copy {
@@ -406,14 +443,21 @@
     font-size: 0.7rem;
     cursor: pointer;
     transition:
-      border-color var(--_dur) var(--_ease),
-      color var(--_dur) var(--_ease);
+      border-color 180ms var(--_ease),
+      background-color 180ms var(--_ease),
+      color 180ms var(--_ease),
+      transform 140ms var(--_ease);
   }
 
   .bp-conn-chip:is(:hover, :focus-visible) {
     border-color: var(--_accent);
+    background: color-mix(in oklab, var(--_accent) 7%, var(--_paper));
     color: var(--_accent);
     outline: none;
+  }
+
+  .bp-conn-chip:active {
+    transform: scale(0.97);
   }
 
   .bp-conn-wire {
@@ -422,6 +466,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .bp-inspector-link,
+    .bp-inspector-close,
     .bp-conn-chip {
       transition: none;
     }

@@ -14,8 +14,6 @@
     Variant,
     ViewportState,
   } from '@ekesti/blueprint-core'
-  import { cubicOut } from 'svelte/easing'
-  import { fade } from 'svelte/transition'
 
   import {
     INITIAL_VIEWPORT,
@@ -24,15 +22,20 @@
     formatZoomPercent,
     isInsideLink,
     rotateDragDelta,
-    syncStageViewport,
     syncSvgClasses,
   } from './dom.ts'
   import {
     lockDocumentScroll,
     portalToBody,
-    prefersReducedMotion,
     trapFocusInDialog,
   } from './focus-trap.ts'
+  import {
+    backdropFade,
+    captionSwap,
+    expandAndRotate,
+    readViewportMetrics,
+  } from './motion.ts'
+  import type { ViewportMetrics } from './motion.ts'
   import type { ResolvedBlueprintLabels } from './types.ts'
 
   interface Props {
@@ -43,6 +46,9 @@
     readonly snapshot: InteractionSnapshot
     readonly interactive: boolean
     readonly labels: ResolvedBlueprintLabels
+    readonly rotateDeg?: number
+    readonly initialWidth?: number
+    readonly initialHeight?: number
     readonly onClose: () => void
     readonly onHoverPart: (partId: string | undefined) => void
     readonly onHoverWire: (wireId: string | undefined) => void
@@ -58,6 +64,9 @@
     snapshot,
     interactive,
     labels,
+    rotateDeg: initialRotateDeg = 0,
+    initialWidth = 1024,
+    initialHeight = 768,
     onClose,
     onHoverPart,
     onHoverWire,
@@ -68,8 +77,7 @@
   let dialogEl = $state<HTMLDivElement | undefined>()
   let closeBtn = $state<HTMLButtonElement | undefined>()
   let stageHost = $state<HTMLDivElement | undefined>()
-  let vpW = $state(1024)
-  let vpH = $state(768)
+  let resizedViewport = $state<ViewportMetrics | undefined>()
   let viewport = $state<ViewportState>(INITIAL_VIEWPORT)
   let dragging = $state(false)
   let copied = $state(false)
@@ -79,13 +87,28 @@
   let dragMoved = false
   let copyTimer: ReturnType<typeof setTimeout> | undefined
 
-  const isPortrait = $derived(vpH > vpW)
-  const rotateDeg = $derived(isPortrait ? 90 : 0)
+  const currentViewport = $derived(
+    resizedViewport ?? {
+      width: initialWidth,
+      height: initialHeight,
+      isPortrait: initialRotateDeg === 90,
+      rotateDeg: initialRotateDeg,
+    },
+  )
+  const vpW = $derived(currentViewport.width)
+  const vpH = $derived(currentViewport.height)
+  const isPortrait = $derived(currentViewport.isPortrait)
+  const activeRotateDeg = $derived(currentViewport.rotateDeg)
   const zoomText = $derived(formatZoomPercent(viewport.scale))
+  const stepBadge = $derived(
+    snapshot.activeStep
+      ? `${snapshot.activeStepIndex + 1}/${scene.steps.length} · ${snapshot.activeStep.title}`
+      : '',
+  )
 
   const fsBox = $derived.by(() => {
-    const padLong = isPortrait ? 64 : 112
-    const padShort = isPortrait ? 40 : 128
+    const padLong = isPortrait ? 56 : 96
+    const padShort = isPortrait ? 36 : 112
     const maxW = Math.max(240, (isPortrait ? vpH : vpW) - padLong)
     const maxH = Math.max(180, (isPortrait ? vpW : vpH) - padShort)
     const scale = Math.min(maxW / scene.width, maxH / scene.height)
@@ -95,13 +118,8 @@
     }
   })
 
-  function readWindowViewport(): void {
-    const host = globalThis as unknown as {
-      innerWidth?: number
-      innerHeight?: number
-    }
-    vpW = host.innerWidth ?? 1024
-    vpH = host.innerHeight ?? 768
+  function handleWindowResize(): void {
+    resizedViewport = readViewportMetrics()
   }
 
   function bindWindowResize(): () => void {
@@ -109,11 +127,11 @@
       addEventListener?: (t: string, fn: () => void) => void
       removeEventListener?: (t: string, fn: () => void) => void
     }
-    host.addEventListener?.('resize', readWindowViewport)
-    host.addEventListener?.('orientationchange', readWindowViewport)
+    host.addEventListener?.('resize', handleWindowResize)
+    host.addEventListener?.('orientationchange', handleWindowResize)
     return () => {
-      host.removeEventListener?.('resize', readWindowViewport)
-      host.removeEventListener?.('orientationchange', readWindowViewport)
+      host.removeEventListener?.('resize', handleWindowResize)
+      host.removeEventListener?.('orientationchange', handleWindowResize)
     }
   }
 
@@ -127,7 +145,7 @@
   }
 
   function stageCenter(): readonly [number, number] {
-    return [scene.width / 2, scene.height / 2]
+    return [fsBox.w / 2, fsBox.h / 2]
   }
 
   function handleZoomIn(): void {
@@ -140,11 +158,6 @@
 
   function handleFit(): void {
     viewport = resetViewport(viewport)
-  }
-
-  function toSvgScaleFactor(): number {
-    if (fsBox.w <= 0) return 1
-    return scene.width / fsBox.w
   }
 
   function handlePointerDown(event: PointerEvent): void {
@@ -166,9 +179,8 @@
     }
     dragLastX = event.clientX
     dragLastY = event.clientY
-    const [rdx, rdy] = rotateDragDelta(rawDx, rawDy, rotateDeg)
-    const k = toSvgScaleFactor()
-    viewport = panBy(viewport, rdx * k, rdy * k)
+    const [rdx, rdy] = rotateDragDelta(rawDx, rawDy, activeRotateDeg)
+    viewport = panBy(viewport, rdx, rdy)
   }
 
   function handlePointerUp(event: PointerEvent): void {
@@ -205,6 +217,13 @@
     if (partId !== undefined) onTogglePin(partId)
   }
 
+  function handleViewportClick(event: MouseEvent): void {
+    if (dragMoved) return
+    if (event.target === event.currentTarget) {
+      onClose()
+    }
+  }
+
   function copyStandaloneSvg(): void {
     const standalone = renderSvg(scene, {
       inlineStyles: true,
@@ -227,26 +246,9 @@
     }
   }
 
-  function fullscreenStageTransition(_node: HTMLElement, deg: number) {
-    if (prefersReducedMotion()) return { duration: 0 }
-    const startScale = deg === 0 ? 0.88 : 0.65
-    return {
-      duration: 280,
-      easing: cubicOut,
-      css: (t: number) =>
-        `opacity: ${t}; transform: translate(-50%, -50%) rotate(${t * deg}deg) scale(${startScale + (1 - startScale) * t});`,
-    }
-  }
-
-  function scrimFadeTransition(node: HTMLElement) {
-    if (prefersReducedMotion()) return { duration: 0 }
-    return fade(node, { duration: 200, easing: cubicOut })
-  }
-
   $effect(() => {
     const unlockScroll = lockDocumentScroll()
     const unbind = bindWindowResize()
-    readWindowViewport()
     ;(closeBtn ?? dialogEl)?.focus()
     return () => {
       unlockScroll()
@@ -258,7 +260,6 @@
   $effect(() => {
     const svg = stageHost?.querySelector<SVGSVGElement>('svg.bp-svg')
     syncSvgClasses(svg, snapshot)
-    syncStageViewport(svg, viewport)
   })
 </script>
 
@@ -273,15 +274,35 @@
   aria-label={title || labels.dialog}
   tabindex="-1"
 >
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div
     class="bp-fs-backdrop"
     aria-hidden="true"
-    transition:scrimFadeTransition
-    onclick={onClose}
+    transition:backdropFade={{ duration: 220 }}
   ></div>
 
-  <div class="bp-fs-toolbar" role="toolbar" aria-label="Diagram controls">
+  {#if title || stepBadge}
+    <div
+      class="bp-fs-badge"
+      transition:captionSwap={{ duration: 200, y: -4 }}
+    >
+      {#if title}
+        <span class="bp-fs-title">{title}</span>
+      {/if}
+      {#if title && stepBadge}
+        <span class="bp-fs-badge-sep" aria-hidden="true">·</span>
+      {/if}
+      {#if stepBadge}
+        <span class="bp-fs-step">{stepBadge}</span>
+      {/if}
+    </div>
+  {/if}
+
+  <div
+    class="bp-fs-toolbar"
+    role="toolbar"
+    aria-label="Diagram controls"
+    transition:captionSwap={{ duration: 200, y: -4 }}
+  >
     <button
       type="button"
       class="bp-fs-btn"
@@ -318,8 +339,8 @@
       onclick={onClose}
     >
       <svg
-        width="16"
-        height="16"
+        width="15"
+        height="15"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -335,27 +356,38 @@
   </div>
 
   <div
-    bind:this={stageHost}
-    class={[
-      'bp-fs-stage',
-      'is-live',
-      { 'is-iso': scene.iso, 'is-dragging': dragging },
-    ]}
+    class={['bp-fs-viewport', { 'is-dragging': dragging }]}
     role="presentation"
-    style:width="{fsBox.w}px"
-    style:height="{fsBox.h}px"
-    style:transform="translate(-50%, -50%) rotate({rotateDeg}deg)"
-    transition:fullscreenStageTransition={rotateDeg}
     onpointerdown={handlePointerDown}
     onpointermove={handlePointerMove}
     onpointerup={handlePointerUp}
     onpointercancel={handlePointerUp}
-    onpointerover={handleStagePointerOver}
-    onpointerleave={onClearHover}
     onwheel={handleWheel}
-    onclick={handleStageClick}
+    onclick={handleViewportClick}
   >
-    {@html svgHtml}
+    <div
+      class={['bp-fs-canvas', { 'is-iso': scene.iso }]}
+      style:width="{fsBox.w}px"
+      style:height="{fsBox.h}px"
+      style:transform="rotate({activeRotateDeg}deg)"
+      transition:expandAndRotate={{
+        rotateDeg: activeRotateDeg,
+        duration: 260,
+      }}
+    >
+      <div
+        bind:this={stageHost}
+        class={['bp-fs-pan', 'is-live', { 'is-dragging': dragging }]}
+        role="presentation"
+        style:transform="translate3d({viewport.tx}px, {viewport.ty}px, 0)
+        scale({viewport.scale})"
+        onpointerover={handleStagePointerOver}
+        onpointerleave={onClearHover}
+        onclick={handleStageClick}
+      >
+        {@html svgHtml}
+      </div>
+    </div>
   </div>
 </div>
 
@@ -366,43 +398,93 @@
     --_accent: var(--bp-accent, light-dark(#2563eb, #60a5fa));
     --_border: var(
       --bp-border,
-      color-mix(in oklab, var(--_ink) 22%, transparent)
+      color-mix(in oklab, var(--_ink) 20%, transparent)
     );
-    --_overlay: var(--bp-overlay, #0f1115);
-    --_overlay-fg: var(--bp-overlay-fg, #f4f4f5);
+    --_muted: var(
+      --bp-muted,
+      color-mix(in oklab, var(--_ink) 60%, var(--_paper))
+    );
+    --_grid-minor: color-mix(in oklab, var(--_ink) 5.5%, transparent);
+    --_grid-major: color-mix(in oklab, var(--_ink) 11.5%, transparent);
+    --_font: var(--bp-font, ui-sans-serif, system-ui, sans-serif);
     --_mono: var(--bp-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    --_dur: var(--bp-dur, 180ms);
-    --_ease: var(--bp-ease, cubic-bezier(0.2, 0.9, 0.3, 1));
+    --_dur: var(--bp-dur, 200ms);
+    --_ease: var(--bp-ease, cubic-bezier(0.22, 1, 0.36, 1));
     position: fixed;
     inset: 0;
     z-index: 120;
     color: var(--_ink);
+    font-family: var(--_font);
   }
 
   .bp-fs-backdrop {
     position: fixed;
     inset: 0;
     z-index: 0;
-    background: color-mix(in oklab, var(--_overlay) 86%, transparent);
-    backdrop-filter: blur(8px);
+    background-color: var(--_paper);
+    background-image:
+      linear-gradient(to right, var(--_grid-major) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--_grid-major) 1px, transparent 1px),
+      linear-gradient(to right, var(--_grid-minor) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--_grid-minor) 1px, transparent 1px);
+    background-size:
+      100px 100px,
+      100px 100px,
+      20px 20px,
+      20px 20px;
+    background-position: center center;
   }
 
+  .bp-fs-badge,
   .bp-fs-toolbar {
     position: fixed;
     top: max(0.875rem, env(safe-area-inset-top));
-    right: max(0.875rem, env(safe-area-inset-right));
     z-index: 2;
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
+    border: 1px solid color-mix(in oklab, var(--_border) 88%, transparent);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--_paper) 82%, transparent);
+    backdrop-filter: blur(12px);
+    color: var(--_ink);
+    box-shadow: 0 2px 12px color-mix(in oklab, var(--_ink) 8%, transparent);
+  }
+
+  .bp-fs-badge {
+    left: max(0.875rem, env(safe-area-inset-left));
+    max-width: min(50vw, 26rem);
+    gap: 0.4rem;
+    height: 2.35rem;
+    padding: 0 0.85rem;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bp-fs-title {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bp-fs-badge-sep {
+    color: var(--_muted);
+  }
+
+  .bp-fs-step {
+    color: var(--_accent);
+    font-family: var(--_mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bp-fs-toolbar {
+    right: max(0.875rem, env(safe-area-inset-right));
+    gap: 0.2rem;
     padding: 0.25rem 0.35rem;
-    border: 1px solid
-      color-mix(in oklab, var(--_overlay-fg) 22%, transparent);
-    border-radius: 8px;
-    background: color-mix(in oklab, var(--_overlay) 88%, transparent);
-    backdrop-filter: blur(10px);
-    color: var(--_overlay-fg);
-    box-shadow: 0 8px 28px rgb(0 0 0 / 0.38);
   }
 
   .bp-fs-btn {
@@ -411,73 +493,91 @@
     justify-content: center;
     min-width: 1.85rem;
     height: 1.85rem;
-    padding: 0 0.4rem;
+    padding: 0 0.45rem;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: 999px;
     background: transparent;
-    color: var(--_overlay-fg);
+    color: var(--_ink);
     font-family: var(--_mono);
     font-size: 0.78rem;
     cursor: pointer;
     transition:
-      border-color var(--_dur) var(--_ease),
-      background-color var(--_dur) var(--_ease);
+      border-color 180ms var(--_ease),
+      background-color 180ms var(--_ease),
+      color 180ms var(--_ease),
+      transform 140ms var(--_ease);
   }
 
   .bp-fs-btn.is-text {
     font-size: 0.72rem;
-    padding: 0 0.55rem;
+    padding: 0 0.6rem;
   }
 
   .bp-fs-btn:is(:hover, :focus-visible) {
-    border-color: var(--_accent);
-    background: color-mix(in oklab, var(--_overlay-fg) 10%, transparent);
+    border-color: color-mix(in oklab, var(--_accent) 55%, var(--_border));
+    background: color-mix(in oklab, var(--_accent) 10%, transparent);
+    color: var(--_accent);
     outline: none;
+  }
+
+  .bp-fs-btn:active {
+    transform: scale(0.95);
   }
 
   .bp-fs-zoom {
     min-width: 3.1rem;
     text-align: center;
+    color: var(--_muted);
     font-family: var(--_mono);
     font-size: 0.72rem;
     font-variant-numeric: tabular-nums;
-    opacity: 0.85;
   }
 
   .bp-fs-divider {
     width: 1px;
-    height: 1.1rem;
+    height: 1.05rem;
     margin: 0 0.15rem;
-    background: color-mix(in oklab, var(--_overlay-fg) 22%, transparent);
+    background: var(--_border);
   }
 
-  .bp-fs-stage {
+  .bp-fs-viewport {
     position: fixed;
-    top: 50%;
-    left: 50%;
+    inset: 0;
     z-index: 1;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0.75rem 1rem;
-    border: 1px solid color-mix(in oklab, var(--_ink) 14%, transparent);
-    border-radius: 10px;
-    background: var(--_paper);
-    box-shadow: 0 24px 72px rgb(0 0 0 / 0.52);
-    transform-origin: center center;
-    box-sizing: border-box;
     overflow: hidden;
     cursor: grab;
     touch-action: none;
     user-select: none;
-    will-change: transform, opacity;
   }
 
-  .bp-fs-stage.is-dragging {
+  .bp-fs-viewport.is-dragging {
     cursor: grabbing;
   }
 
-  .bp-fs-stage :global(.bp-svg) {
+  .bp-fs-canvas {
+    position: relative;
+    flex-shrink: 0;
+    transform-origin: center center;
+    overflow: visible;
+    will-change: transform, opacity;
+  }
+
+  .bp-fs-pan {
+    width: 100%;
+    height: 100%;
+    transform-origin: 0 0;
+    transition: transform 180ms var(--_ease);
+    will-change: transform;
+  }
+
+  .bp-fs-pan.is-dragging {
+    transition: none;
+  }
+
+  .bp-fs-canvas :global(.bp-svg) {
     width: 100%;
     height: 100%;
     max-width: none;
@@ -485,13 +585,24 @@
     overflow: visible;
   }
 
+  .bp-fs-canvas :global(.bp-paper) {
+    opacity: 0;
+  }
+
+  @media (width < 640px) {
+    .bp-fs-badge {
+      display: none;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .bp-fs-btn {
+    .bp-fs-btn,
+    .bp-fs-pan {
       transition: none;
     }
-    .bp-fs-stage :global(.bp-pulse),
-    .bp-fs-stage :global(.bp-ping),
-    .bp-fs-stage :global(.bp-satellite) {
+    .bp-fs-canvas :global(.bp-pulse),
+    .bp-fs-canvas :global(.bp-ping),
+    .bp-fs-canvas :global(.bp-satellite) {
       animation: none;
     }
   }

@@ -36,9 +36,13 @@
     resolveLabels,
     syncSvgClasses,
   } from './dom.ts'
+  import type { BlueprintTarget } from './dom.ts'
   import { prefersReducedMotion } from './focus-trap.ts'
   import FullscreenModal from './fullscreen-modal.svelte'
+  import { createHoverScheduler } from './hover.ts'
   import InspectorBar from './inspector-bar.svelte'
+  import { readViewportMetrics } from './motion.ts'
+  import type { ViewportMetrics } from './motion.ts'
   import type { BlueprintProps } from './types.ts'
 
   let {
@@ -119,6 +123,12 @@
   )
   let keyboardFocusId = $state<string | undefined>()
   let expanded = $state(false)
+  let expandViewport = $state<ViewportMetrics>({
+    width: 1024,
+    height: 768,
+    isPortrait: false,
+    rotateDeg: 0,
+  })
   let hasEntered = $state(false)
   let stageEl = $state<HTMLDivElement | undefined>()
   let triggerBtn = $state<HTMLButtonElement | undefined>()
@@ -159,34 +169,64 @@
       : '',
   )
 
+  function applyHoverTarget(target: BlueprintTarget | undefined): void {
+    if (!target) {
+      interaction = clearHover(interaction)
+      return
+    }
+    interaction =
+      target.kind === 'part'
+        ? hoverPart(interaction, target.id)
+        : hoverWire(interaction, target.id)
+  }
+
+  const hoverScheduler = createHoverScheduler({
+    enterMs: 45,
+    switchMs: 30,
+    leaveMs: 110,
+    onChange: applyHoverTarget,
+  })
+
   function emitStep(nextIndex: number): void {
     onStepChange?.(nextIndex >= 0 ? nextIndex : undefined)
   }
 
   function handleHoverPart(partId: string | undefined): void {
-    interaction = hoverPart(interaction, partId)
+    hoverScheduler.hover(
+      partId === undefined ? undefined : { kind: 'part', id: partId },
+    )
   }
 
   function handleHoverWire(wireId: string | undefined): void {
-    interaction = hoverWire(interaction, wireId)
+    hoverScheduler.hover(
+      wireId === undefined ? undefined : { kind: 'wire', id: wireId },
+    )
   }
 
   function handleClearHover(): void {
-    interaction = clearHover(interaction)
+    hoverScheduler.leave()
   }
 
   function handleTogglePin(partId: string): void {
+    hoverScheduler.cancel()
+    const wasPinned = interaction.pinnedPart === partId
     interaction = togglePinPart(interaction, partId)
+    if (wasPinned) {
+      interaction = clearHover(interaction)
+      hoverScheduler.reset()
+    }
     onSelect?.(interaction.pinnedPart)
   }
 
   function handleJumpPart(partId: string): void {
+    hoverScheduler.cancel()
     interaction = pinPart(interaction, partId)
     onSelect?.(interaction.pinnedPart)
   }
 
   function handleClearPin(): void {
-    interaction = clearPin(interaction)
+    hoverScheduler.reset()
+    interaction = clearHover(clearPin(interaction))
     keyboardFocusId = undefined
     onSelect?.(undefined)
   }
@@ -221,13 +261,7 @@
 
   function handleStagePointerOver(event: PointerEvent): void {
     if (!interactive) return
-    const found = findBlueprintTarget(event.target)
-    if (!found) {
-      handleClearHover()
-      return
-    }
-    if (found.kind === 'part') handleHoverPart(found.id)
-    else handleHoverWire(found.id)
+    hoverScheduler.hover(findBlueprintTarget(event.target))
   }
 
   function handleStageClick(event: MouseEvent): void {
@@ -250,7 +284,7 @@
     const found = findBlueprintTarget(event.target)
     if (found?.kind === 'part') {
       keyboardFocusId = found.id
-      handleHoverPart(found.id)
+      hoverScheduler.flush(found)
     }
   }
 
@@ -259,7 +293,7 @@
     const next = event.relatedTarget as Node | null
     if (stageEl && next && stageEl.contains(next)) return
     keyboardFocusId = undefined
-    handleClearHover()
+    hoverScheduler.flush(undefined)
   }
 
   function handlePartKeyActivation(event: KeyboardEvent): void {
@@ -286,9 +320,9 @@
   }
 
   function handleEscapeKey(event: KeyboardEvent): boolean {
-    if (event.key !== 'Escape' || interaction.pinnedPart === undefined) {
-      return false
-    }
+    if (event.key !== 'Escape') return false
+    hoverScheduler.cancel()
+    if (interaction.pinnedPart === undefined) return false
     event.preventDefault()
     handleClearPin()
     return true
@@ -301,11 +335,13 @@
   }
 
   function openFullscreen(): void {
+    hoverScheduler.cancel()
     previouslyFocused =
       typeof document !== 'undefined' &&
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null
+    expandViewport = readViewportMetrics()
     expanded = true
   }
 
@@ -336,6 +372,8 @@
     observer.observe(node)
     return () => observer.disconnect()
   }
+
+  $effect(() => () => hoverScheduler.cancel())
 
   $effect(() => {
     const _markup = svgHtml
@@ -454,6 +492,9 @@
     {snapshot}
     {interactive}
     labels={uiLabels}
+    rotateDeg={expandViewport.rotateDeg}
+    initialWidth={expandViewport.width}
+    initialHeight={expandViewport.height}
     onClose={closeFullscreen}
     onHoverPart={handleHoverPart}
     onHoverWire={handleHoverWire}
@@ -481,8 +522,8 @@
     --_info: var(--bp-info, light-dark(#0369a1, #38bdf8));
     --_font: var(--bp-font, ui-sans-serif, system-ui, sans-serif);
     --_mono: var(--bp-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    --_dur: var(--bp-dur, 180ms);
-    --_ease: var(--bp-ease, cubic-bezier(0.2, 0.9, 0.3, 1));
+    --_dur: var(--bp-dur, 220ms);
+    --_ease: var(--bp-ease, cubic-bezier(0.22, 1, 0.36, 1));
     container-type: inline-size;
     position: relative;
     width: 100%;

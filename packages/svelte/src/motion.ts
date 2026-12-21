@@ -1,0 +1,200 @@
+import { cubicOut } from 'svelte/easing'
+import type { TransitionConfig } from 'svelte/transition'
+
+import { prefersReducedMotion } from './focus-trap.ts'
+
+/**
+ * Viewport dimensions and portrait-rotation target computed synchronously
+ * before opening fullscreen.
+ */
+export interface ViewportMetrics {
+  readonly width: number
+  readonly height: number
+  readonly isPortrait: boolean
+  readonly rotateDeg: number
+}
+
+/**
+ * Options for {@link slideFade}.
+ */
+export interface SlideFadeParams {
+  readonly duration?: number
+  readonly y?: number
+}
+
+/**
+ * Options for {@link captionSwap}.
+ */
+export interface CaptionSwapParams {
+  readonly duration?: number
+  readonly y?: number
+}
+
+/**
+ * Options for {@link expandAndRotate}.
+ */
+export interface ExpandRotateParams {
+  readonly rotateDeg?: number
+  readonly duration?: number
+  readonly startScale?: number
+}
+
+interface SlideBox {
+  readonly height: number
+  readonly paddingTop: number
+  readonly paddingBottom: number
+  readonly marginTop: number
+  readonly marginBottom: number
+  readonly borderTop: number
+  readonly borderBottom: number
+}
+
+const ZERO_SLIDE_BOX: SlideBox = {
+  height: 0,
+  paddingTop: 0,
+  paddingBottom: 0,
+  marginTop: 0,
+  marginBottom: 0,
+  borderTop: 0,
+  borderBottom: 0,
+}
+
+function parsePx(value: string): number {
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function measureSlideBox(node: Element): SlideBox {
+  if (typeof globalThis.getComputedStyle !== 'function') {
+    return ZERO_SLIDE_BOX
+  }
+  const style = globalThis.getComputedStyle(node)
+  return {
+    height: parsePx(style.height),
+    paddingTop: parsePx(style.paddingTop),
+    paddingBottom: parsePx(style.paddingBottom),
+    marginTop: parsePx(style.marginTop),
+    marginBottom: parsePx(style.marginBottom),
+    borderTop: parsePx(style.borderTopWidth),
+    borderBottom: parsePx(style.borderBottomWidth),
+  }
+}
+
+/**
+ * Returns `0` when the user prefers reduced motion, otherwise `ms`.
+ */
+export function motionDuration(ms: number): number {
+  return prefersReducedMotion() ? 0 : ms
+}
+
+/**
+ * Reads the current viewport dimensions and orientation synchronously.
+ */
+export function readViewportMetrics(): ViewportMetrics {
+  const host = globalThis as unknown as {
+    innerWidth?: number
+    innerHeight?: number
+  }
+  const width = host.innerWidth ?? 1024
+  const height = host.innerHeight ?? 768
+  const isPortrait = height > width
+  return { width, height, isPortrait, rotateDeg: isPortrait ? 90 : 0 }
+}
+
+/**
+ * Editorial vertical slide + opacity + subtle translate transition for
+ * control panels and inspector bars, honoring `prefers-reduced-motion`.
+ */
+export function slideFade(
+  node: Element,
+  { duration: rawDuration = 230, y = -4 }: SlideFadeParams = {},
+): TransitionConfig {
+  const duration = motionDuration(rawDuration)
+  if (duration === 0) return { duration: 0 }
+  const box = measureSlideBox(node)
+  return {
+    duration,
+    easing: cubicOut,
+    css: (t, u) =>
+      [
+        'overflow: hidden',
+        `opacity: ${t}`,
+        `height: ${t * box.height}px`,
+        `padding-top: ${t * box.paddingTop}px`,
+        `padding-bottom: ${t * box.paddingBottom}px`,
+        `margin-top: ${t * box.marginTop}px`,
+        `margin-bottom: ${t * box.marginBottom}px`,
+        `border-top-width: ${t * box.borderTop}px`,
+        `border-bottom-width: ${t * box.borderBottom}px`,
+        `transform: translateY(${u * y}px)`,
+      ].join('; '),
+  }
+}
+
+/**
+ * Smooth editorial cross-fade + subtle vertical glide for text captions,
+ * HUD badges, and inspector body swaps.
+ */
+export function captionSwap(
+  _node: Element,
+  { duration: rawDuration = 210, y = 4 }: CaptionSwapParams = {},
+): TransitionConfig {
+  const duration = motionDuration(rawDuration)
+  if (duration === 0) return { duration: 0 }
+  return {
+    duration,
+    easing: cubicOut,
+    css: (t, u) => `opacity: ${t}; transform: translateY(${u * y}px);`,
+  }
+}
+
+/**
+ * Subtle opacity fade for the fullscreen architectural grid backdrop.
+ */
+export function backdropFade(
+  _node: Element,
+  { duration: rawDuration = 220 }: { readonly duration?: number } = {},
+): TransitionConfig {
+  const duration = motionDuration(rawDuration)
+  if (duration === 0) return { duration: 0 }
+  return {
+    duration,
+    easing: cubicOut,
+    css: (t) => `opacity: ${t};`,
+  }
+}
+
+const DEFAULT_EXPAND_ROTATE = {
+  rotateDeg: 0,
+  duration: 260,
+  startScale: 0.9,
+}
+
+function formatExpandRotateCss(
+  t: number,
+  startScale: number,
+  rotateDeg: number,
+): string {
+  const scale = startScale + (1 - startScale) * t
+  const angle = rotateDeg * t
+  return `opacity: ${t}; transform: scale(${scale}) rotate(${angle}deg);`
+}
+
+/**
+ * Unified, interruptible fullscreen expand-and-rotate transition that
+ * interpolates opacity (`0 -> 1`), scale (`0.9 -> 1`), and rotation (`0deg
+ * -> rotateDeg`) simultaneously in a single `transform` curve.
+ */
+export function expandAndRotate(
+  _node: Element,
+  params?: ExpandRotateParams,
+): TransitionConfig {
+  const opts = { ...DEFAULT_EXPAND_ROTATE, ...params }
+  const duration = motionDuration(opts.duration)
+  if (duration === 0) return { duration: 0 }
+  return {
+    duration,
+    easing: cubicOut,
+    css: (t) => formatExpandRotateCss(t, opts.startScale, opts.rotateDeg),
+  }
+}

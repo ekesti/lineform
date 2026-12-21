@@ -29,6 +29,15 @@ import {
   resolveLabels,
   syncSvgClasses,
 } from './dom.ts'
+import { createHoverScheduler } from './hover.ts'
+import {
+  backdropFade,
+  captionSwap,
+  expandAndRotate,
+  motionDuration,
+  readViewportMetrics,
+  slideFade,
+} from './motion.ts'
 import ShotComponent from './shot.svelte'
 import type { BlueprintProps, ShotProps } from './types.ts'
 
@@ -43,21 +52,28 @@ export {
   UNIT,
   analyzeBlueprint,
   applyFix,
+  backdropFade,
+  captionSwap,
   compileBlueprint,
   compileBlueprintSvg,
+  createHoverScheduler,
   createInteractionState,
   createVariant,
+  expandAndRotate,
   findBlueprintTarget,
   formatBlueprint,
   formatDiagnostic,
   getInspectorInfo,
   getInteractionSnapshot,
   layoutBlueprint,
+  motionDuration,
   parseBlueprint,
+  readViewportMetrics,
   renderSvg,
   resolveBlueprintInput,
   resolveLabels,
   resolveVariant,
+  slideFade,
   syncSvgClasses,
   viewportTransform,
 }
@@ -106,6 +122,17 @@ export type {
   WireStyle,
 } from '@ekesti/blueprint-core'
 export type { BlueprintTarget, ClassListLike, ElementLike } from './dom.ts'
+export type {
+  HoverScheduler,
+  HoverSchedulerOptions,
+  TimerHandle,
+} from './hover.ts'
+export type {
+  CaptionSwapParams,
+  ExpandRotateParams,
+  SlideFadeParams,
+  ViewportMetrics,
+} from './motion.ts'
 export type {
   BlueprintLabels,
   BlueprintProps,

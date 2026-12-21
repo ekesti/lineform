@@ -5,6 +5,7 @@
     TraceMode,
   } from '@ekesti/blueprint-core'
 
+  import { captionSwap, slideFade } from './motion.ts'
   import type { ResolvedBlueprintLabels } from './types.ts'
 
   interface Props {
@@ -59,7 +60,7 @@
   )
 </script>
 
-<div class="bp-controls">
+<div class="bp-controls" transition:slideFade={{ duration: 230, y: -4 }}>
   {#if steps.length > 0}
     <div class="bp-stepper" role="group" aria-label="Walkthrough steps">
       <div class="bp-stepper-nav">
@@ -103,37 +104,58 @@
         <span class="bp-step-count">{stepCounter}</span>
 
         {#if activeStepIndex >= 0}
-          <button type="button" class="bp-chip" onclick={onResetStep}>
+          <button
+            type="button"
+            class="bp-chip bp-reset-chip"
+            transition:captionSwap={{ duration: 180, y: 0 }}
+            onclick={onResetStep}
+          >
             {labels.reset}
           </button>
         {/if}
       </div>
 
       <div class="bp-step-caption" aria-live="polite">
-        {#if activeStep}
-          <strong class="bp-step-title">{activeStep.title}</strong>
-          {#if activeStep.caption}
-            <span class="bp-step-sep" aria-hidden="true">—</span>
-            <span class="bp-step-text">{activeStep.caption}</span>
+        {#key activeStep?.id ?? '__idle__'}
+          {#if activeStep}
+            <div
+              class="bp-step-caption-item"
+              in:captionSwap={{ duration: 220, y: 4 }}
+              out:captionSwap={{ duration: 130, y: -3 }}
+            >
+              <strong class="bp-step-title">{activeStep.title}</strong>
+              {#if activeStep.caption}
+                <span class="bp-step-sep" aria-hidden="true">—</span>
+                <span class="bp-step-text">{activeStep.caption}</span>
+              {/if}
+            </div>
           {/if}
-        {/if}
+        {/key}
       </div>
     </div>
   {/if}
 
   {#if pinnedPart !== undefined || layers.length > 0}
-    <div class="bp-pill-rows">
+    <div
+      class="bp-pill-rows"
+      transition:slideFade={{ duration: 220, y: -4 }}
+    >
       {#if pinnedPart !== undefined}
         <div
-          class="bp-pill-group"
+          class="bp-pill-group bp-trace-bar"
           role="group"
           aria-label="Path trace mode"
+          transition:slideFade={{ duration: 220, y: -4 }}
         >
           <span class="bp-group-caption">Trace</span>
           {#each traceModes as mode (mode.id)}
             <button
               type="button"
-              class={['bp-chip', { 'is-active': traceMode === mode.id }]}
+              class={[
+                'bp-chip',
+                'bp-trace-chip',
+                { 'is-active': traceMode === mode.id },
+              ]}
               aria-pressed={traceMode === mode.id}
               onclick={() => onTraceMode(mode.id)}
             >
@@ -159,6 +181,7 @@
               type="button"
               class={[
                 'bp-chip',
+                'bp-layer-chip',
                 {
                   'is-active': !hiddenLayers.has(layer.id),
                   'is-off': hiddenLayers.has(layer.id),
@@ -167,7 +190,8 @@
               aria-pressed={!hiddenLayers.has(layer.id)}
               onclick={() => onToggleLayer(layer.id)}
             >
-              {layer.label ?? layer.id}
+              <span class="bp-layer-dot" aria-hidden="true"></span>
+              <span>{layer.label ?? layer.id}</span>
             </button>
           {/each}
         </div>
@@ -219,15 +243,21 @@
     line-height: 1;
     cursor: pointer;
     transition:
-      border-color var(--_dur) var(--_ease),
-      color var(--_dur) var(--_ease),
-      background-color var(--_dur) var(--_ease);
+      border-color 180ms var(--_ease),
+      color 180ms var(--_ease),
+      background-color 180ms var(--_ease),
+      transform 140ms var(--_ease);
   }
 
   .bp-btn:is(:hover, :focus-visible) {
     border-color: var(--_accent);
+    background: color-mix(in oklab, var(--_accent) 7%, var(--_paper));
     color: var(--_accent);
     outline: none;
+  }
+
+  .bp-btn:active {
+    transform: translateY(1px) scale(0.96);
   }
 
   .bp-step-dots {
@@ -240,9 +270,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1.35rem;
+    min-width: 1.35rem;
     height: 1.65rem;
-    padding: 0;
+    padding: 0 0.25rem;
     border: 0;
     background: transparent;
     cursor: pointer;
@@ -255,19 +285,25 @@
     border-radius: 999px;
     background: transparent;
     transition:
-      background-color var(--_dur) var(--_ease),
-      border-color var(--_dur) var(--_ease),
-      transform var(--_dur) var(--_ease);
+      width 220ms var(--_ease),
+      background-color 220ms var(--_ease),
+      border-color 220ms var(--_ease),
+      transform 220ms var(--_ease);
   }
 
   .bp-step-dot.is-active .bp-step-pip {
+    width: 20px;
     border-color: var(--_accent);
     background: var(--_accent);
-    transform: scale(1.2);
   }
 
   .bp-step-dot:is(:hover, :focus-visible) .bp-step-pip {
     border-color: var(--_accent);
+    transform: scale(1.12);
+  }
+
+  .bp-step-dot.is-active:is(:hover, :focus-visible) .bp-step-pip {
+    transform: none;
   }
 
   .bp-step-dot:focus-visible {
@@ -284,11 +320,17 @@
   }
 
   .bp-step-caption {
+    display: grid;
+    align-items: center;
     flex: 1 1 14rem;
     min-height: 1.25rem;
     color: var(--_muted);
     font-size: 0.8rem;
     line-height: 1.4;
+  }
+
+  .bp-step-caption-item {
+    grid-area: 1 / 1;
   }
 
   .bp-step-title {
@@ -329,6 +371,7 @@
   .bp-chip {
     display: inline-flex;
     align-items: center;
+    gap: 0.35rem;
     height: 1.55rem;
     padding: 0 0.5rem;
     border: 1px solid var(--_border);
@@ -340,10 +383,32 @@
     font-weight: 500;
     cursor: pointer;
     transition:
-      border-color var(--_dur) var(--_ease),
-      background-color var(--_dur) var(--_ease),
-      color var(--_dur) var(--_ease),
-      opacity var(--_dur) var(--_ease);
+      border-color 180ms var(--_ease),
+      background-color 180ms var(--_ease),
+      color 180ms var(--_ease),
+      opacity 180ms var(--_ease),
+      transform 140ms var(--_ease);
+  }
+
+  .bp-layer-chip {
+    transition:
+      border-color 200ms var(--_ease),
+      background-color 200ms var(--_ease),
+      color 200ms var(--_ease),
+      opacity 200ms var(--_ease),
+      transform 140ms var(--_ease);
+  }
+
+  .bp-layer-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--_accent);
+    flex-shrink: 0;
+    transition:
+      transform 200ms var(--_ease),
+      opacity 200ms var(--_ease),
+      background-color 200ms var(--_ease);
   }
 
   .bp-chip:is(:hover, :focus-visible) {
@@ -352,15 +417,25 @@
     outline: none;
   }
 
+  .bp-chip:active {
+    transform: scale(0.97);
+  }
+
   .bp-chip.is-active {
     border-color: color-mix(in oklab, var(--_accent) 55%, var(--_border));
-    background: color-mix(in oklab, var(--_accent) 10%, var(--_paper));
+    background: color-mix(in oklab, var(--_accent) 11%, var(--_paper));
     color: var(--_ink);
   }
 
   .bp-chip.is-off {
-    opacity: 0.55;
+    opacity: 0.58;
     text-decoration: line-through;
+  }
+
+  .bp-chip.is-off .bp-layer-dot {
+    background: var(--_muted);
+    opacity: 0.35;
+    transform: scale(0.45);
   }
 
   .bp-chip.is-clear {
@@ -370,7 +445,9 @@
   @media (prefers-reduced-motion: reduce) {
     .bp-btn,
     .bp-step-pip,
-    .bp-chip {
+    .bp-chip,
+    .bp-layer-chip,
+    .bp-layer-dot {
       transition: none;
     }
   }
