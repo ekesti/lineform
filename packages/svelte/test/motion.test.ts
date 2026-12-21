@@ -504,7 +504,7 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
     expect(source).toContain('linear-gradient(to right, var(--_grid-major)')
     expect(source).toContain('transition:expandAndRotate|global')
     expect(source).toContain('lf-fs-card-chrome')
-    expect(source).toContain('MAX_FIT_SCALE = 1.38')
+    expect(source).toContain('MAX_FIT_SCALE = 1.65')
     expect(source).toContain('originRect,')
     expect(source).toContain('getOriginRect,')
     expect(source).toContain('border-radius: var(--_radius);')

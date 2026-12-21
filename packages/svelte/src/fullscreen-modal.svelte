@@ -67,7 +67,7 @@
   }
 
   const HEADER_H = 44
-  const MAX_FIT_SCALE = 1.38
+  const MAX_FIT_SCALE = 1.65
 
   let {
     scene,
@@ -128,6 +128,15 @@
       : '',
   )
 
+  function card_padding(width: number, height: number) {
+    if (width < 640) return { padX: 16, padY: 16, stagePad: 16 }
+    return {
+      padX: Math.max(48, Math.round(width * 0.08)),
+      padY: Math.max(40, Math.round(height * 0.08)),
+      stagePad: 36,
+    }
+  }
+
   function compute_card_box(
     width: number,
     height: number,
@@ -135,11 +144,9 @@
     sceneW: number,
     sceneH: number,
   ) {
-    const compact = width < 640
-    const outerPad = compact ? 14 : 36
-    const stagePad = compact ? 16 : 28
-    const maxCardW = Math.max(280, Math.min(width - outerPad * 2, 1080))
-    const maxCardH = Math.max(240, Math.min(height - outerPad * 2, 760))
+    const { padX, padY, stagePad } = card_padding(width, height)
+    const maxCardW = Math.max(280, Math.min(width - padX * 2, 1180))
+    const maxCardH = Math.max(240, Math.min(height - padY * 2, 780))
     const maxStageW = Math.max(220, maxCardW - stagePad * 2)
     const maxStageH = Math.max(160, maxCardH - HEADER_H - stagePad * 2)
     const [fitW, fitH] = portrait
@@ -153,11 +160,11 @@
       : [diagramW, diagramH]
     return {
       cardW: Math.max(
-        Math.min(maxCardW, 520),
+        Math.min(maxCardW, 640),
         Math.min(maxCardW, visualW + stagePad * 2),
       ),
       cardH: Math.max(
-        Math.min(maxCardH, 300),
+        Math.min(maxCardH, 380),
         Math.min(maxCardH, visualH + stagePad * 2 + HEADER_H),
       ),
       diagramW,
