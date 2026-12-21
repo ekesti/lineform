@@ -545,13 +545,17 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
   test('renders wire label pills in top overlay layer after parts and before dims/notes', () => {
     const svg = renderSvg(makeRichScene(), { idPrefix: 'ov' })
     const lastPartIdx = svg.lastIndexOf('data-bp-id=')
+    const extIdx = svg.indexOf('class="bp-dim-extensions"')
+    const firstPartIdx = svg.indexOf('data-bp-id=')
     const labelsLayerIdx = svg.indexOf('class="bp-wire-labels"')
-    const dimIdx = svg.indexOf('class="bp-dim')
+    const dimIdx = svg.indexOf('class="bp-dims"')
+    expect(extIdx).toBeGreaterThan(-1)
+    expect(firstPartIdx).toBeGreaterThan(extIdx)
     expect(lastPartIdx).toBeGreaterThan(-1)
     expect(labelsLayerIdx).toBeGreaterThan(lastPartIdx)
     expect(dimIdx).toBeGreaterThan(labelsLayerIdx)
     expect(svg).toContain(
-      'class="bp-wire-label-group is-accent" data-bp-wire="w1" data-bp-layer="edge"',
+      'class="bp-wire-label-group is-accent tone-accent" data-bp-wire="w1" data-bp-layer="edge"',
     )
   })
 
@@ -670,5 +674,558 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
     expect(BLUEPRINT_CSS).toMatch(
       /\.bp-port-label\s*\{[^}]*fill:\s*var\(--_muted\)/,
     )
+  })
+})
+
+describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', () => {
+  test('renders centered multi-line <tspan>, explicit align, and optical offsets', () => {
+    const scene = makeRichScene({
+      parts: [
+        {
+          key: 'multi',
+          scopedId: 'multi',
+          shape: 'box',
+          rect: { x: 20, y: 20, w: 120, h: 64 },
+          fill: 'none',
+          accent: false,
+          label: 'Line One\nLine Two',
+          note: 'Sub',
+          ports: [],
+        },
+        {
+          key: 'leftAligned',
+          scopedId: 'leftAligned',
+          shape: 'box',
+          rect: { x: 160, y: 20, w: 120, h: 48 },
+          fill: 'none',
+          accent: false,
+          align: 'start',
+          label: 'Left Title',
+          ports: [],
+        },
+        {
+          key: 'cyl',
+          scopedId: 'cyl',
+          shape: 'store',
+          rect: { x: 300, y: 20, w: 100, h: 60 },
+          fill: 'none',
+          accent: false,
+          label: 'DB',
+          ports: [],
+        },
+        {
+          key: 'bus1',
+          scopedId: 'bus1',
+          shape: 'bus',
+          rect: { x: 420, y: 20, w: 124, h: 40 },
+          fill: 'none',
+          accent: false,
+          label: 'Kafka',
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(scene)
+    expect(svg).toContain('<tspan x="80" dy="0">Line One</tspan>')
+    expect(svg).toContain('<tspan x="80" dy="16">Line Two</tspan>')
+    expect(svg).toContain('text-anchor="start">Left Title</text>')
+    // store centerY = y + ry + (h - ry) / 2 = 20 + 8.4 + 25.8 = 54.2
+    expect(svg).toContain(
+      'class="bp-label is-center" x="350" y="54.2">DB</text>',
+    )
+    // bus centerX inside [420, 420 + 124 - 24] = 470
+    expect(svg).toContain(
+      'class="bp-label is-center" x="470" y="40">Kafka</text>',
+    )
+  })
+
+  test('emits opaque knockout .bp-text-plate on patterned fills and softens pattern ink', () => {
+    const svg = renderSvg(makeRichScene())
+    expect(svg).toContain('class="bp-text-plate"')
+    expect(svg).toContain('rx="3"')
+    expect(BLUEPRINT_CSS).toContain(
+      'color-mix(in oklab, var(--_ink) 24%, transparent)',
+    )
+    expect(BLUEPRINT_CSS).toContain(
+      'color-mix(in oklab, var(--_ink) 30%, transparent)',
+    )
+  })
+
+  test('renders perpendicular named port micro-labels and respects portLabels suppression', () => {
+    const basePart: PlannedPart = {
+      key: 'svc',
+      scopedId: 'svc',
+      shape: 'box',
+      rect: { x: 100, y: 60, w: 100, h: 60 },
+      fill: 'none',
+      accent: false,
+      label: 'Service',
+      ports: [
+        { id: 'in', side: 'w', at: [100, 90], along: 0.5 },
+        { id: 'db', side: 'e', at: [200, 90], along: 0.5 },
+        { id: 'err', side: 's', at: [150, 120], along: 0.5 },
+      ],
+    }
+    const visibleSvg = renderSvg(
+      makeRichScene({
+        parts: [basePart],
+        groups: [],
+        wires: [],
+        dims: [],
+        notes: [],
+        marks: [],
+      }),
+    )
+    // w port at y=90 gets label at y=83 (above wire), e port at y=83, s port at x=155 (right of wire)
+    expect(visibleSvg).toContain(
+      'x="96" y="83" text-anchor="end">in</text>',
+    )
+    expect(visibleSvg).toContain(
+      'x="204" y="83" text-anchor="start">db</text>',
+    )
+    expect(visibleSvg).toContain(
+      'x="155" y="127" text-anchor="start">err</text>',
+    )
+
+    const hiddenGlobal = renderSvg(
+      makeRichScene({
+        portLabels: false,
+        parts: [basePart],
+        groups: [],
+        wires: [],
+        dims: [],
+        notes: [],
+        marks: [],
+      }),
+    )
+    expect(hiddenGlobal).toContain('data-bp-port="in"')
+    expect(hiddenGlobal).not.toContain('bp-port-label')
+
+    const hiddenPart = renderSvg(
+      makeRichScene({
+        parts: [{ ...basePart, portLabels: false }],
+        groups: [],
+        wires: [],
+        dims: [],
+        notes: [],
+        marks: [],
+      }),
+    )
+    expect(hiddenPart).not.toContain('bp-port-label')
+  })
+
+  test('omits bar whiskers, right-aligns lane headers, draws lane guides & vertical axis marks', () => {
+    const scene = makeRichScene({
+      parts: [
+        {
+          key: 'l1-header',
+          scopedId: 'l1-header',
+          shape: 'label',
+          rect: { x: 20, y: 40, w: 80, h: 20 },
+          fill: 'none',
+          accent: false,
+          label: 'Browser',
+          ports: [],
+        },
+        {
+          key: 'b1',
+          scopedId: 'b1',
+          shape: 'bar',
+          rect: { x: 120, y: 35, w: 80, h: 30 },
+          fill: 'none',
+          accent: false,
+          label: 'DNS',
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [],
+      dims: [],
+      notes: [],
+      marks: [
+        {
+          key: 'tl-axis',
+          kind: 'axis',
+          at: [120, 100],
+          to: [280, 100],
+          r: 20,
+          ticks: [
+            { at: [120, 100], label: '0ms' },
+            { at: [200, 100], label: '10ms' },
+            { at: [280, 100], label: '20ms' },
+          ],
+          accent: false,
+        },
+        {
+          key: 'v-axis',
+          kind: 'axis',
+          at: [320, 20],
+          to: [320, 140],
+          r: 20,
+          ticks: [
+            { at: [320, 20], label: '0%' },
+            { at: [320, 140], label: '100%' },
+          ],
+          accent: false,
+        },
+      ],
+    })
+    const svg = renderSvg(scene)
+    expect(svg).not.toContain('bp-bus-stripe')
+    expect(svg).toContain(
+      'class="bp-lane" x="100" y="50" text-anchor="end">Browser</text>',
+    )
+    expect(svg).toContain('class="bp-lane-guide" d="M 120 35 V 100"')
+    // Vertical axis draws horizontal tick stubs (H) and vertical tick labels
+    expect(svg).toContain('d="M 316 20 H 324"')
+    expect(svg).toContain('class="bp-tick is-vertical"')
+  })
+
+  test('renders precision technical CAD ruler with start and end ticks on both X and Y', () => {
+    const shortScene = makeRichScene({
+      width: 320,
+      height: 110,
+      field: { x: 28, y: 28, w: 260, h: 50 },
+      parts: [],
+      groups: [],
+      wires: [],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(shortScene, { variant: 'technical' })
+    expect(svg).toContain('class="bp-ruler-frame"')
+    expect(svg).toContain('class="bp-ruler-minor"')
+    // Y axis has both start (0) and end (2.5) even when h < 80
+    expect(svg).toContain(
+      'class="bp-ruler-label is-y" x="17" y="28" text-anchor="end">0</text>',
+    )
+    expect(svg).toContain(
+      'class="bp-ruler-label is-y" x="17" y="78" text-anchor="end">2.5</text>',
+    )
+    // X axis has start (0) and end (13)
+    expect(svg).toContain(
+      'class="bp-ruler-label" x="28" y="17" text-anchor="middle">0</text>',
+    )
+    expect(svg).toContain(
+      'class="bp-ruler-label" x="288" y="17" text-anchor="middle">13</text>',
+    )
+  })
+})
+
+describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & semantic tones', () => {
+  test('renders true 3D screen-space iso cylinder and 3D drop slab walls on iso boxes', () => {
+    const isoScene = makeRichScene({
+      iso: true,
+      parts: [
+        {
+          key: 'tier',
+          scopedId: 'tier',
+          shape: 'box',
+          rect: { x: 0, y: 0, w: 120, h: 80 },
+          fill: 'none',
+          accent: false,
+          label: 'Runtime',
+          plane: 'translate(200 180) matrix(0.866 0.5 -0.866 0.5 0 0)',
+          drop: 9,
+          z: 0,
+          ports: [],
+        },
+        {
+          key: 'pg',
+          scopedId: 'pg',
+          shape: 'store',
+          rect: { x: 20, y: 10, w: 80, h: 50 },
+          fill: 'hatch',
+          accent: true,
+          label: 'Postgres',
+          plane: 'translate(200 120) matrix(0.866 0.5 -0.866 0.5 0 0)',
+          z: 4,
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(isoScene)
+    expect(svg).toContain('class="bp-slab-wall"')
+    expect(svg).toContain('class="bp-face bp-iso-cyl-body"')
+    expect(svg).toContain('class="bp-face bp-iso-cyl-top"')
+    expect(svg).toContain('class="bp-text-plate"')
+    // Iso store should not wrap its cylinder inside the skewed plane transform
+    const pgStart = svg.indexOf('data-bp-id="pg"')
+    const pgChunk = svg.slice(pgStart, pgStart + 600)
+    expect(pgChunk).not.toContain('matrix(0.866')
+  })
+
+  test('renders region, diamond, cards, circle states, record, packet & node badge', () => {
+    const scene = makeRichScene({
+      parts: [
+        {
+          key: 'reg',
+          scopedId: 'reg',
+          shape: 'region',
+          rect: { x: 20, y: 20, w: 120, h: 50 },
+          fill: 'dots',
+          accent: false,
+          border: 'dashed',
+          label: 'Idle Window',
+          ports: [],
+        },
+        {
+          key: 'dec',
+          scopedId: 'dec',
+          shape: 'diamond',
+          rect: { x: 160, y: 20, w: 90, h: 60 },
+          fill: 'none',
+          accent: false,
+          label: 'Valid?',
+          badge: 'v1',
+          ports: [],
+        },
+        {
+          key: 'pool',
+          scopedId: 'pool',
+          shape: 'cards',
+          rect: { x: 270, y: 20, w: 100, h: 60 },
+          fill: 'none',
+          accent: false,
+          label: 'Workers',
+          ports: [],
+        },
+        {
+          key: 's0',
+          scopedId: 's0',
+          shape: 'circle',
+          rect: { x: 390, y: 30, w: 20, h: 20 },
+          fill: 'none',
+          accent: false,
+          state: 'initial',
+          ports: [],
+        },
+        {
+          key: 's1',
+          scopedId: 's1',
+          shape: 'circle',
+          rect: { x: 430, y: 30, w: 24, h: 24 },
+          fill: 'none',
+          accent: false,
+          state: 'terminal',
+          ports: [],
+        },
+        {
+          key: 'user',
+          scopedId: 'user',
+          shape: 'record',
+          rect: { x: 20, y: 110, w: 160, h: 90 },
+          fill: 'none',
+          accent: false,
+          label: 'User',
+          parsedFields: [
+            { name: 'id', type: 'uuid' },
+            { name: 'email', type: 'text' },
+          ],
+          ports: [{ id: 'id', side: 'e', at: [180, 158], along: 0.54 }],
+        },
+        {
+          key: 'hdr',
+          scopedId: 'hdr',
+          shape: 'packet',
+          rect: { x: 220, y: 110, w: 240, h: 48 },
+          fill: 'none',
+          accent: false,
+          label: 'Frame',
+          parsedFields: [
+            { name: 'magic', bits: 16 },
+            { name: 'ver', bits: 8 },
+            { name: 'flags', bits: 8 },
+            { name: 'len', bits: 32 },
+          ],
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(scene)
+    expect(svg).toContain('is-region')
+    expect(svg).toContain('is-diamond')
+    expect(svg).toContain('bp-node-badge')
+    expect(svg).toContain('is-cards')
+    expect(svg).toContain('bp-cards-back')
+    expect(svg).toContain('is-state-initial')
+    expect(svg).toContain('bp-state-dot')
+    expect(svg).toContain('is-state-terminal')
+    expect(svg).toContain('bp-state-ring')
+    expect(svg).toContain('bp-record-header')
+    expect(svg).toContain('bp-record-name')
+    expect(svg).toContain('bp-record-type')
+    expect(svg).not.toContain('bp-port-label')
+    expect(svg).toContain('bp-packet-offset')
+    expect(svg).toContain('>0</text>')
+    expect(svg).toContain('>16</text>')
+    expect(svg).toContain('>24</text>')
+    expect(svg).toContain('>32</text>')
+    expect(svg).toContain('>64</text>')
+    expect(svg).toContain('bp-packet-bits')
+
+    const sketchSvg = renderSvg(scene, { variant: 'sketch' })
+    expect(sketchSvg).toContain('bp-variant-sketch')
+    expect(sketchSvg).toContain('is-diamond')
+    expect(sketchSvg).toContain('is-cards')
+  })
+
+  test('renders sequence lifelines, combined frames with pentagon tab & else dividers, and focus sync', () => {
+    const seqScene = makeRichScene({
+      parts: [
+        {
+          key: 'a',
+          scopedId: 'a',
+          shape: 'box',
+          rect: { x: 40, y: 20, w: 90, h: 36 },
+          fill: 'none',
+          accent: false,
+          label: 'Client',
+          ports: [],
+        },
+        {
+          key: 'b',
+          scopedId: 'b',
+          shape: 'box',
+          rect: { x: 200, y: 20, w: 90, h: 36 },
+          fill: 'none',
+          accent: false,
+          label: 'Server',
+          ports: [],
+        },
+      ],
+      lifelines: [
+        { partId: 'a', x: 85, y1: 56, y2: 220, tone: 'info' },
+        { partId: 'b', x: 245, y1: 56, y2: 220, layer: 'edge' },
+      ],
+      frames: [
+        {
+          key: 'f1',
+          kind: 'alt',
+          rect: { x: 30, y: 80, w: 280, h: 120 },
+          label: 'cache hit',
+          dividerYs: [140],
+          dividerLabels: ['cache miss'],
+          tone: 'warn',
+        },
+      ],
+      groups: [],
+      wires: [
+        {
+          id: 'm1',
+          points: [
+            [85, 110],
+            [245, 110],
+          ],
+          d: 'M 85 110 L 245 110',
+          style: 'line',
+          arrow: 'end',
+          ends: ['a', 'b'],
+          label: 'GET',
+          labelAt: [165, 110],
+          accent: false,
+        },
+      ],
+      dims: [],
+      notes: [],
+      marks: [],
+    })
+    const svg = renderSvg(seqScene)
+    expect(svg).toContain('class="bp-lifelines"')
+    expect(svg).toContain('data-bp-lifeline="a"')
+    expect(svg).toContain('bp-lifeline-rail')
+    expect(svg).toContain('class="bp-seq-frames"')
+    expect(svg).toContain('class="bp-seq-frame-tab"')
+    expect(svg).toContain('>alt</text>')
+    expect(svg).toContain('[cache hit]')
+    expect(svg).toContain('class="bp-seq-frame-div"')
+    expect(svg).toContain('[cache miss]')
+
+    const state = pinPart(createInteractionState(seqScene), 'a')
+    const focused = renderSvg(seqScene, {
+      activeState: getInteractionSnapshot(state),
+    })
+    expect(focused).toContain('bp-lifeline tone-info is-lit')
+  })
+
+  test('emits semantic tone tokens, classes, and IR-pruned tone-matched arrow markers', () => {
+    const toneScene = makeRichScene({
+      parts: [
+        {
+          key: 'okNode',
+          scopedId: 'okNode',
+          shape: 'box',
+          rect: { x: 40, y: 40, w: 100, h: 48 },
+          fill: 'none',
+          accent: false,
+          tone: 'ok',
+          label: 'Healthy',
+          ports: [],
+        },
+        {
+          key: 'errNode',
+          scopedId: 'errNode',
+          shape: 'box',
+          rect: { x: 200, y: 40, w: 100, h: 48 },
+          fill: 'none',
+          accent: false,
+          tone: 'danger',
+          label: 'Failed',
+          ports: [],
+        },
+      ],
+      groups: [],
+      wires: [
+        {
+          id: 'wt',
+          points: [
+            [140, 64],
+            [200, 64],
+          ],
+          d: 'M 140 64 L 200 64',
+          style: 'line',
+          arrow: 'end',
+          ends: ['okNode', 'errNode'],
+          accent: false,
+          tone: 'danger',
+        },
+      ],
+      dims: [],
+      notes: [],
+      marks: [],
+      analysis: makeAnalysis({
+        usedPatterns: [],
+        usedMarkers: ['arrow'],
+        usedTones: ['ok', 'danger'],
+      }),
+    })
+    const svg = renderSvg(toneScene, { idPrefix: 'tn' })
+    expect(svg).toContain('tone-ok')
+    expect(svg).toContain('tone-danger')
+    expect(svg).toContain('id="tn-arrow-ok"')
+    expect(svg).toContain('id="tn-arrow-danger"')
+    expect(svg).toContain('marker-end="url(#tn-arrow-danger)"')
+    expect(svg).not.toContain('id="tn-arrow-warn"')
+    expect(BLUEPRINT_CSS).toContain('--bp-ok')
+    expect(BLUEPRINT_CSS).toContain('--bp-warn')
+    expect(BLUEPRINT_CSS).toContain('--bp-danger')
+    expect(BLUEPRINT_CSS).toContain('--bp-info')
+    expect(BLUEPRINT_CSS).toContain('--bp-muted')
   })
 })

@@ -23,6 +23,7 @@ import {
   sketchRect,
 } from './sketch.ts'
 import { BLUEPRINT_CSS } from './styles.ts'
+import { resolveTone, toneClass } from './tone.ts'
 import {
   STYLE_VARIANTS,
   createVariant,
@@ -42,6 +43,7 @@ export {
   mulberry32,
   renderPart,
   renderSvg,
+  resolveTone,
   resolveVariant,
   sanitizeHref,
   sanitizeIdPrefix,
@@ -50,6 +52,7 @@ export {
   sketchLine,
   sketchPolyline,
   sketchRect,
+  toneClass,
 }
 
 export type { RenderSvgOptions } from './render.ts'
