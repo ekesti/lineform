@@ -15,18 +15,19 @@ import type {
 
 import { routeAStar, segmentKey } from './astar'
 import { buildFastPolylines, selectBestMultiSideRoute } from './candidates'
-import { alignCorridorLabels } from './corridor'
 import { buildSelfLoop, buildSmoothCurve, pickSelfLoopSide } from './curves'
 import {
   ISO_STORE_LIFT,
   SLAB_DROP,
   UNIT,
+  collectChromeObstacles,
   distance,
   formatPoint,
   groupLabelObstacles,
   inflateRect,
   isoPoint,
   lerp,
+  nodeBadgeRect,
   optional,
   pointInRect,
   rectsOverlap,
@@ -37,6 +38,7 @@ import {
   wirePillRect,
 } from './geom'
 import type { EndpointPosition, ResolvedWireEnds } from './ports'
+import { solvePlanWireCollisions } from './solver'
 
 /**
  * Input for standalone {@link routeWire} routing.
@@ -384,6 +386,8 @@ interface _RoutingState {
   readonly placedPills: Rect[]
   readonly sideUsage: Map<string, number>
   readonly parallelMeta: ReadonlyMap<string, _ParallelMeta>
+  readonly chromeObstacles: readonly Rect[]
+  readonly groupLabelObstacles: readonly Rect[]
 }
 
 interface _ParallelMeta {
@@ -961,7 +965,8 @@ function build_routed_multi_side_wire(
     obstacles,
     nonAncGroups,
     allGroups: ctx.groups.map((g) => g.rect),
-    groupLabelObstacles: ctx.groups.flatMap(groupLabelObstacles),
+    chromeObstacles: state.chromeObstacles,
+    groupLabelObstacles: state.groupLabelObstacles,
     placedSegments: state.placedSegments,
     placedPills: state.placedPills,
     sideUsage: state.sideUsage,
@@ -1072,19 +1077,35 @@ function plan_single_wire(
   return plan_endpoint_wire(wire, fromPart, toPart, ctx, partRects, state)
 }
 
+function collect_node_badge_rects(parts: readonly PlannedPart[]): Rect[] {
+  const out: Rect[] = []
+  for (const part of parts) {
+    const rect = nodeBadgeRect(part)
+    if (rect) out.push(rect)
+  }
+  return out
+}
+
 /**
  * Plans all wires in a Blueprint scene (multi-side obstacle-avoiding
- * orthogonal & smooth cubic Bézier in plan mode, direct horizontal/loop
- * messages in sequence mode, and risers / same-plane projected paths in
- * isometric mode).
+ * orthogonal & smooth cubic Bézier in plan mode with unified multi-pass
+ * collision solving, direct horizontal/loop messages in sequence mode, and
+ * risers / same-plane projected paths in isometric mode).
  */
 export function planWires(ctx: PlanWiresContext): PlannedWire[] {
+  const chromeObstacles = collectChromeObstacles(ctx.parts, ctx.groups)
+  const groupLabelObs = [
+    ...ctx.groups.flatMap(groupLabelObstacles),
+    ...collect_node_badge_rects(ctx.parts),
+  ]
   const state: _RoutingState = {
     usedSegments: new Set(),
     placedSegments: [],
     placedPills: [],
     sideUsage: new Map(),
     parallelMeta: build_parallel_meta(ctx.wires),
+    chromeObstacles,
+    groupLabelObstacles: groupLabelObs,
   }
   const partRects = ctx.parts.map((part) => part.rect)
   const out: PlannedWire[] = []
@@ -1093,7 +1114,25 @@ export function planWires(ctx: PlanWiresContext): PlannedWire[] {
     if (planned) out.push(planned)
   }
   if (ctx.iso || ctx.sequenceWireRoutes) return out
-  return alignCorridorLabels(out, partRects, ctx.groups)
+  const resolvedById = new Map(ctx.wires.map((w) => [w.id, w]))
+  return solvePlanWireCollisions({
+    wires: out,
+    resolvedById,
+    wireEnds: ctx.wireEnds,
+    parts: ctx.parts,
+    groups: ctx.groups,
+    partMap: ctx.partMap,
+    ancestors: ctx.ancestors,
+    pickLabel: (wire, pts, placedPills, otherSegments) =>
+      pickLabelPoint(
+        pts,
+        partRects,
+        wire.label,
+        ctx.groups,
+        placedPills,
+        otherSegments,
+      ),
+  })
 }
 
 export type { EndpointPosition }

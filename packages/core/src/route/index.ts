@@ -23,6 +23,7 @@ import {
   SLAB_DROP,
   UNIT,
   badgeWidthPx,
+  collectChromeObstacles,
   distance,
   estimateTextWidthPx,
   facing,
@@ -36,6 +37,7 @@ import {
   isoScreenRect,
   lerp,
   nearestOnRect,
+  nodeBadgeRect,
   optional,
   pointInRect,
   px,
@@ -60,6 +62,7 @@ import {
   recordFieldAlong,
 } from './ports'
 import { pickLabelPoint, planRiser, planWires, routeWire } from './router'
+import { auditSceneCollisions } from './solver'
 
 export const ROUTE_ENGINE_VERSION = 1 as const
 
@@ -72,9 +75,11 @@ export {
   SIN,
   SLAB_DROP,
   UNIT,
+  auditSceneCollisions,
   badgeWidthPx,
   buildSelfLoop,
   buildSmoothCurve,
+  collectChromeObstacles,
   computePorts,
   computeStraightOverlapAlong,
   distance,
@@ -90,6 +95,7 @@ export {
   isoScreenRect,
   lerp,
   nearestOnRect,
+  nodeBadgeRect,
   optional,
   partScreenRect,
   pickLabelPoint,
@@ -134,4 +140,5 @@ export type {
   RouteWireInput,
   SequenceWireRoute,
 } from './router'
+export type { SceneCollisionReport, WireCollisionAudit } from './solver'
 export { resolveAttachmentPoint }

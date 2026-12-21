@@ -467,11 +467,15 @@ export function wirePillRect(
 
 /**
  * Computes the bounding rectangle of a group's top-left header title
- * rendered along `group.rect.y`.
+ * rendered along `group.rect.y`, accounting for bold weight and glyph
+ * halo.
  */
 export function groupHeaderRect(group: PlannedPart): Rect | undefined {
   if (!group.label) return undefined
-  const w = Math.max(24, estimateTextWidthPx(group.label, 11, false) + 12)
+  const w = Math.max(
+    24,
+    estimateTextWidthPx(group.label, 11, false) * 1.08 + 14,
+  )
   return {
     x: group.rect.x + 8,
     y: group.rect.y - GROUP_BORDER_BAND_PX,
@@ -494,6 +498,47 @@ export function groupBadgeRect(group: PlannedPart): Rect | undefined {
     w: badgeW + 4,
     h: GROUP_BORDER_BAND_PX * 2,
   }
+}
+
+/**
+ * Computes the bounding rectangle of a part's top-right micro-badge pill
+ * rendered along `part.rect.y - 7`.
+ */
+export function nodeBadgeRect(part: PlannedPart): Rect | undefined {
+  if (!part.badge || part.isGroup) return undefined
+  const badgeW = badgeWidthPx(part.badge)
+  const bx = part.rect.x + part.rect.w - badgeW - 6
+  return {
+    x: bx - 2,
+    y: part.rect.y - 8,
+    w: badgeW + 4,
+    h: 16,
+  }
+}
+
+function push_if_rect(out: Rect[], rect: Rect | undefined): void {
+  if (rect) out.push(rect)
+}
+
+/**
+ * Collects all rendered chrome obstacle rectangles across the scene: group
+ * top-left headers, group top-right badges, and node top-right badges. Used
+ * by the unified collision solver so neither wire segments nor wire label
+ * pills slice through headers or badges.
+ */
+export function collectChromeObstacles(
+  parts: readonly PlannedPart[],
+  groups: readonly PlannedPart[],
+): Rect[] {
+  const out: Rect[] = []
+  for (const group of groups) {
+    push_if_rect(out, groupHeaderRect(group))
+    push_if_rect(out, groupBadgeRect(group))
+  }
+  for (const part of parts) {
+    push_if_rect(out, nodeBadgeRect(part))
+  }
+  return out
 }
 
 function group_border_bands(rect: Rect): Rect[] {

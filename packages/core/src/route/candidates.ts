@@ -39,6 +39,7 @@ const PARALLEL_CHANNEL_STEP = 14
 const ASYM_STUB_PX = 18
 
 const SCORE_OBSTACLE = 100_000
+const SCORE_CHROME = 60_000
 const SCORE_GROUP_BORDER = 50_000
 const SCORE_CROSSING = 5_000
 const SCORE_PILL = 4_000
@@ -50,6 +51,9 @@ const SCORE_INTERNAL_DETOUR = 60
 const SCORE_NON_CANONICAL_ENTRY = 400
 const SCORE_FORK_BREAK = 300
 const SCORE_WRONG_TRUNK_SIDE = 40
+const CHROME_CLEARANCE_PX = 8
+const PORT_MIN_ALONG = 0.22
+const PORT_MAX_ALONG = 0.78
 
 /**
  * Full context needed for joint multi-side candidate routing of one wire.
@@ -62,6 +66,7 @@ export interface CandidateRouteContext {
   readonly obstacles: readonly Rect[]
   readonly nonAncGroups: readonly Rect[]
   readonly allGroups: readonly Rect[]
+  readonly chromeObstacles?: readonly Rect[]
   readonly groupLabelObstacles?: readonly Rect[]
   readonly placedSegments: readonly (readonly [Point, Point])[]
   readonly placedPills: readonly Rect[]
@@ -618,9 +623,16 @@ function is_ideal_straight(
   clean: boolean,
   crossings: number,
   pillHits: number,
+  labelPenalty: number,
   pointCount: number,
 ): boolean {
-  return clean && crossings === 0 && pillHits === 0 && pointCount === 2
+  return (
+    clean &&
+    crossings === 0 &&
+    pillHits === 0 &&
+    labelPenalty === 0 &&
+    pointCount === 2
+  )
 }
 
 function pill_hits_group_border(pill: Rect, rect: Rect): boolean {
@@ -831,6 +843,31 @@ function corridor_trunk_side_penalty(
   return (bendX - midX) * targetDir < -1 ? SCORE_WRONG_TRUNK_SIDE : 0
 }
 
+const CHROME_SEGMENT_PAD = 4
+
+function count_chrome_hits(
+  points: readonly Point[],
+  chromeObstacles: readonly Rect[] | undefined,
+): number {
+  if (!chromeObstacles?.length) return 0
+  return count_segment_rect_hits(points, chromeObstacles, (a, b, r) =>
+    segmentIntersectsRect(a, b, inflateRect(r, CHROME_SEGMENT_PAD), 0.5),
+  )
+}
+
+function build_chosen_route(
+  points: readonly Point[],
+  startSide: Side,
+  endSide: Side,
+  start: Point,
+  end: Point,
+  labelAt: Point | undefined,
+): ChosenRoute {
+  return labelAt
+    ? { points, startSide, endSide, start, end, labelAt }
+    : { points, startSide, endSide, start, end }
+}
+
 function score_polyline(
   points: readonly Point[],
   startSide: Side,
@@ -844,6 +881,7 @@ function score_polyline(
     ctx.obstacles,
     (a, b, r) => segmentIntersectsRect(a, b, r, 0.5),
   )
+  const chromeHits = count_chrome_hits(points, ctx.chromeObstacles)
   const nonAncHits = count_segment_rect_hits(
     points,
     ctx.nonAncGroups,
@@ -864,8 +902,20 @@ function score_polyline(
     ctx.wire.label,
     ctx.placedPills,
   )
+  const labelObs = label_obstruction_penalty(
+    points,
+    labelAt,
+    ctx.wire.label,
+    ctx.allGroups,
+    ctx.groupLabelObstacles,
+    ctx.placedSegments,
+  )
+  const defaultPenalty = is_default_side_pair(ctx, startSide, endSide)
+    ? 0
+    : SCORE_NON_DEFAULT
   const score =
     obsHits * SCORE_OBSTACLE +
+    chromeHits * SCORE_CHROME +
     grpHits * SCORE_GROUP_BORDER +
     crossings * SCORE_CROSSING +
     pillHits * SCORE_PILL +
@@ -873,28 +923,31 @@ function score_polyline(
     Math.max(0, points.length - 2) * SCORE_BEND +
     polyline_length(points) * 0.5 +
     label_arm_penalty(points, labelAt, ctx.wire.label) +
-    label_obstruction_penalty(
-      points,
-      labelAt,
-      ctx.wire.label,
-      ctx.allGroups,
-      ctx.groupLabelObstacles,
-      ctx.placedSegments,
-    ) +
+    labelObs +
     corridor_trunk_side_penalty(points, start, end, ctx) +
     internal_group_detour_penalty(points, start, end, ctx.allGroups) +
     rightward_vertical_entry_penalty(ctx, startSide, endSide) +
     fanned_fork_break_penalty(ctx, startSide) +
-    (is_default_side_pair(ctx, startSide, endSide) ? 0 : SCORE_NON_DEFAULT)
-  const route: ChosenRoute = labelAt
-    ? { points, startSide, endSide, start, end, labelAt }
-    : { points, startSide, endSide, start, end }
-  const clean = obsHits === 0 && grpHits === 0
+    defaultPenalty
+  const clean = obsHits === 0 && chromeHits === 0 && grpHits === 0
   return {
-    route,
+    route: build_chosen_route(
+      points,
+      startSide,
+      endSide,
+      start,
+      end,
+      labelAt,
+    ),
     score,
     clean,
-    ideal: is_ideal_straight(clean, crossings, pillHits, points.length),
+    ideal: is_ideal_straight(
+      clean,
+      crossings,
+      pillHits,
+      labelObs,
+      points.length,
+    ),
   }
 }
 
@@ -978,15 +1031,15 @@ function point_inside_rect(pt: Point, r: Rect): boolean {
   )
 }
 
-function build_astar_obstacles(
+function append_safe_obstacles(
+  out: Rect[],
+  rects: readonly Rect[],
+  pad: number,
   start: Point,
   end: Point,
-  obstacles: readonly Rect[],
-  nonAncGroups: readonly Rect[],
-): Rect[] {
-  const out = [...obstacles]
-  for (const grp of nonAncGroups) {
-    const padded = inflateRect(grp, GROUP_BORDER_CLEARANCE)
+): void {
+  for (const rect of rects) {
+    const padded = pad > 0 ? inflateRect(rect, pad) : rect
     if (
       !point_inside_rect(start, padded) &&
       !point_inside_rect(end, padded)
@@ -994,6 +1047,24 @@ function build_astar_obstacles(
       out.push(padded)
     }
   }
+}
+
+function build_astar_obstacles(
+  start: Point,
+  end: Point,
+  obstacles: readonly Rect[],
+  nonAncGroups: readonly Rect[],
+  chromeObstacles: readonly Rect[],
+): Rect[] {
+  const out = [...obstacles]
+  append_safe_obstacles(
+    out,
+    nonAncGroups,
+    GROUP_BORDER_CLEARANCE,
+    start,
+    end,
+  )
+  append_safe_obstacles(out, chromeObstacles, 2, start, end)
   return out
 }
 
@@ -1006,27 +1077,297 @@ function pick_better(
   return b.score < a.score ? b : a
 }
 
+const OPPOSITE_SIDES: Readonly<Record<Side, Side>> = {
+  n: 's',
+  s: 'n',
+  e: 'w',
+  w: 'e',
+}
+
+function is_opposite_pair(a: Side, b: Side): boolean {
+  return OPPOSITE_SIDES[a] === b
+}
+
+function rect_perp_span(
+  rect: Rect,
+  horiz: boolean,
+): readonly [number, number] {
+  return horiz ? [rect.y, rect.h] : [rect.x, rect.w]
+}
+
+function safe_overlap_interval(
+  rectA: Rect,
+  rectB: Rect,
+  horiz: boolean,
+): readonly [number, number] | undefined {
+  const [a0, aS] = rect_perp_span(rectA, horiz)
+  const [b0, bS] = rect_perp_span(rectB, horiz)
+  const lo = Math.max(a0 + PORT_MIN_ALONG * aS, b0 + PORT_MIN_ALONG * bS)
+  const hi = Math.min(a0 + PORT_MAX_ALONG * aS, b0 + PORT_MAX_ALONG * bS)
+  return hi >= lo ? [lo, hi] : undefined
+}
+
+function push_if_in_span(
+  out: number[],
+  val: number,
+  lo: number,
+  hi: number,
+): void {
+  if (val >= lo && val <= hi) out.push(val)
+}
+
+function collect_escape_coords_for_rects(
+  rects: readonly Rect[],
+  horiz: boolean,
+  lo: number,
+  hi: number,
+): number[] {
+  const raw: number[] = []
+  for (const r of rects) {
+    const start = horiz ? r.y : r.x
+    const size = horiz ? r.h : r.w
+    push_if_in_span(raw, start - CHROME_CLEARANCE_PX, lo, hi)
+    push_if_in_span(raw, start + size + CHROME_CLEARANCE_PX, lo, hi)
+  }
+  return dedupe_coords([...raw, lo, hi])
+}
+
+function make_straight_pair(
+  coord: number,
+  rectA: Rect,
+  sSide: Side,
+  rectB: Rect,
+  eSide: Side,
+  horiz: boolean,
+): { readonly start: Point; readonly end: Point } {
+  const alongA = horiz
+    ? (coord - rectA.y) / Math.max(1, rectA.h)
+    : (coord - rectA.x) / Math.max(1, rectA.w)
+  const alongB = horiz
+    ? (coord - rectB.y) / Math.max(1, rectB.h)
+    : (coord - rectB.x) / Math.max(1, rectB.w)
+  return {
+    start: sidePoint(rectA, sSide, clampAlong(alongA)),
+    end: sidePoint(rectB, eSide, clampAlong(alongB)),
+  }
+}
+
+function can_shift_straight(
+  sSide: Side,
+  eSide: Side,
+  ctx: CandidateRouteContext,
+): boolean {
+  if (ctx.parallelSlot !== 0 || !is_opposite_pair(sSide, eSide)) {
+    return false
+  }
+  return is_free_end(ctx.wire.from) && is_free_end(ctx.wire.to)
+}
+
+function collect_shifted_straight_pairs(
+  sSide: Side,
+  eSide: Side,
+  ctx: CandidateRouteContext,
+): { readonly start: Point; readonly end: Point }[] {
+  if (!can_shift_straight(sSide, eSide, ctx)) return []
+  const horiz = is_horizontal(sSide)
+  const span = safe_overlap_interval(
+    ctx.fromPart.rect,
+    ctx.toPart.rect,
+    horiz,
+  )
+  const blockers = [...(ctx.chromeObstacles ?? []), ...ctx.placedPills]
+  if (!span || blockers.length === 0) return []
+  return collect_escape_coords_for_rects(
+    blockers,
+    horiz,
+    span[0],
+    span[1],
+  ).map((coord) =>
+    make_straight_pair(
+      coord,
+      ctx.fromPart.rect,
+      sSide,
+      ctx.toPart.rect,
+      eSide,
+      horiz,
+    ),
+  )
+}
+
+function vertical_chrome_detours(
+  start: Point,
+  end: Point,
+  rect: Rect,
+): Point[][] {
+  const minY = Math.min(start[1], end[1])
+  const maxY = Math.max(start[1], end[1])
+  const above = rect.y - CHROME_CLEARANCE_PX
+  const below = rect.y + rect.h + CHROME_CLEARANCE_PX
+  if (above <= minY + 4 || below >= maxY - 4) return []
+  const y1 = end[1] >= start[1] ? above : below
+  const y2 = end[1] >= start[1] ? below : above
+  const left = rect.x - CHROME_CLEARANCE_PX
+  const right = rect.x + rect.w + CHROME_CLEARANCE_PX
+  return [
+    simplifyPolyline([
+      start,
+      [start[0], y1],
+      [right, y1],
+      [right, y2],
+      [end[0], y2],
+      end,
+    ]),
+    simplifyPolyline([
+      start,
+      [start[0], y1],
+      [left, y1],
+      [left, y2],
+      [end[0], y2],
+      end,
+    ]),
+  ]
+}
+
+function horizontal_chrome_detours(
+  start: Point,
+  end: Point,
+  rect: Rect,
+): Point[][] {
+  const minX = Math.min(start[0], end[0])
+  const maxX = Math.max(start[0], end[0])
+  const left = rect.x - CHROME_CLEARANCE_PX
+  const right = rect.x + rect.w + CHROME_CLEARANCE_PX
+  if (left <= minX + 4 || right >= maxX - 4) return []
+  const x1 = end[0] >= start[0] ? left : right
+  const x2 = end[0] >= start[0] ? right : left
+  const above = rect.y - CHROME_CLEARANCE_PX
+  const below = rect.y + rect.h + CHROME_CLEARANCE_PX
+  return [
+    simplifyPolyline([
+      start,
+      [x1, start[1]],
+      [x1, above],
+      [x2, above],
+      [x2, end[1]],
+      end,
+    ]),
+    simplifyPolyline([
+      start,
+      [x1, start[1]],
+      [x1, below],
+      [x2, below],
+      [x2, end[1]],
+      end,
+    ]),
+  ]
+}
+
+function collect_detours_for_rect(
+  start: Point,
+  sSide: Side,
+  end: Point,
+  eSide: Side,
+  rect: Rect,
+): Point[][] {
+  if (!segmentIntersectsRect(start, end, rect, 0.5)) return []
+  const raw = is_horizontal(sSide)
+    ? horizontal_chrome_detours(start, end, rect)
+    : vertical_chrome_detours(start, end, rect)
+  return raw.filter(
+    (pts) => pts.length >= 2 && ends_agree(pts, sSide, eSide),
+  )
+}
+
+function build_chrome_detours(
+  start: Point,
+  sSide: Side,
+  end: Point,
+  eSide: Side,
+  chromeObstacles: readonly Rect[],
+): Point[][] {
+  const out: Point[][] = []
+  for (const r of chromeObstacles) {
+    out.push(...collect_detours_for_rect(start, sSide, end, eSide, r))
+  }
+  return out
+}
+
+function score_pair_polylines(
+  polylines: readonly Point[][],
+  sSide: Side,
+  eSide: Side,
+  start: Point,
+  end: Point,
+  ctx: CandidateRouteContext,
+  initial: _ScoredCandidate | undefined,
+): _ScoredCandidate | undefined {
+  let best = initial
+  for (const pts of polylines) {
+    const scored = score_polyline(pts, sSide, eSide, start, end, ctx)
+    best = pick_better(best, scored)
+  }
+  return best
+}
+
+function evaluate_shifted_straights(
+  sSide: Side,
+  eSide: Side,
+  ctx: CandidateRouteContext,
+  initial: _ScoredCandidate | undefined,
+): _ScoredCandidate | undefined {
+  let best = initial
+  for (const pair of collect_shifted_straight_pairs(sSide, eSide, ctx)) {
+    const pts = straight_line(pair.start, sSide, pair.end, eSide)
+    if (!pts) continue
+    const scored = score_polyline(
+      pts,
+      sSide,
+      eSide,
+      pair.start,
+      pair.end,
+      ctx,
+    )
+    best = pick_better(best, scored)
+  }
+  return best
+}
+
 function evaluate_pair_fast(
   sSide: Side,
   eSide: Side,
   ctx: CandidateRouteContext,
 ): _ScoredCandidate | undefined {
   const { start, end } = resolve_candidate_pair_points(sSide, eSide, ctx)
-  const polylines = buildFastPolylines(
-    start,
+  const polylines = [
+    ...buildFastPolylines(
+      start,
+      sSide,
+      end,
+      eSide,
+      ctx.wire.label,
+      ctx.parallelSlot,
+      ctx.allGroups,
+    ),
+    ...build_chrome_detours(
+      start,
+      sSide,
+      end,
+      eSide,
+      ctx.chromeObstacles ?? [],
+    ),
+  ]
+  const base = score_pair_polylines(
+    polylines,
     sSide,
-    end,
     eSide,
-    ctx.wire.label,
-    ctx.parallelSlot,
-    ctx.allGroups,
+    start,
+    end,
+    ctx,
+    undefined,
   )
-  let best: _ScoredCandidate | undefined
-  for (const pts of polylines) {
-    const scored = score_polyline(pts, sSide, eSide, start, end, ctx)
-    best = pick_better(best, scored)
-  }
-  return best
+  return base?.ideal
+    ? base
+    : evaluate_shifted_straights(sSide, eSide, ctx, base)
 }
 
 function top_astar_pairs(
@@ -1053,6 +1394,7 @@ function evaluate_single_astar_pair(
     end,
     ctx.obstacles,
     ctx.nonAncGroups,
+    ctx.chromeObstacles ?? [],
   )
   const pts = routeAStar({
     start,

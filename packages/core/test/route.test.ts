@@ -20,11 +20,14 @@ import {
   ISO_STORE_LIFT,
   MARGIN,
   UNIT,
+  auditSceneCollisions,
   facing,
   groupBadgeRect,
   groupHeaderRect,
   groupLabelObstacles,
+  inflateRect,
   isoPoint,
+  nodeBadgeRect,
   rectsOverlap,
   routeWire,
   roundedPath,
@@ -1469,5 +1472,99 @@ docs.s -> out.ai.n "mirrors"
     for (const w of [shell, index, mirrors]) {
       assert_clear(wirePillRect(must(w.labelAt, w.id), w.label))
     }
+
+    // Wire segments themselves strictly clear Compiled Site header & ZERO TS badge (with >= 4px margin)
+    const paddedHeader = inflateRect(headerRect, 4)
+    const paddedBadge = inflateRect(badgeRect, 4)
+    for (const w of [shell, index, mirrors]) {
+      for (let i = 0; i < w.points.length - 1; i += 1) {
+        const a = must(w.points[i], 'a')
+        const b = must(w.points[i + 1], 'b')
+        expect(segmentIntersectsRect(a, b, paddedHeader, 0.5)).toBe(false)
+        expect(segmentIntersectsRect(a, b, paddedBadge, 0.5)).toBe(false)
+      }
+    }
+    expect(
+      auditSceneCollisions(scene.wires, scene.parts, scene.groups)
+        .totalSeverity,
+    ).toBe(0)
+  })
+})
+
+describe('unified multi-pass collision solver', () => {
+  test('separates collinear parallel trunks in multi-group pipelines with zero audit collisions', () => {
+    const dsl = `
+row gap=2 align=center {
+  group inputs "Authoring Inputs" badge="DATA" {
+    col gap=1 align=stretch {
+      spec: box "prophecy.toml"
+      docs: box "content/*.md"
+      ext: box "Plugins & Brands"
+    }
+  }
+  group compiler "Build Pipeline" badge="CHECK" {
+    auto dir=tb gap=1 {
+      parse: box "Comark + Limn"
+      bp: box "Blueprint + Mermaid"
+      idx: box "Search Index"
+      parse -> bp
+      bp -> idx
+    }
+  }
+  group outputs "Generated Artifacts" badge="STATIC" {
+    col gap=1 align=stretch {
+      html: store "Static HTML"
+      md: store "Per-Page .md"
+      disco: store "llms.txt & Sitemap"
+    }
+  }
+}
+inputs.spec -> compiler.parse "validate"
+inputs.docs -> compiler.parse "parse"
+inputs.ext -> compiler.parse "extend"
+compiler.bp -> outputs.html "prerender"
+compiler.idx -> outputs.html "chunk"
+compiler.parse -> outputs.md "mirror"
+compiler.parse -> outputs.disco "index"
+`
+    const { scene } = compileBlueprint(dsl)
+    const report = auditSceneCollisions(
+      scene.wires,
+      scene.parts,
+      scene.groups,
+    )
+    expect(report.totalSeverity).toBe(0)
+    expect(report.collidingWires).toEqual([])
+  })
+
+  test('routes around wide group headers and top-right node badges without slicing text', () => {
+    const dsl = `
+col gap=2.4 align=center {
+  top: box "Upstream Controller"
+  group target "Very Long Group Header Banner" badge="LIVE" {
+    svc: box "Worker" badge="V2"
+  }
+}
+top.s -> target.svc.n "dispatch"
+`
+    const { scene } = compileBlueprint(dsl)
+    const grp = must(scene.groups[0], 'target group')
+    const svc = must(
+      scene.parts.find((p) => p.scopedId === 'target.svc'),
+      'svc',
+    )
+    const headerRect = must(groupHeaderRect(grp), 'header rect')
+    const nodeBadge = must(nodeBadgeRect(svc), 'node badge rect')
+    const wireObj = must(scene.wires[0], 'dispatch wire')
+    for (let i = 0; i < wireObj.points.length - 1; i += 1) {
+      const a = must(wireObj.points[i], 'a')
+      const b = must(wireObj.points[i + 1], 'b')
+      expect(segmentIntersectsRect(a, b, headerRect, 0.5)).toBe(false)
+      expect(segmentIntersectsRect(a, b, nodeBadge, 0.5)).toBe(false)
+    }
+    expect(
+      auditSceneCollisions(scene.wires, scene.parts, scene.groups)
+        .totalSeverity,
+    ).toBe(0)
   })
 })

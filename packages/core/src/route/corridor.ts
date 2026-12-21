@@ -802,10 +802,14 @@ export function alignCorridorLabels(
   wires: readonly PlannedWire[],
   partRects: readonly Rect[],
   groups: readonly PlannedPart[],
+  extraObstacles: readonly Rect[] = [],
 ): PlannedWire[] {
   const out = [...wires]
   const allSegments = collect_all_segments(out)
-  const groupObstacles = groups.flatMap(groupLabelObstacles)
+  const groupObstacles = [
+    ...groups.flatMap(groupLabelObstacles),
+    ...extraObstacles,
+  ]
   const horizData = collect_axis_primaries(
     'h',
     out,
