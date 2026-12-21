@@ -41,7 +41,9 @@ import {
   STYLE_VARIANTS,
   createVariant,
   renderSvg,
+  resolveTone,
   resolveVariant,
+  toneClass,
 } from './svg/index.ts'
 
 export const BLUEPRINT_CORE_VERSION = '0.1.0'
@@ -82,12 +84,14 @@ export {
   renderSvg,
   resetLayers,
   resetViewport,
+  resolveTone,
   resolveVariant,
   setLayerVisible,
   setTraceMode,
   setViewport,
   toggleLayer,
   togglePinPart,
+  toneClass,
   viewportTransform,
   zoomAt,
   zoomIn,
