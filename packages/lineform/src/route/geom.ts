@@ -162,10 +162,51 @@ export function sidePoint(rect: Rect, side: Side, along = 0.5): Point {
   return table[side]
 }
 
+function overlap_1d(
+  a0: number,
+  aSize: number,
+  b0: number,
+  bSize: number,
+): number {
+  return Math.min(a0 + aSize, b0 + bSize) - Math.max(a0, b0)
+}
+
+function separated_1d(
+  a0: number,
+  aSize: number,
+  b0: number,
+  bSize: number,
+): boolean {
+  return a0 + aSize <= b0 || b0 + bSize <= a0
+}
+
+function vertical_overlap_facing(from: Rect, to: Rect): Side | undefined {
+  const sep = separated_1d(from.y, from.h, to.y, to.h)
+  if (!sep || overlap_1d(from.x, from.w, to.x, to.w) <= 0) return undefined
+  return from.y < to.y ? 's' : 'n'
+}
+
+function horizontal_overlap_facing(from: Rect, to: Rect): Side | undefined {
+  const sep = separated_1d(from.x, from.w, to.x, to.w)
+  if (!sep || overlap_1d(from.y, from.h, to.y, to.h) <= 0) return undefined
+  return from.x < to.x ? 'e' : 'w'
+}
+
+function overlap_facing(from: Rect, to: Rect): Side | undefined {
+  return (
+    vertical_overlap_facing(from, to) ?? horizontal_overlap_facing(from, to)
+  )
+}
+
 /**
- * Returns the side of `from` that faces `to`.
+ * Returns the side of `from` that faces `to`, preferring the perpendicular
+ * axis whenever the two rectangles are strictly separated along one axis
+ * and overlap along the other (such as a narrow bar directly below a wide
+ * spanning bar).
  */
 export function facing(from: Rect, to: Rect): Side {
+  const direct = overlap_facing(from, to)
+  if (direct) return direct
   const [fx, fy] = rectCenter(from)
   const [tx, ty] = rectCenter(to)
   const dx = tx - fx

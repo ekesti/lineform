@@ -290,3 +290,44 @@ ui -> gpu
     expect(lblY).toBeGreaterThan(midY)
   })
 })
+
+describe('overlap-aware facing and wide-face multi-wire projection', () => {
+  test('projects multiple narrow bars directly up into a wide spanning bar with straight vertical wires', () => {
+    const dsl = `
+lanes {
+  lane host "Host" {
+    proc: bar "Host process" from=0 to=12 fill=solid
+  }
+  lane app "Your app" {
+    v1: bar "Your app" from=0 to=5.4
+    v2: bar "New build" from=6.6 to=12 accent
+  }
+}
+app.v1 -> host.proc "frames" style=signal
+app.v2 -> host.proc "frames" style=signal
+`
+    const { scene } = compileLineform(dsl)
+    const w1 = must(scene.wires[0], 'v1 -> host')
+    const w2 = must(scene.wires[1], 'v2 -> host')
+    expect(w1.points).toHaveLength(2)
+    expect(w2.points).toHaveLength(2)
+    expect(w1.points[0]![0]).toBeCloseTo(w1.points[1]![0], 1)
+    expect(w2.points[0]![0]).toBeCloseTo(w2.points[1]![0], 1)
+    const v1 = must(
+      scene.parts.find((p) => p.scopedId === 'app.v1'),
+      'v1 part',
+    )
+    const v2 = must(
+      scene.parts.find((p) => p.scopedId === 'app.v2'),
+      'v2 part',
+    )
+    expect(w1.points[0]![0]).toBeCloseTo(v1.rect.x + v1.rect.w / 2, 1)
+    expect(w2.points[0]![0]).toBeCloseTo(v2.rect.x + v2.rect.w / 2, 1)
+    const report = auditSceneCollisions(
+      scene.wires,
+      scene.parts,
+      scene.groups,
+    )
+    expect(report.totalSeverity).toBe(0)
+  })
+})

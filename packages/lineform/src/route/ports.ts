@@ -20,6 +20,8 @@ import { UNIT, facing, rectCenter, sidePoint, toPx } from './geom'
 const RECORD_HEADER_PX = 1.4 * UNIT
 const MIN_ALONG = 0.22
 const MAX_ALONG = 0.78
+const MAX_CORNER_INSET_PX = 14
+const MIN_WIDE_PROJECTION_GAP_PX = 18
 const PARALLEL_ALONG_STEP = 0.26
 
 /**
@@ -458,10 +460,25 @@ function perp_interval(
   return horiz ? [rect.y, rect.h] : [rect.x, rect.w]
 }
 
+function safe_along_bounds(faceLen: number): readonly [number, number] {
+  const inset = Math.min(
+    MIN_ALONG,
+    MAX_CORNER_INSET_PX / Math.max(1, faceLen),
+  )
+  return [inset, 1 - inset]
+}
+
+function clamp_for_face(value: number, faceLen: number): number {
+  const [lo, hi] = safe_along_bounds(faceLen)
+  return Math.max(lo, Math.min(hi, value))
+}
+
 /**
  * Computes snapped `along` coordinates for two opposite-facing rects whose
- * safe interior `[0.22, 0.78]` perpendicular intervals overlap, enabling
- * laser-straight wires with zero Z-jogs and zero corner-grazing ports.
+ * safe interior perpendicular intervals overlap, enabling laser-straight
+ * wires with zero Z-jogs and zero corner-grazing ports. Uses pixel-aware
+ * corner clearance on wide faces so bars below wide spans project
+ * straight.
  */
 export function computeStraightOverlapAlong(
   rectA: Rect,
@@ -473,13 +490,15 @@ export function computeStraightOverlapAlong(
   const horiz = sideA === 'e' || sideA === 'w'
   const [a0, aSize] = perp_interval(rectA, horiz)
   const [b0, bSize] = perp_interval(rectB, horiz)
-  const lo = Math.max(a0 + MIN_ALONG * aSize, b0 + MIN_ALONG * bSize)
-  const hi = Math.min(a0 + MAX_ALONG * aSize, b0 + MAX_ALONG * bSize)
+  const [aMin, aMax] = safe_along_bounds(aSize)
+  const [bMin, bMax] = safe_along_bounds(bSize)
+  const lo = Math.max(a0 + aMin * aSize, b0 + bMin * bSize)
+  const hi = Math.min(a0 + aMax * aSize, b0 + bMax * bSize)
   if (hi < lo) return undefined
   const mid = (lo + hi) / 2
   return {
-    alongA: clampAlong((mid - a0) / Math.max(1, aSize)),
-    alongB: clampAlong((mid - b0) / Math.max(1, bSize)),
+    alongA: clamp_for_face((mid - a0) / Math.max(1, aSize), aSize),
+    alongB: clamp_for_face((mid - b0) / Math.max(1, bSize), bSize),
   }
 }
 
@@ -505,10 +524,11 @@ function compute_solo_snap_along(
   horiz: boolean,
 ): number | undefined {
   const [t0, tSize] = perp_interval(targetRect, horiz)
-  const lo = t0 + MIN_ALONG * tSize
-  const hi = t0 + MAX_ALONG * tSize
+  const [minA, maxA] = safe_along_bounds(tSize)
+  const lo = t0 + minA * tSize
+  const hi = t0 + maxA * tSize
   if (fixedCoord < lo || fixedCoord > hi) return undefined
-  return clampAlong((fixedCoord - t0) / Math.max(1, tSize))
+  return clamp_for_face((fixedCoord - t0) / Math.max(1, tSize), tSize)
 }
 
 function snap_end_to_fixed_peer(
@@ -852,6 +872,241 @@ function dodge_declared_ports(
   }
 }
 
+interface _WideProjection {
+  readonly item: _PendingAttachment
+  readonly selfAlong: number
+  readonly peerAlong: number
+  readonly peerId: string
+  readonly peerSide: Side
+  readonly peerFreeSolo: boolean
+  readonly selfCoord: number
+}
+
+function wire_end_refs(
+  item: _PendingAttachment,
+  wire: ResolvedWire,
+  entry: { from: EndpointPosition; to: EndpointPosition },
+): {
+  readonly selfRef: EndpointRef
+  readonly peerRef: EndpointRef
+  readonly selfEnd: EndpointPosition
+  readonly peerEnd: EndpointPosition
+} {
+  return item.end === 'from'
+    ? {
+        selfRef: wire.from,
+        peerRef: wire.to,
+        selfEnd: entry.from,
+        peerEnd: entry.to,
+      }
+    : {
+        selfRef: wire.to,
+        peerRef: wire.from,
+        selfEnd: entry.to,
+        peerEnd: entry.from,
+      }
+}
+
+function make_wide_projection(
+  item: _PendingAttachment,
+  peerRef: EndpointRef,
+  selfEnd: EndpointPosition,
+  peerEnd: EndpointPosition,
+  selfRect: Rect,
+  snapped: { readonly alongA: number; readonly alongB: number },
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
+): _WideProjection {
+  const horiz = selfEnd.side === 'e' || selfEnd.side === 'w'
+  const [s0, sSize] = perp_interval(selfRect, horiz)
+  return {
+    item,
+    selfAlong: snapped.alongA,
+    peerAlong: snapped.alongB,
+    peerId: peerRef.nodeId,
+    peerSide: peerEnd.side,
+    peerFreeSolo: is_free_solo_end(peerRef, peerEnd.side, pending),
+    selfCoord: s0 + snapped.alongA * sSize,
+  }
+}
+
+function project_snapped_pair(
+  item: _PendingAttachment,
+  peerRef: EndpointRef,
+  selfEnd: EndpointPosition,
+  peerEnd: EndpointPosition,
+  rects: ReadonlyMap<string, Rect>,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
+): _WideProjection | undefined {
+  const selfRect = rects.get(item.partId)
+  const peerRect = rects.get(peerRef.nodeId)
+  if (!selfRect || !peerRect) return undefined
+  const snapped = computeStraightOverlapAlong(
+    selfRect,
+    selfEnd.side,
+    peerRect,
+    peerEnd.side,
+  )
+  return snapped
+    ? make_wide_projection(
+        item,
+        peerRef,
+        selfEnd,
+        peerEnd,
+        selfRect,
+        snapped,
+        pending,
+      )
+    : undefined
+}
+
+function build_wide_projection_item(
+  item: _PendingAttachment,
+  wire: ResolvedWire,
+  entry: { from: EndpointPosition; to: EndpointPosition },
+  rects: ReadonlyMap<string, Rect>,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
+): _WideProjection | undefined {
+  const { selfRef, peerRef, selfEnd, peerEnd } = wire_end_refs(
+    item,
+    wire,
+    entry,
+  )
+  if (
+    !is_end_free(selfRef) ||
+    !is_opposite_sides(selfEnd.side, peerEnd.side)
+  ) {
+    return undefined
+  }
+  return project_snapped_pair(
+    item,
+    peerRef,
+    selfEnd,
+    peerEnd,
+    rects,
+    pending,
+  )
+}
+
+function projections_well_separated(
+  projections: readonly _WideProjection[],
+): boolean {
+  const sorted = [...projections].sort((a, b) => a.selfCoord - b.selfCoord)
+  return sorted.every((curr, idx) => {
+    const next = sorted[idx + 1]
+    return (
+      !next || next.selfCoord - curr.selfCoord >= MIN_WIDE_PROJECTION_GAP_PX
+    )
+  })
+}
+
+function set_projected_end(
+  entry: { from: EndpointPosition; to: EndpointPosition },
+  end: 'from' | 'to',
+  rect: Rect,
+  side: Side,
+  along: number,
+): void {
+  entry[end] = { side, along, at: sidePoint(rect, side, along) }
+}
+
+function apply_peer_projection(
+  proj: _WideProjection,
+  entry: { from: EndpointPosition; to: EndpointPosition },
+  rects: ReadonlyMap<string, Rect>,
+): void {
+  if (!proj.peerFreeSolo) return
+  const peerRect = rects.get(proj.peerId)
+  if (!peerRect) return
+  const peerKey = proj.item.end === 'from' ? 'to' : 'from'
+  set_projected_end(entry, peerKey, peerRect, proj.peerSide, proj.peerAlong)
+}
+
+function apply_wide_projection(
+  proj: _WideProjection,
+  rects: ReadonlyMap<string, Rect>,
+  mutableEnds: Map<
+    string,
+    { from: EndpointPosition; to: EndpointPosition }
+  >,
+): void {
+  const entry = mutableEnds.get(proj.item.wireId)
+  const selfRect = rects.get(proj.item.partId)
+  if (!entry || !selfRect) return
+  set_projected_end(
+    entry,
+    proj.item.end,
+    selfRect,
+    proj.item.side,
+    proj.selfAlong,
+  )
+  apply_peer_projection(proj, entry, rects)
+}
+
+function resolve_wide_group_item(
+  item: _PendingAttachment,
+  wireById: ReadonlyMap<string, ResolvedWire>,
+  rects: ReadonlyMap<string, Rect>,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
+  mutableEnds: Map<
+    string,
+    { from: EndpointPosition; to: EndpointPosition }
+  >,
+): _WideProjection | undefined {
+  const wire = wireById.get(item.wireId)
+  const entry = mutableEnds.get(item.wireId)
+  if (!wire || !entry) return undefined
+  return build_wide_projection_item(item, wire, entry, rects, pending)
+}
+
+function collect_wide_projections(
+  group: readonly _PendingAttachment[],
+  wireById: ReadonlyMap<string, ResolvedWire>,
+  rects: ReadonlyMap<string, Rect>,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
+  mutableEnds: Map<
+    string,
+    { from: EndpointPosition; to: EndpointPosition }
+  >,
+): _WideProjection[] | undefined {
+  const projections: _WideProjection[] = []
+  for (const item of group) {
+    const proj = resolve_wide_group_item(
+      item,
+      wireById,
+      rects,
+      pending,
+      mutableEnds,
+    )
+    if (!proj) return undefined
+    projections.push(proj)
+  }
+  return projections
+}
+
+function project_wide_face_group(
+  group: readonly _PendingAttachment[],
+  wireById: ReadonlyMap<string, ResolvedWire>,
+  rects: ReadonlyMap<string, Rect>,
+  pending: ReadonlyMap<string, _PendingAttachment[]>,
+  mutableEnds: Map<
+    string,
+    { from: EndpointPosition; to: EndpointPosition }
+  >,
+): void {
+  if (group.length < 2) return
+  const projections = collect_wide_projections(
+    group,
+    wireById,
+    rects,
+    pending,
+    mutableEnds,
+  )
+  if (!projections || !projections_well_separated(projections)) return
+  for (const proj of projections) {
+    apply_wide_projection(proj, rects, mutableEnds)
+  }
+}
+
 /**
  * Computes concrete port coordinates on every part, positions `record`
  * field ports at exact row Y centers, snaps overlapping peers straight,
@@ -871,8 +1126,10 @@ export function computePorts(
     portsByPart,
     pending,
   )
+  const wireById = new Map(wires.map((w) => [w.id, w]))
   for (const group of pending.values()) {
     apply_fan_out_group(group, rects, mutableEnds)
+    project_wide_face_group(group, wireById, rects, pending, mutableEnds)
   }
   for (const wire of wires) {
     const entry = mutableEnds.get(wire.id)
