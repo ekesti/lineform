@@ -1,0 +1,7 @@
+{
+  "extends": ["$app/tsconfig", "./.prophecy/tsconfig.json"],
+  "compilerOptions": {
+    "strict": true
+  },
+  "include": ["src"]
+}
