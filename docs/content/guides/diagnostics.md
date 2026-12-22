@@ -29,6 +29,7 @@ Every error and warning includes:
 | `LF1013` | Unknown, camelCase, or disallowed attribute for a shape/container       | Suggest `snake_case`, `sub`, or allowed key |
 | `LF1014` | Attribute value type mismatch (string, number, boolean, list, port)     | Show expected literal shape                 |
 | `LF1015` | Unclosed `{ ... }` block                                                | Insert closing `}`                          |
+| `LF1016` | Unsafe SVG `@symbol` path or invalid `view_box`                         | Use valid SVG path commands & 4-number box  |
 
 ### Semantic & Graph Errors (`LF2xxx`)
 

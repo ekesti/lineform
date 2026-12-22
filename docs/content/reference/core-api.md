@@ -40,7 +40,7 @@ export interface Options {
 
 ## Zero-Bundle Pluggable Assets (`icons` & `art`)
 
-`lineform` intentionally bundles **zero** third-party icon packs. Instead, pass an `AssetResolver` to `compile()` or `render()` via `options.icons` (compact glyphs for `icon="..."`) and `options.art` (interior SVG artwork for `art="..."`):
+`lineform` intentionally bundles **zero** third-party icon packs or UI mockup chrome. Instead, pass an `AssetResolver` to `compile()` or `render()` via `options.icons` (compact glyphs for `icon="..."`) and `options.art` (interior SVG artwork for `art="..."` — the right extension point for window frames, editor mockups, or custom product illustrations):
 
 ```ts
 export type SvgAsset =
@@ -168,8 +168,6 @@ export interface StylePresetSpec {
   readonly portLabels?: boolean
   readonly depth?: number
   readonly wall?: WallStyle
-  readonly shadow?: ShadowStyle
-  readonly chrome?: ChromeStyle
   readonly mono?: boolean
   readonly radius?: RadiusStyle
   readonly divider?: boolean
@@ -188,7 +186,7 @@ export interface FieldEntry {
 Key IR highlights:
 
 - `Spec.caption`, `Spec.canvas`, `Spec.grid` (`@grid`), and `Spec.symbols` (`@symbol`).
-- `NodeCommonSpec.sub`, `shadow`, `chrome`, `radius`, `icon`, `art`, and `use?: readonly string[]` on nodes, containers, wires, dims, marks, and lane phases.
+- `NodeCommonSpec.sub`, `radius`, `icon`, `art`, and `use?: readonly string[]` on nodes, containers, wires, dims, marks, and lane phases.
 - `ShapeNodeSpec` isometric & typographic fields (`plane?: IsoPlane`, `depth?: number`, `wall?: WallStyle`, `mono?: boolean`, `divider?: boolean`), calibrated 1D `axis` fields (`from`, `to`, `step`, `ticks`, `labels`, `stops`, `unit`, `dir`, `arrow`, `length`), `fields?: readonly FieldEntry[]` for `record` / `packet`, `lanes?: readonly string[]` for partial-lane `region` bands, and scoped `wires` / `dims` / `notes` / `marks` on `plate` and container nodes.
 - `WireSpec` markers (`style: 'line' | 'dashed' | 'dotted' | 'signal'`, `mid?: 'dot' | 'chevron'`, `start?: 'none' | 'arrow' | 'dot'`, `end?: 'none' | 'arrow' | 'dot'`).
 - Ordered `ContainerNodeSpec.items?: readonly SequenceItemSpec[]` and `SequenceFrameSpec.branches?: readonly SequenceBranchSpec[]` for chronological `sequence` layouts and `alt ... else ...` fragments.
@@ -212,7 +210,7 @@ Resolves `@style` presets, scoped/short IDs, `.` ports/fields vs. `#` geometric 
 ::
 
 ::param-field{name="layout(analyzed)" type="Scene"}
-Computes recursive container geometry, routes all wires cleanly around obstacles and group chrome, aligns corridor pills, and emits a render-ready `Scene`.
+Computes recursive container geometry, routes all wires cleanly around obstacles and group borders, aligns corridor pills, and emits a render-ready `Scene`.
 ::
 
 ## Diagnostics

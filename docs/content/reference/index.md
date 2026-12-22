@@ -105,40 +105,42 @@ Accepted by **all** shapes and **all** containers (keys are strictly `snake_case
 
 Every shape accepts all **Common Node Attributes** plus `align`, `gap` (relative-anchor shorthands), and `mono` (monospace primary label flag), plus the shape-specific extras below:
 
-| Shape           | Extra Allowed Attributes                                                              | `{ ... }` Body Allowed?                          | Notes                                                               |
-| :-------------- | :------------------------------------------------------------------------------------ | :----------------------------------------------- | :------------------------------------------------------------------ |
-| `box`           | `z`, `plane`, `depth`, `wall`, `shadow`, `chrome`, `radius`, `divider`, `icon`, `art` | No                                               | Standard card/rectangle; supports 2.5D iso planes, depth & walls    |
-| `plate`         | `z`, `plane`, `depth`, `wall`, `shadow`, `chrome`, `radius`, `divider`, `icon`, `art` | **Yes** (nested 2D children, wires, annos)       | Isometric plane surface (`xy` floor or `xz`/`yz` upright wall)      |
-| `store`         | `shadow`, `icon`, `art`                                                               | No                                               | Database / storage cylinder                                         |
-| `bus`           | —                                                                                     | No                                               | Shared bus / event rail                                             |
-| `chip`          | `radius`, `icon`, `art`                                                               | No                                               | Compact pill / labeled terminator                                   |
-| `circle`        | `state` (`initial` \| `terminal`), `icon`, `art`                                      | No                                               | Hub/junction, or state marker                                       |
-| `start` / `end` | —                                                                                     | No                                               | Canonical unlabeled state markers (`LF1013` on label/sub)           |
-| `diamond`       | —                                                                                     | No                                               | Decision / branch diamond                                           |
-| `cards`         | `shadow`, `divider`, `icon`, `art`                                                    | No                                               | Stacked replicated instances                                        |
-| `label`         | —                                                                                     | No                                               | Borderless text caption                                             |
-| `bar`           | `from`, `to`, `icon`, `art`                                                           | No                                               | Timed span inside `lane`                                            |
-| `region`        | `from`, `to`, `lanes`, `icon`, `art`                                                  | No                                               | Window inside `lane`, or cross-lane band in `lanes`                 |
-| `record`        | —                                                                                     | **Yes** (`name [: "type"] [color/badge/detail]`) | Auto-exposes `.field`, `.field#e`, `.field#w`                       |
-| `packet`        | —                                                                                     | **Yes** (`name: <bits> [color/badge/detail]`)    | Bit-calibrated protocol header                                      |
-| `axis`          | `from`, `to`, `step`, `ticks`, `labels`, `stops`, `unit`, `dir`, `arrow`, `length`    | No                                               | Calibrated 1D ruler/spectrum exposing `#<tick>` / `#<stop>` anchors |
+| Shape           | Extra Allowed Attributes                                                           | `{ ... }` Body Allowed?                          | Notes                                                               |
+| :-------------- | :--------------------------------------------------------------------------------- | :----------------------------------------------- | :------------------------------------------------------------------ |
+| `box`           | `z`, `plane`, `depth`, `wall`, `radius`, `divider`, `icon`, `art`                  | No                                               | Standard card/rectangle; supports 2.5D iso planes, depth & walls    |
+| `plate`         | `z`, `plane`, `depth`, `wall`, `radius`, `divider`, `icon`, `art`                  | **Yes** (nested 2D children, wires, annos)       | Isometric plane surface (`xy` floor or `xz`/`yz` upright wall)      |
+| `store`         | `icon`, `art`                                                                      | No                                               | Database / storage cylinder                                         |
+| `bus`           | —                                                                                  | No                                               | Shared bus / event rail                                             |
+| `chip`          | `radius`, `icon`, `art`                                                            | No                                               | Compact pill / labeled terminator                                   |
+| `circle`        | `state` (`initial` \| `terminal`), `icon`, `art`                                   | No                                               | Hub/junction, or state marker                                       |
+| `start` / `end` | —                                                                                  | No                                               | Canonical unlabeled state markers (`LF1013` on label/sub)           |
+| `diamond`       | —                                                                                  | No                                               | Decision / branch diamond                                           |
+| `cards`         | `divider`, `icon`, `art`                                                           | No                                               | Stacked replicated instances                                        |
+| `label`         | —                                                                                  | No                                               | Borderless text caption                                             |
+| `bar`           | `from`, `to`, `icon`, `art`                                                        | No                                               | Timed span inside `lane`                                            |
+| `region`        | `from`, `to`, `lanes`, `icon`, `art`                                               | No                                               | Window inside `lane`, or cross-lane band in `lanes`                 |
+| `record`        | —                                                                                  | **Yes** (`name [: "type"] [color/badge/detail]`) | Auto-exposes `.field`, `.field#e`, `.field#w`                       |
+| `packet`        | —                                                                                  | **Yes** (`name: <bits> [color/badge/detail]`)    | Bit-calibrated protocol header                                      |
+| `axis`          | `from`, `to`, `step`, `ticks`, `labels`, `stops`, `unit`, `dir`, `arrow`, `length` | No                                               | Calibrated 1D ruler/spectrum exposing `#<tick>` / `#<stop>` anchors |
+
+> Note: Custom window frames, browser chrome, and rich UI mockups are intentionally kept out of core DSL attributes — supply them through host-injected `art=` resolvers instead.
 
 ## Per-Container Attribute Matrix
 
 Every container accepts all **Common Node Attributes** and a `{ ... }` body, plus the layout-specific attributes below:
 
-| Container  | Layout-Specific Attributes                                                               | Scoped Statements Inside `{ ... }`                      |
-| :--------- | :--------------------------------------------------------------------------------------- | :------------------------------------------------------ |
-| `row`      | `gap`, `align`, `justify`, `wrap`, `padding`                                             | nodes, wires, `dim`, `note`, `mark`                     |
-| `col`      | `gap`, `align`, `justify`, `wrap`, `padding`                                             | nodes, wires, `dim`, `note`, `mark`                     |
-| `grid`     | `cols`, `gap`, `col_gap`, `row_gap`, `align`, `padding`                                  | nodes, wires, `dim`, `note`, `mark`                     |
-| `group`    | `gap`, `padding`, `align`, `justify`, `dir`, `shadow`, `chrome`, `radius`, `icon`, `art` | nodes, wires, `dim`, `note`, `mark`                     |
-| `auto`     | `dir` (`lr`\|`tb`\|`rl`\|`bt`), `gap`, `col_gap`, `row_gap`, `padding`, `align`          | nodes, wires, `dim`, `note`, `mark`                     |
-| `manual`   | `padding`, `align`                                                                       | nodes, wires, `dim`, `note`, `mark`                     |
-| `lanes`    | `gap`, `padding`, `ticks`, `align`                                                       | `phase`, `lane`, `region`, wires, `dim`, `note`, `mark` |
-| `lane`     | `gap`, `padding`, `align`                                                                | `bar`, `region`, wires, `dim`, `note`, `mark`           |
-| `stack`    | `dz`, `gap`, `padding`, `align`                                                          | `plate` (or shapes), wires, `dim`, `note`, `mark`       |
-| `sequence` | `gap`, `padding`, `align`                                                                | participants, wires, `alt`/`else`/`loop`/`opt`, `note`  |
+| Container  | Layout-Specific Attributes                                                      | Scoped Statements Inside `{ ... }`                      |
+| :--------- | :------------------------------------------------------------------------------ | :------------------------------------------------------ |
+| `row`      | `gap`, `align`, `justify`, `wrap`, `padding`                                    | nodes, wires, `dim`, `note`, `mark`                     |
+| `col`      | `gap`, `align`, `justify`, `wrap`, `padding`                                    | nodes, wires, `dim`, `note`, `mark`                     |
+| `grid`     | `cols`, `gap`, `col_gap`, `row_gap`, `align`, `padding`                         | nodes, wires, `dim`, `note`, `mark`                     |
+| `group`    | `gap`, `padding`, `align`, `justify`, `dir`, `radius`, `icon`, `art`            | nodes, wires, `dim`, `note`, `mark`                     |
+| `auto`     | `dir` (`lr`\|`tb`\|`rl`\|`bt`), `gap`, `col_gap`, `row_gap`, `padding`, `align` | nodes, wires, `dim`, `note`, `mark`                     |
+| `manual`   | `padding`, `align`                                                              | nodes, wires, `dim`, `note`, `mark`                     |
+| `lanes`    | `gap`, `padding`, `ticks`, `align`                                              | `phase`, `lane`, `region`, wires, `dim`, `note`, `mark` |
+| `lane`     | `gap`, `padding`, `align`                                                       | `bar`, `region`, wires, `dim`, `note`, `mark`           |
+| `stack`    | `dz`, `gap`, `padding`, `align`                                                 | `plate` (or shapes), wires, `dim`, `note`, `mark`       |
+| `sequence` | `gap`, `padding`, `align`                                                       | participants, wires, `alt`/`else`/`loop`/`opt`, `note`  |
 
 ## Wires, Directives, Annotations & `@style` Attribute Matrix
 
@@ -153,7 +155,7 @@ Every container accepts all **Common Node Attributes** and a `{ ... }` body, plu
 | **`@symbol`** | `path` (required, safe SVG path `d` commands only — `LF1016` on unsafe chars), `view_box` (optional four-number string, default `"0 0 24 24"`)                                                                                                                                   |
 | **`@layer`**  | `label`, `visible`                                                                                                                                                                                                                                                               |
 | **`@step`**   | `id`, `title`, `caption`, `focus`, `wires`, `layers`                                                                                                                                                                                                                             |
-| **`@style`**  | `color`, `accent`, `fill`, `border`, `badge`, `style`, `curve`, `arrow`, `mid`, `start`, `end`, `align`, `justify`, `gap`, `col_gap`, `row_gap`, `padding`, `layer`, `port_labels`, `depth`, `wall`, `shadow`, `chrome`, `mono`, `radius`, `divider`                             |
+| **`@style`**  | `color`, `accent`, `fill`, `border`, `badge`, `style`, `curve`, `arrow`, `mid`, `start`, `end`, `align`, `justify`, `gap`, `col_gap`, `row_gap`, `padding`, `layer`, `port_labels`, `depth`, `wall`, `mono`, `radius`, `divider`                                                 |
 
 ## Valid Enum Values
 
@@ -166,8 +168,6 @@ Every container accepts all **Common Node Attributes** and a `{ ... }` body, plu
 | **Grid Modes**       | `plan`, `iso`, `none` (optional `dashed` modifier on `@grid iso dashed`)                                    |
 | **Iso Planes**       | `xy` (default floor), `xz` (upright front-left), `yz` (upright front-right)                                 |
 | **Wall Styles**      | `solid` (default), `dots`, `layered`                                                                        |
-| **Shadows**          | `none` (default), `dots`, `soft`                                                                            |
-| **Chrome**           | `none` (default), `window`                                                                                  |
 | **Radius**           | `default`, `sharp`, `pill`, or non-negative `number` (pixels)                                               |
 | **Fills**            | `none` (default), `hatch`, `dots`, `grid`, `solid`, `accent`, `lines`                                       |
 | **Borders**          | `dashed` (default on `group`), `solid`, `none`                                                              |

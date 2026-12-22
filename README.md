@@ -134,17 +134,17 @@ inside `manual`, etc.):
 - **`stack`** — Exploded 2.5D isometric stacks and scenes (`@projection iso`,
   `@grid iso dashed`, `dz`, nested 2D layouts projected onto `plate` surfaces,
   upright `plane=xz|yz` walls, custom `depth` & `wall=solid|dots|layered`,
-  `shadow=dots|soft`, and vertical risers).
+  and vertical risers).
 - **`manual`** — Explicit grid coordinates (`at=[x, y]`), relative anchors
   (`right_of`, `left_of`, `above`, `below`, `between`, including `#tick`/`#stop`
   axis targets), and `nudge`.
 
 Shapes: `box` · `plate` · `store` · `bus` · `chip` · `circle` · `start` ·
 `end` · `diamond` · `cards` · `record` · `packet` · `bar` · `region` ·
-`label` · `axis` — with `chrome=window`, `fill=lines`, `mono`, `radius=pill`,
-`divider`, `shadow`, zero-bundle pluggable `icon=` / `art=` resolvers (`AssetResolver`
-or pure-DSL `@symbol`), and wire `style=dotted`, `mid=dot|chevron`, and
-`start`/`end=dot` markers.
+`label` · `axis` — with `fill=lines`, `mono`, `radius=pill`, `divider`,
+zero-bundle pluggable `icon=` / `art=` resolvers (`AssetResolver` or pure-DSL
+`@symbol`), and wire `style=dotted`, `mid=dot|chevron`, and `start`/`end=dot`
+markers.
 
 ### Variants & Themes
 

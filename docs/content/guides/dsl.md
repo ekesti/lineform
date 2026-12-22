@@ -82,7 +82,7 @@ Old bare directives (`title "..."`, `variant ...`, `grid [...]`, `label "..."`, 
 Define shared styling once with `@style <name> { ... }` and apply one or more presets to any shape, container, wire, `dim`, `mark`, or `phase` using `use=<name>` or `use=[a, b]`:
 
 - **Merge order**: Presets apply left-to-right (`use=[base, override]`), and any explicit attribute on the element always wins over preset values.
-- **Supported preset keys**: `color`, `accent`, `fill`, `border`, `badge`, `style`, `curve`, `arrow`, `mid`, `start`, `end`, `align`, `justify`, `gap`, `col_gap`, `row_gap`, `padding`, `layer`, `port_labels`, `depth`, `wall`, `shadow`, `chrome`, `mono`, `radius`, and `divider`.
+- **Supported preset keys**: `color`, `accent`, `fill`, `border`, `badge`, `style`, `curve`, `arrow`, `mid`, `start`, `end`, `align`, `justify`, `gap`, `col_gap`, `row_gap`, `padding`, `layer`, `port_labels`, `depth`, `wall`, `mono`, `radius`, and `divider`.
 - **Safe validation**: Unknown preset names emit :hl[`LF2010`] with a per-item quick-fix that patches only the misspelled name inside `use=[...]`.
 
 ```lineform
