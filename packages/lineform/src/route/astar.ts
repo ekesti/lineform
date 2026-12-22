@@ -6,8 +6,10 @@
 import type { Point, Rect, Side } from '#src/ir'
 
 import {
+  PART_BORDER_CLEARANCE,
   pointInRect,
   segmentIntersectsRect,
+  segmentRidesPartBorder,
   segmentRidesRectBorder,
   sideNormal,
   simplifyPolyline,
@@ -19,6 +21,7 @@ const BORDER_CORRIDOR = 16
 const BEND_COST = 28
 const SHARE_COST = 12
 const BORDER_RIDE_COST = 2_000
+const PART_BORDER_RIDE_COST = 50_000
 const MAX_EXPANSIONS = 8000
 
 /**
@@ -159,6 +162,18 @@ function dedupe_sorted(values: number[]): number[] {
   return out
 }
 
+function append_tight_gap_midpoints(edges: number[], out: number[]): void {
+  edges.sort((a, b) => a - b)
+  for (let i = 0; i < edges.length - 1; i += 1) {
+    const lo = edges[i]!
+    const hi = edges[i + 1]!
+    const gap = hi - lo
+    if (gap >= PART_BORDER_CLEARANCE && gap <= CLEAR * 2) {
+      out.push((lo + hi) / 2)
+    }
+  }
+}
+
 function collect_coords(
   s: Point,
   e: Point,
@@ -167,10 +182,16 @@ function collect_coords(
 ): { xs: number[]; ys: number[] } {
   const xs = [s[0], e[0], (s[0] + e[0]) / 2]
   const ys = [s[1], e[1], (s[1] + e[1]) / 2]
+  const edgeXs: number[] = []
+  const edgeYs: number[] = []
   for (const rect of obstacles) {
     xs.push(rect.x - CLEAR, rect.x + rect.w + CLEAR)
     ys.push(rect.y - CLEAR, rect.y + rect.h + CLEAR)
+    edgeXs.push(rect.x, rect.x + rect.w)
+    edgeYs.push(rect.y, rect.y + rect.h)
   }
+  append_tight_gap_midpoints(edgeXs, xs)
+  append_tight_gap_midpoints(edgeYs, ys)
   for (const grp of groupBorders) {
     xs.push(
       grp.x - BORDER_CORRIDOR,
@@ -294,6 +315,19 @@ function border_ride_penalty(
   return 0
 }
 
+function part_border_ride_penalty(
+  fromPt: Point,
+  toPt: Point,
+  obstacles: readonly Rect[],
+): number {
+  for (const rect of obstacles) {
+    if (segmentRidesPartBorder(fromPt, toPt, rect, PART_BORDER_CLEARANCE)) {
+      return PART_BORDER_RIDE_COST
+    }
+  }
+  return 0
+}
+
 function step_cost(
   fromPt: Point,
   toPt: Point,
@@ -310,7 +344,8 @@ function step_cost(
     dist +
     bend +
     share +
-    border_ride_penalty(fromPt, toPt, grid.groupBorders)
+    border_ride_penalty(fromPt, toPt, grid.groupBorders) +
+    part_border_ride_penalty(fromPt, toPt, grid.obstacles)
   )
 }
 

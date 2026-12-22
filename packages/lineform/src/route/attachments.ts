@@ -259,13 +259,50 @@ export function isCoordOnlyDim(dim: ResolvedDim): boolean {
   return is_point(dim.from) && is_point(dim.to)
 }
 
+function ref_side(ref: EndpointRef | Point): Side | undefined {
+  return is_point(ref) ? undefined : ref.side
+}
+
+function dim_anchor_outward_dir(
+  dim: ResolvedDim,
+  vertical: boolean,
+): -1 | 1 {
+  const side = ref_side(dim.from) ?? ref_side(dim.to)
+  const posSide = vertical ? 'e' : 's'
+  return side === posSide ? 1 : -1
+}
+
+function clear_zero_edge(
+  mid: number,
+  edge: number | undefined,
+  dir: -1 | 1,
+): number {
+  const pad = 12
+  if (edge === undefined) return mid
+  if (dir < 0) return mid >= edge - pad ? edge - pad : mid
+  return mid <= edge + pad ? edge + pad : mid
+}
+
+function explicit_zero_part_dim_coord(
+  dim: ResolvedDim,
+  ca: number,
+  cb: number,
+  vertical: boolean,
+  edges: _EdgeBounds,
+): number {
+  const dir = dim_anchor_outward_dir(dim, vertical)
+  const edge = dir < 0 ? edges.minEdge : edges.maxEdge
+  return clear_zero_edge((ca + cb) / 2, edge, dir)
+}
+
 function explicit_point_dim_coord(
   dim: ResolvedDim,
   ca: number,
   cb: number,
 ): number | undefined {
+  if (!isCoordOnlyDim(dim)) return undefined
   if (dim.offset === 0) return (ca + cb) / 2
-  if (dim.offset === undefined || !isCoordOnlyDim(dim)) return undefined
+  if (dim.offset === undefined) return undefined
   const base = dim.offset > 0 ? Math.max(ca, cb) : Math.min(ca, cb)
   return base + dim.offset * UNIT
 }
@@ -280,9 +317,11 @@ function compute_clear_dim_coord(
   const { spanLo, spanHi, ca, cb } = point_axis_pair(a, b, vertical)
   const exact = explicit_point_dim_coord(dim, ca, cb)
   if (exact !== undefined) return exact
-  const offset = dim.offset ?? 1
   const edges = span_obstacle_bounds(obstacles, spanLo, spanHi, vertical)
-  return offset_clear_coord(ca, cb, offset, edges)
+  if (dim.offset === 0) {
+    return explicit_zero_part_dim_coord(dim, ca, cb, vertical, edges)
+  }
+  return offset_clear_coord(ca, cb, dim.offset ?? 1, edges)
 }
 
 function dim_line_endpoints(

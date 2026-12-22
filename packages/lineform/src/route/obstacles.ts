@@ -15,12 +15,16 @@ import type {
   Rect,
 } from '#src/ir'
 
+import { sampleWireSegments } from './curves'
 import {
   collectChromeObstacles,
+  collectPortLabelObstacles,
+  collectPortPinObstacles,
   dimLabelRect,
   dimLineBandRect,
   groupLabelObstacles,
   isoScreenRect,
+  isoScreenRectFromPlane,
   ISO_STORE_LIFT,
   markLabelRects,
   plannedNoteRect,
@@ -36,6 +40,8 @@ export interface SceneObstacles {
   readonly partRects: readonly Rect[]
   readonly groupRects: readonly Rect[]
   readonly chromeRects: readonly Rect[]
+  readonly portPins: readonly Rect[]
+  readonly portLabels: readonly Rect[]
   readonly groupBorderBands: readonly Rect[]
   readonly wireSegments: readonly (readonly [Point, Point])[]
   readonly wirePills: readonly Rect[]
@@ -60,10 +66,10 @@ export interface CollectSceneObstaclesInput {
   readonly frames?: readonly PlannedSequenceFrame[]
   readonly marks?: readonly PlannedMark[]
   readonly origin?: Point
+  readonly portLabels?: boolean
 }
 
-function screen_rect_for(part: PlannedPart, origin: Point): Rect {
-  if (!part.plane) return part.rect
+function fallback_iso_screen_rect(part: PlannedPart, origin: Point): Rect {
   const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
   return isoScreenRect(
     part.rect,
@@ -74,15 +80,11 @@ function screen_rect_for(part: PlannedPart, origin: Point): Rect {
   )
 }
 
-function append_wire_segments(
-  points: readonly Point[],
-  out: (readonly [Point, Point])[],
-): void {
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const a = points[i]
-    const b = points[i + 1]
-    if (a && b) out.push([a, b])
-  }
+function screen_rect_for(part: PlannedPart, origin: Point): Rect {
+  if (!part.plane) return part.rect
+  return (
+    isoScreenRectFromPlane(part) ?? fallback_iso_screen_rect(part, origin)
+  )
 }
 
 function append_wire_pill(wire: PlannedWire, pills: Rect[]): void {
@@ -99,7 +101,7 @@ function collect_wire_geometry(wires: readonly PlannedWire[]): {
   const pills: Rect[] = []
   for (const wire of wires) {
     if (wire.under) continue
-    append_wire_segments(wire.points, segments)
+    segments.push(...sampleWireSegments(wire))
     append_wire_pill(wire, pills)
   }
   return { segments, pills }
@@ -149,6 +151,8 @@ export function collectSceneObstacles(
     partRects: input.parts.map((p) => screen_rect_for(p, origin)),
     groupRects: input.groups.map((g) => screen_rect_for(g, origin)),
     chromeRects: collectChromeObstacles(input.parts, input.groups),
+    portPins: collectPortPinObstacles(input.parts),
+    portLabels: collectPortLabelObstacles(input.parts, input.portLabels),
     groupBorderBands: input.groups.flatMap(groupLabelObstacles),
     wireSegments: wireGeom.segments,
     wirePills: wireGeom.pills,

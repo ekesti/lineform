@@ -3,7 +3,7 @@
  * geometry (`from === to`) with clean label anchor calculation.
  */
 
-import type { Point, Rect, Side, WireCurve } from '#src/ir'
+import type { PlannedWire, Point, Rect, Side, WireCurve } from '#src/ir'
 
 import {
   UNIT,
@@ -27,9 +27,122 @@ export interface SmoothCurveResult {
 }
 
 function cubic_midpoint(p0: Point, c1: Point, c2: Point, p3: Point): Point {
-  const x = 0.125 * p0[0] + 0.375 * c1[0] + 0.375 * c2[0] + 0.125 * p3[0]
-  const y = 0.125 * p0[1] + 0.375 * c1[1] + 0.375 * c2[1] + 0.125 * p3[1]
-  return [x, y]
+  return evalCubicPoint(p0, c1, c2, p3, 0.5)
+}
+
+/**
+ * Evaluates a cubic Bézier curve `(p0, c1, c2, p3)` at parameter `t ∈ [0,
+ * 1]`.
+ */
+export function evalCubicPoint(
+  p0: Point,
+  c1: Point,
+  c2: Point,
+  p3: Point,
+  t: number,
+): Point {
+  const u = 1 - t
+  const u2 = u * u
+  const t2 = t * t
+  const w0 = u2 * u
+  const w1 = 3 * u2 * t
+  const w2 = 3 * u * t2
+  const w3 = t2 * t
+  return [
+    w0 * p0[0] + w1 * c1[0] + w2 * c2[0] + w3 * p3[0],
+    w0 * p0[1] + w1 * c1[1] + w2 * c2[1] + w3 * p3[1],
+  ]
+}
+
+/**
+ * Formats a single- or multi-segment cubic Bézier point chain (`3k + 1`
+ * points: `[p0, c1, c2, p3, c4, c5, p6, ...]`) as an SVG path string.
+ */
+export function smoothCubicPath(
+  points: readonly Point[],
+): string | undefined {
+  const [p0] = points
+  if (!p0 || points.length < 4 || (points.length - 1) % 3 !== 0) {
+    return undefined
+  }
+  const cmds: string[] = [`M ${formatPoint(p0)}`]
+  for (let i = 1; i + 2 < points.length; i += 3) {
+    const c1 = points[i]!
+    const c2 = points[i + 1]!
+    const end = points[i + 2]!
+    cmds.push(`C ${formatPoint(c1)} ${formatPoint(c2)} ${formatPoint(end)}`)
+  }
+  return cmds.join(' ')
+}
+
+function append_cubic_samples(
+  p0: Point,
+  c1: Point,
+  c2: Point,
+  p3: Point,
+  steps: number,
+  out: (readonly [Point, Point])[],
+): void {
+  let prev = p0
+  for (let s = 1; s <= steps; s += 1) {
+    const next = evalCubicPoint(p0, c1, c2, p3, s / steps)
+    out.push([prev, next])
+    prev = next
+  }
+}
+
+function append_polyline_segments(
+  points: readonly Point[],
+  out: (readonly [Point, Point])[],
+): void {
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i]
+    const b = points[i + 1]
+    if (a && b) out.push([a, b])
+  }
+}
+
+/**
+ * Densely samples a single- or multi-segment cubic Bézier point chain (`3k +
+ * 1` points) into collision-testable line segments.
+ */
+export function sampleSmoothSegments(
+  points: readonly Point[],
+  steps = 16,
+): (readonly [Point, Point])[] {
+  const out: (readonly [Point, Point])[] = []
+  if (points.length < 4 || (points.length - 1) % 3 !== 0) {
+    append_polyline_segments(points, out)
+    return out
+  }
+  for (let i = 0; i + 3 < points.length; i += 3) {
+    append_cubic_samples(
+      points[i]!,
+      points[i + 1]!,
+      points[i + 2]!,
+      points[i + 3]!,
+      steps,
+      out,
+    )
+  }
+  return out
+}
+
+/**
+ * Returns canonical collision segments for any planned wire: exact polyline
+ * segments for orthogonal wires and densely sampled Bézier segments for
+ * `curve='smooth'` wires.
+ */
+export function sampleWireSegments(
+  wire: Pick<PlannedWire, 'curve' | 'points'>,
+  steps = 16,
+): (readonly [Point, Point])[] {
+  if (wire.curve === 'smooth') {
+    return sampleSmoothSegments(wire.points, steps)
+  }
+  const out: (readonly [Point, Point])[] = []
+  append_polyline_segments(wire.points, out)
+  return out
 }
 
 function parallel_perp_offset(
@@ -48,10 +161,20 @@ function parallel_perp_offset(
   return [(-dy / len) * bow, (dx / len) * bow]
 }
 
+function format_single_cubic(
+  p0: Point,
+  c1: Point,
+  c2: Point,
+  p3: Point,
+): string {
+  return `M ${formatPoint(p0)} C ${formatPoint(c1)} ${formatPoint(c2)} ${formatPoint(p3)}`
+}
+
 /**
  * Builds a sleek cubic Bézier curve tangent to start/end port normals,
  * curving parallel/bidirectional edges smoothly apart when `parallelSlot`
- * is non-zero, and placing `labelAt` at `t = 0.5`.
+ * is non-zero, supporting optional `handleFactor` and perpendicular `bowPx`
+ * obstacle deflection, and placing `labelAt` at `t = 0.5`.
  */
 export function buildSmoothCurve(
   start: Point,
@@ -60,25 +183,42 @@ export function buildSmoothCurve(
   endSide: Side,
   parallelSlot = 0,
   canonicalForward = true,
+  handleFactor = 0.42,
+  bowPx = 0,
 ): SmoothCurveResult {
   const [n1x, n1y] = sideNormal(startSide)
   const [n2x, n2y] = sideNormal(endSide)
-  const dist = distance(start, end)
-  const handle = Math.max(24, Math.min(140, dist * 0.42))
-  const [bx, by] = parallel_perp_offset(
+  const handle = Math.max(
+    20,
+    Math.min(140, distance(start, end) * handleFactor),
+  )
+  const [pbx, pby] = parallel_perp_offset(
     start,
     end,
     parallelSlot,
     canonicalForward,
   )
+  const [dbx, dby] = bow_perp_offset(start, end, bowPx)
+  const bx = pbx + dbx
+  const by = pby + dby
   const c1: Point = [
     start[0] + n1x * handle + bx,
     start[1] + n1y * handle + by,
   ]
   const c2: Point = [end[0] + n2x * handle + bx, end[1] + n2y * handle + by]
-  const points: readonly Point[] = [start, c1, c2, end]
-  const d = `M ${formatPoint(start)} C ${formatPoint(c1)} ${formatPoint(c2)} ${formatPoint(end)}`
-  return { points, d, labelAt: cubic_midpoint(start, c1, c2, end) }
+  return {
+    points: [start, c1, c2, end],
+    d: format_single_cubic(start, c1, c2, end),
+    labelAt: cubic_midpoint(start, c1, c2, end),
+  }
+}
+
+function bow_perp_offset(p0: Point, p3: Point, bowPx: number): Point {
+  if (bowPx === 0) return [0, 0]
+  const dx = p3[0] - p0[0]
+  const dy = p3[1] - p0[1]
+  const len = Math.hypot(dx, dy) || 1
+  return [(-dy / len) * bowPx, (dx / len) * bowPx]
 }
 
 const LOOP_SIDES: readonly Side[] = ['e', 'n', 'w', 's']

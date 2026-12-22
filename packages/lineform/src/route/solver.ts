@@ -21,8 +21,12 @@ import type {
 import { segmentKey } from './astar'
 import { selectBestMultiSideRoute } from './candidates'
 import { alignCorridorLabels } from './corridor'
+import { sampleWireSegments } from './curves'
 import {
+  PART_BORDER_CLEARANCE,
   collectChromeObstacles,
+  collectPortLabelObstacles,
+  groupEnclosesEndpoint,
   groupLabelObstacles,
   inflateRect,
   nodeBadgeRect,
@@ -30,16 +34,20 @@ import {
   roundedPath,
   segmentIntersectsRect,
   segmentNearRectBorder,
+  segmentRidesPartBorder,
   segmentRidesRectBorder,
   wirePillRect,
 } from './geom'
 import type { ResolvedWireEnds } from './ports'
+import { auditIsoRisers } from './riser'
+import type { RiserCollisionAudit } from './riser'
 import { auditAnnotations, auditSequenceCollisions } from './scene-audit'
 import type {
   AnnotationCollisionAudit,
   SceneAuditExtras,
   SequenceCollisionAudit,
 } from './scene-audit'
+import { pickSmoothLabelPoint, selectBestSmoothCurve } from './smooth-route'
 
 const MAX_REFINEMENT_PASSES = 3
 const GROUP_BORDER_CLEARANCE = 6
@@ -75,6 +83,7 @@ export interface SceneCollisionReport {
   readonly collidingWires: readonly WireCollisionAudit[]
   readonly annotationCollisions: readonly AnnotationCollisionAudit[]
   readonly sequenceCollisions: readonly SequenceCollisionAudit[]
+  readonly riserCollisions: readonly RiserCollisionAudit[]
 }
 
 /**
@@ -88,6 +97,7 @@ export interface SolvePlanWiresInput {
   readonly groups: readonly PlannedPart[]
   readonly partMap: ReadonlyMap<string, PlannedPart>
   readonly ancestors: ReadonlyMap<string, ReadonlySet<string>>
+  readonly portLabels?: boolean
   readonly pickLabel: (
     wire: ResolvedWire,
     points: readonly Point[],
@@ -106,9 +116,12 @@ interface _WirePeerGeometry {
 
 interface _AuditEnv {
   readonly parts: readonly PlannedPart[]
+  readonly partRects: readonly Rect[]
+  readonly partMap: ReadonlyMap<string, PlannedPart>
   readonly groups: readonly PlannedPart[]
   readonly ancestors: ReadonlyMap<string, ReadonlySet<string>>
   readonly chromeObstacles: readonly Rect[]
+  readonly portLabelObstacles: readonly Rect[]
   readonly allGroupRects: readonly Rect[]
   readonly labelObstacles: readonly Rect[]
 }
@@ -142,41 +155,95 @@ function is_excluded_group(
   return is_ancestor_of_either(groupId, fromId, toId, ancestors)
 }
 
-function build_wire_obstacle_sets(
+function collect_audit_part_obstacles(
   fromId: string,
   toId: string,
   env: _AuditEnv,
-): { readonly obstacles: Rect[]; readonly nonAncGroups: Rect[] } {
-  const obstacles: Rect[] = []
-  const nonAncGroups: Rect[] = []
+  obstacles: Rect[],
+  nonEndpointParts: Rect[],
+): void {
   for (const part of env.parts) {
-    if (
-      !is_ancestor_of_either(part.scopedId, fromId, toId, env.ancestors)
-    ) {
-      obstacles.push(part.rect)
+    if (is_ancestor_of_either(part.scopedId, fromId, toId, env.ancestors)) {
+      continue
+    }
+    obstacles.push(part.rect)
+    if (part.scopedId !== fromId && part.scopedId !== toId) {
+      nonEndpointParts.push(part.rect)
     }
   }
+}
+
+function is_blocking_audit_group(
+  group: PlannedPart,
+  fromId: string,
+  toId: string,
+  fromRect: Rect | undefined,
+  toRect: Rect | undefined,
+  ancestors: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean {
+  if (is_excluded_group(group.scopedId, fromId, toId, ancestors)) {
+    return false
+  }
+  return !groupEnclosesEndpoint(group.rect, fromRect, toRect)
+}
+
+function collect_audit_group_obstacles(
+  fromId: string,
+  toId: string,
+  env: _AuditEnv,
+  obstacles: Rect[],
+  nonAncGroups: Rect[],
+): void {
+  const fromRect = env.partMap.get(fromId)?.rect
+  const toRect = env.partMap.get(toId)?.rect
   for (const group of env.groups) {
-    if (!is_excluded_group(group.scopedId, fromId, toId, env.ancestors)) {
+    if (
+      is_blocking_audit_group(
+        group,
+        fromId,
+        toId,
+        fromRect,
+        toRect,
+        env.ancestors,
+      )
+    ) {
       obstacles.push(group.rect)
       nonAncGroups.push(group.rect)
     }
   }
-  return { obstacles, nonAncGroups }
 }
 
-function push_wire_segments(
-  points: readonly Point[],
+function build_wire_obstacle_sets(
+  fromId: string,
+  toId: string,
+  env: _AuditEnv,
+): {
+  readonly obstacles: Rect[]
+  readonly nonEndpointParts: Rect[]
+  readonly nonAncGroups: Rect[]
+} {
+  const obstacles: Rect[] = []
+  const nonEndpointParts: Rect[] = []
+  const nonAncGroups: Rect[] = []
+  collect_audit_part_obstacles(
+    fromId,
+    toId,
+    env,
+    obstacles,
+    nonEndpointParts,
+  )
+  collect_audit_group_obstacles(fromId, toId, env, obstacles, nonAncGroups)
+  return { obstacles, nonEndpointParts, nonAncGroups }
+}
+
+function push_sampled_segments(
+  wire: PlannedWire,
   out: (readonly [Point, Point])[],
   used: Set<string>,
 ): void {
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const a = points[i]
-    const b = points[i + 1]
-    if (a && b) {
-      out.push([a, b])
-      used.add(segmentKey(a, b))
-    }
+  for (const [a, b] of sampleWireSegments(wire)) {
+    out.push([a, b])
+    used.add(segmentKey(a, b))
   }
 }
 
@@ -232,6 +299,14 @@ function shares_trunk_anchor(a: PlannedWire, b: PlannedWire): boolean {
   return sameSrc || sameDst
 }
 
+function is_unrelated_ortho_peer(
+  wire: PlannedWire,
+  selfWire: PlannedWire | undefined,
+): boolean {
+  if (wire.curve === 'smooth') return false
+  return !selfWire || !shares_trunk_anchor(selfWire, wire)
+}
+
 function record_peer_wire(
   wire: PlannedWire,
   selfWire: PlannedWire | undefined,
@@ -241,9 +316,9 @@ function record_peer_wire(
   usedSegments: Set<string>,
   sideUsage: Map<string, number>,
 ): void {
-  push_wire_segments(wire.points, otherSegments, usedSegments)
-  if (!selfWire || !shares_trunk_anchor(selfWire, wire)) {
-    push_wire_segments(wire.points, unrelatedSegments, usedSegments)
+  push_sampled_segments(wire, otherSegments, usedSegments)
+  if (is_unrelated_ortho_peer(wire, selfWire)) {
+    push_sampled_segments(wire, unrelatedSegments, usedSegments)
   }
   record_peer_sides(wire, sideUsage)
   if (wire.label && wire.labelAt) {
@@ -297,16 +372,14 @@ function count_seg_rect_hits(
   return hits
 }
 
-function count_hits(
-  points: readonly Point[],
+function count_seg_list_hits(
+  segments: readonly (readonly [Point, Point])[],
   rects: readonly Rect[],
   test: (a: Point, b: Point, r: Rect) => boolean,
 ): number {
   let count = 0
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const a = points[i]
-    const b = points[i + 1]
-    if (a && b) count += count_seg_rect_hits(a, b, rects, test)
+  for (const [a, b] of segments) {
+    count += count_seg_rect_hits(a, b, rects, test)
   }
   return count
 }
@@ -410,18 +483,53 @@ function count_seg_hits_rect(
   return hits
 }
 
+function count_rect_overlaps_padded(
+  rect: Rect,
+  others: readonly Rect[],
+  pad: number,
+): number {
+  let hits = 0
+  for (const other of others) {
+    const target = pad > 0 ? inflateRect(other, pad) : other
+    if (rectsOverlap(rect, target, 0)) hits += 1
+  }
+  return hits
+}
+
 function count_own_pill_collisions(
   wire: PlannedWire,
   otherPills: readonly Rect[],
   otherSegments: readonly (readonly [Point, Point])[],
+  partRects: readonly Rect[],
   labelObstacles: readonly Rect[],
 ): number {
   if (!wire.label || !wire.labelAt) return 0
   const pill = wirePillRect(wire.labelAt, wire.label)
   return (
+    count_rect_overlaps_padded(pill, partRects, 1) +
     count_rect_overlaps(pill, otherPills) +
     count_rect_overlaps(pill, labelObstacles) +
     count_seg_hits_rect(inflateRect(pill, 2), otherSegments)
+  )
+}
+
+function count_part_border_hits(
+  segments: readonly (readonly [Point, Point])[],
+  nonEndpointParts: readonly Rect[],
+  isSmooth: boolean,
+): number {
+  if (isSmooth) {
+    return count_seg_list_hits(segments, nonEndpointParts, (a, b, r) =>
+      segmentIntersectsRect(
+        a,
+        b,
+        inflateRect(r, PART_BORDER_CLEARANCE - 1),
+        0.5,
+      ),
+    )
+  }
+  return count_seg_list_hits(segments, nonEndpointParts, (a, b, r) =>
+    segmentRidesPartBorder(a, b, r, PART_BORDER_CLEARANCE),
   )
 }
 
@@ -431,33 +539,41 @@ function audit_single_wire(
   wires: readonly PlannedWire[],
   env: _AuditEnv,
 ): WireCollisionAudit {
-  const { obstacles, nonAncGroups } = build_wire_obstacle_sets(
-    wire.ends[0],
-    wire.ends[1],
-    env,
-  )
+  const { obstacles, nonEndpointParts, nonAncGroups } =
+    build_wire_obstacle_sets(wire.ends[0], wire.ends[1], env)
   const peers = collect_peer_geometry(wires, wireIndex)
-  const partHits = count_hits(wire.points, obstacles, (a, b, r) =>
+  const segments = sampleWireSegments(wire)
+  const isSmooth = wire.curve === 'smooth'
+  const partHits = count_seg_list_hits(segments, obstacles, (a, b, r) =>
     segmentIntersectsRect(a, b, r, 0.5),
   )
-  const chromeHits = count_hits(
-    wire.points,
-    env.chromeObstacles,
-    (a, b, r) =>
+  const partBorderHits = count_part_border_hits(
+    segments,
+    nonEndpointParts,
+    isSmooth,
+  )
+  const chromeHits =
+    count_seg_list_hits(segments, env.chromeObstacles, (a, b, r) =>
       segmentIntersectsRect(a, b, inflateRect(r, CHROME_SEGMENT_PAD), 0.5),
+    ) +
+    count_seg_list_hits(segments, env.portLabelObstacles, (a, b, r) =>
+      segmentIntersectsRect(a, b, r, 0.5),
+    )
+  const nonAncHits = count_seg_list_hits(
+    segments,
+    nonAncGroups,
+    (a, b, r) => segmentNearRectBorder(a, b, r, GROUP_BORDER_CLEARANCE),
   )
-  const nonAncHits = count_hits(wire.points, nonAncGroups, (a, b, r) =>
-    segmentNearRectBorder(a, b, r, GROUP_BORDER_CLEARANCE),
-  )
-  const allBorderHits = count_hits(
-    wire.points,
-    env.allGroupRects,
-    (a, b, r) =>
-      segmentRidesRectBorder(a, b, r, ALL_GROUP_BORDER_CLEARANCE),
-  )
-  const borderHits = nonAncHits + allBorderHits
-  const segPillHits = count_hits(wire.points, peers.otherPills, (a, b, r) =>
-    segmentIntersectsRect(a, b, inflateRect(r, 2), 0),
+  const allBorderHits = isSmooth
+    ? 0
+    : count_seg_list_hits(segments, env.allGroupRects, (a, b, r) =>
+        segmentRidesRectBorder(a, b, r, ALL_GROUP_BORDER_CLEARANCE),
+      )
+  const borderHits = nonAncHits + allBorderHits + partBorderHits
+  const segPillHits = count_seg_list_hits(
+    segments,
+    peers.otherPills,
+    (a, b, r) => segmentIntersectsRect(a, b, inflateRect(r, 2), 0),
   )
   const pillHits =
     segPillHits +
@@ -465,12 +581,12 @@ function audit_single_wire(
       wire,
       peers.otherPills,
       peers.otherSegments,
+      env.partRects,
       env.labelObstacles,
     )
-  const collinearHits = count_collinear_overlaps(
-    wire.points,
-    peers.unrelatedSegments,
-  )
+  const collinearHits = isSmooth
+    ? 0
+    : count_collinear_overlaps(wire.points, peers.unrelatedSegments)
   const severity =
     partHits * WEIGHT_PART +
     chromeHits * WEIGHT_CHROME +
@@ -498,22 +614,38 @@ function collect_node_badges(parts: readonly PlannedPart[]): Rect[] {
   return out
 }
 
+function build_audit_part_map(
+  parts: readonly PlannedPart[],
+  groups: readonly PlannedPart[],
+): Map<string, PlannedPart> {
+  const map = new Map<string, PlannedPart>()
+  for (const g of groups) map.set(g.scopedId, g)
+  for (const p of parts) map.set(p.scopedId, p)
+  return map
+}
+
 function build_audit_env(
   parts: readonly PlannedPart[],
   groups: readonly PlannedPart[],
   ancestors: ReadonlyMap<string, ReadonlySet<string>>,
+  portLabels?: boolean,
 ): _AuditEnv {
   const chromeObstacles = collectChromeObstacles(parts, groups)
+  const portLabelObstacles = collectPortLabelObstacles(parts, portLabels)
   const nodeBadges = collect_node_badges(parts)
   const labelObstacles = [
     ...groups.flatMap(groupLabelObstacles),
     ...nodeBadges,
+    ...portLabelObstacles,
   ]
   return {
     parts,
+    partRects: parts.map((p) => p.rect),
+    partMap: build_audit_part_map(parts, groups),
     groups,
     ancestors,
     chromeObstacles,
+    portLabelObstacles,
     allGroupRects: groups.map((g) => g.rect),
     labelObstacles,
   }
@@ -521,10 +653,7 @@ function build_audit_env(
 
 function is_auditable_wire(wire: PlannedWire): boolean {
   return (
-    wire.curve !== 'smooth' &&
-    !wire.under &&
-    wire.points.length >= 2 &&
-    wire.ends[0] !== wire.ends[1]
+    !wire.under && wire.points.length >= 2 && wire.ends[0] !== wire.ends[1]
   )
 }
 
@@ -595,10 +724,37 @@ function skip_plan_wire_audit(
   return Boolean(extras.iso ?? extras.isSequence ?? extras.frames?.length)
 }
 
+function should_audit_risers(
+  wires: readonly PlannedWire[],
+  extras: SceneAuditExtras | undefined,
+): boolean {
+  return Boolean(extras?.iso) || wires.some((w) => Boolean(w.under))
+}
+
+function collect_riser_collisions(
+  wires: readonly PlannedWire[],
+  parts: readonly PlannedPart[],
+  extras: SceneAuditExtras | undefined,
+): RiserCollisionAudit[] {
+  return should_audit_risers(wires, extras)
+    ? auditIsoRisers(wires, parts)
+    : []
+}
+
+function collect_plan_wire_collisions(
+  wires: readonly PlannedWire[],
+  env: _AuditEnv,
+  extras: SceneAuditExtras | undefined,
+): WireCollisionAudit[] {
+  return skip_plan_wire_audit(extras) ? [] : audit_plan_wires(wires, env)
+}
+
 /**
- * Exhaustively audits all elements of a Lineform scene: orthogonal plan
- * wires and label pills, callout notes and engineering dimensions, and
- * sequence message wires/pills against combined fragment frames.
+ * Exhaustively audits all elements of a Lineform scene: orthogonal & smooth
+ * plan wires and label pills, port pin labels, callout notes and
+ * engineering dimensions, sequence message wires/pills against combined
+ * fragment frames, and isometric vertical risers against projected part
+ * text labels.
  */
 export function auditSceneCollisions(
   wires: readonly PlannedWire[],
@@ -608,10 +764,13 @@ export function auditSceneCollisions(
   extras?: SceneAuditExtras,
 ): SceneCollisionReport {
   const resolvedAnc = ancestors ?? infer_ancestors(parts, groups)
-  const env = build_audit_env(parts, groups, resolvedAnc)
-  const collidingWires = skip_plan_wire_audit(extras)
-    ? []
-    : audit_plan_wires(wires, env)
+  const env = build_audit_env(
+    parts,
+    groups,
+    resolvedAnc,
+    extras?.portLabels,
+  )
+  const collidingWires = collect_plan_wire_collisions(wires, env, extras)
   const annotationCollisions = extras
     ? auditAnnotations(parts, groups, wires, extras)
     : []
@@ -620,15 +779,18 @@ export function auditSceneCollisions(
     parts,
     extras?.frames,
   )
+  const riserCollisions = collect_riser_collisions(wires, parts, extras)
   const totalSeverity =
     sum_severities(collidingWires) +
     sum_severities(annotationCollisions) +
-    sum_severities(sequenceCollisions)
+    sum_severities(sequenceCollisions) +
+    sum_severities(riserCollisions)
   return {
     totalSeverity,
     collidingWires,
     annotationCollisions,
     sequenceCollisions,
+    riserCollisions,
   }
 }
 
@@ -673,6 +835,46 @@ function resolve_reroute_parts(
   return { fromPart, toPart, defaultEnds }
 }
 
+function try_reroute_smooth(
+  resolved: ResolvedWire,
+  existing: PlannedWire,
+  peers: _WirePeerGeometry,
+  env: _AuditEnv,
+  input: SolvePlanWiresInput,
+): PlannedWire | undefined {
+  const ends = resolve_reroute_parts(resolved, input)
+  if (!ends) return undefined
+  const { obstacles, nonEndpointParts, nonAncGroups } =
+    build_wire_obstacle_sets(resolved.from.nodeId, resolved.to.nodeId, env)
+  const chosen = selectBestSmoothCurve({
+    wire: resolved,
+    fromPart: ends.fromPart,
+    toPart: ends.toPart,
+    defaultEnds: ends.defaultEnds,
+    obstacles,
+    nonEndpointParts,
+    partRects: env.partRects,
+    nonAncGroups,
+    allGroups: env.allGroupRects,
+    chromeObstacles: env.chromeObstacles,
+    labelObstacles: env.labelObstacles,
+    placedSegments: peers.otherSegments,
+    placedPills: peers.otherPills,
+    sideUsage: peers.sideUsage,
+    usedSegments: peers.usedSegments,
+    parallelSlot: 0,
+    canonicalForward: resolved.from.nodeId <= resolved.to.nodeId,
+  })
+  const base: PlannedWire = {
+    ...existing,
+    points: chosen.points,
+    d: chosen.d,
+  }
+  return resolved.label && chosen.labelAt
+    ? { ...base, labelAt: chosen.labelAt }
+    : base
+}
+
 function try_reroute_slot(
   resolved: ResolvedWire,
   existing: PlannedWire,
@@ -681,19 +883,21 @@ function try_reroute_slot(
   env: _AuditEnv,
   input: SolvePlanWiresInput,
 ): PlannedWire | undefined {
+  if (existing.curve === 'smooth') {
+    return try_reroute_smooth(resolved, existing, peers, env, input)
+  }
   const ends = resolve_reroute_parts(resolved, input)
   if (!ends) return undefined
-  const { obstacles, nonAncGroups } = build_wire_obstacle_sets(
-    resolved.from.nodeId,
-    resolved.to.nodeId,
-    env,
-  )
+  const { obstacles, nonEndpointParts, nonAncGroups } =
+    build_wire_obstacle_sets(resolved.from.nodeId, resolved.to.nodeId, env)
   const chosen = selectBestMultiSideRoute({
     wire: resolved,
     fromPart: ends.fromPart,
     toPart: ends.toPart,
     defaultEnds: ends.defaultEnds,
     obstacles,
+    nonEndpointParts,
+    partRects: env.partRects,
     nonAncGroups,
     allGroups: env.allGroupRects,
     chromeObstacles: env.chromeObstacles,
@@ -922,6 +1126,32 @@ function reroute_if_improved(
   return best !== existing
 }
 
+function realign_single_smooth_pill(
+  wire: PlannedWire,
+  index: number,
+  wires: PlannedWire[],
+  env: _AuditEnv,
+): void {
+  if (wire.curve !== 'smooth' || !wire.label || wire.under) return
+  const peers = collect_peer_geometry(wires, index)
+  const nextAt = pickSmoothLabelPoint(
+    wire.points,
+    wire.label,
+    env.partRects,
+    env.labelObstacles,
+    peers.otherPills,
+    peers.otherSegments,
+  )
+  if (nextAt) wires[index] = { ...wire, labelAt: nextAt }
+}
+
+function realign_smooth_pills(wires: PlannedWire[], env: _AuditEnv): void {
+  for (let i = 0; i < wires.length; i += 1) {
+    const wire = wires[i]
+    if (wire) realign_single_smooth_pill(wire, i, wires, env)
+  }
+}
+
 function run_single_refinement_pass(
   wires: PlannedWire[],
   env: _AuditEnv,
@@ -932,6 +1162,9 @@ function run_single_refinement_pass(
     input.parts,
     input.groups,
     input.ancestors,
+    input.portLabels !== undefined
+      ? { portLabels: input.portLabels }
+      : undefined,
   )
   if (report.collidingWires.length === 0) return false
   let improved = false
@@ -943,22 +1176,31 @@ function run_single_refinement_pass(
 
 /**
  * Runs multi-pass global collision resolution + corridor label alignment on
- * orthogonal plan wires. Exits in O(W) when Pass 1 is already clean, and
- * otherwise iteratively rips up & reroutes colliding wires (up to 3
- * refinement passes) with strict monotonic severity improvement.
+ * orthogonal and smooth plan wires. Exits in O(W) when Pass 1 is already
+ * clean, and otherwise iteratively rips up & reroutes colliding wires (up
+ * to 3 refinement passes) with strict monotonic severity improvement.
  */
 export function solvePlanWireCollisions(
   input: SolvePlanWiresInput,
 ): PlannedWire[] {
   const partRects = input.parts.map((p) => p.rect)
-  const nodeBadges = collect_node_badges(input.parts)
-  const env = build_audit_env(input.parts, input.groups, input.ancestors)
+  const env = build_audit_env(
+    input.parts,
+    input.groups,
+    input.ancestors,
+    input.portLabels,
+  )
+  const extraCorridorObs = [
+    ...collect_node_badges(input.parts),
+    ...env.portLabelObstacles,
+  ]
   let current = alignCorridorLabels(
     input.wires,
     partRects,
     input.groups,
-    nodeBadges,
+    extraCorridorObs,
   )
+  realign_smooth_pills(current, env)
   for (let pass = 0; pass < MAX_REFINEMENT_PASSES; pass += 1) {
     const improved = run_single_refinement_pass(current, env, input)
     if (!improved) break
@@ -966,8 +1208,9 @@ export function solvePlanWireCollisions(
       current,
       partRects,
       input.groups,
-      nodeBadges,
+      extraCorridorObs,
     )
+    realign_smooth_pills(current, env)
   }
   return current
 }

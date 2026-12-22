@@ -16,11 +16,13 @@ import type {
 
 import { routeAStar } from './astar'
 import {
+  PART_BORDER_CLEARANCE,
   distance,
   inflateRect,
   rectsOverlap,
   segmentIntersectsRect,
   segmentNearRectBorder,
+  segmentRidesPartBorder,
   segmentRidesRectBorder,
   segmentsCross,
   sideNormal,
@@ -39,6 +41,7 @@ const PARALLEL_CHANNEL_STEP = 14
 const ASYM_STUB_PX = 18
 
 const SCORE_OBSTACLE = 100_000
+const SCORE_PART_BORDER = 80_000
 const SCORE_CHROME = 60_000
 const SCORE_GROUP_BORDER = 50_000
 const SCORE_CROSSING = 5_000
@@ -64,6 +67,8 @@ export interface CandidateRouteContext {
   readonly toPart: PlannedPart
   readonly defaultEnds: ResolvedWireEnds
   readonly obstacles: readonly Rect[]
+  readonly nonEndpointParts?: readonly Rect[]
+  readonly partRects?: readonly Rect[]
   readonly nonAncGroups: readonly Rect[]
   readonly allGroups: readonly Rect[]
   readonly chromeObstacles?: readonly Rect[]
@@ -732,6 +737,39 @@ function pill_hits_any_group_or_wire(
   )
 }
 
+function pill_hits_any_part(
+  pill: Rect,
+  partRects: readonly Rect[] | undefined,
+): boolean {
+  if (!partRects?.length) return false
+  return partRects.some((r) => rectsOverlap(pill, inflateRect(r, 1), 0))
+}
+
+function is_pill_obstructed(
+  pill: Rect,
+  labelAt: Point,
+  points: readonly Point[],
+  allGroups: readonly Rect[],
+  groupObstacles: readonly Rect[] | undefined,
+  placedSegments: readonly (readonly [Point, Point])[],
+  partRects: readonly Rect[] | undefined,
+): boolean {
+  const padded = inflateRect(pill, 2)
+  if (pill_hits_any_part(pill, partRects)) return true
+  if (
+    pill_hits_any_group_or_wire(
+      pill,
+      padded,
+      allGroups,
+      groupObstacles,
+      placedSegments,
+    )
+  ) {
+    return true
+  }
+  return pill_hits_own_other_segment(padded, labelAt, points)
+}
+
 function label_obstruction_penalty(
   points: readonly Point[],
   labelAt: Point | undefined,
@@ -739,19 +777,21 @@ function label_obstruction_penalty(
   allGroups: readonly Rect[],
   groupObstacles: readonly Rect[] | undefined,
   placedSegments: readonly (readonly [Point, Point])[],
+  partRects: readonly Rect[] | undefined,
 ): number {
   if (!label || !labelAt) return 0
   const pill = wirePillRect(labelAt, label)
-  const padded = inflateRect(pill, 2)
-  const blocked =
-    pill_hits_any_group_or_wire(
-      pill,
-      padded,
-      allGroups,
-      groupObstacles,
-      placedSegments,
-    ) || pill_hits_own_other_segment(padded, labelAt, points)
-  return blocked ? SCORE_LABEL_OBSTRUCTED : 0
+  return is_pill_obstructed(
+    pill,
+    labelAt,
+    points,
+    allGroups,
+    groupObstacles,
+    placedSegments,
+    partRects,
+  )
+    ? SCORE_LABEL_OBSTRUCTED
+    : 0
 }
 
 function is_corridor_vertical_segment(
@@ -868,6 +908,30 @@ function build_chosen_route(
     : { points, startSide, endSide, start, end }
 }
 
+function count_part_border_hits(
+  points: readonly Point[],
+  nonEndpointParts: readonly Rect[] | undefined,
+): number {
+  if (!nonEndpointParts?.length) return 0
+  return count_segment_rect_hits(points, nonEndpointParts, (a, b, r) =>
+    segmentRidesPartBorder(a, b, r, PART_BORDER_CLEARANCE),
+  )
+}
+
+function is_clean_poly_hits(
+  obsHits: number,
+  partBorderHits: number,
+  chromeHits: number,
+  grpHits: number,
+): boolean {
+  return (
+    obsHits === 0 &&
+    partBorderHits === 0 &&
+    chromeHits === 0 &&
+    grpHits === 0
+  )
+}
+
 function score_polyline(
   points: readonly Point[],
   startSide: Side,
@@ -880,6 +944,10 @@ function score_polyline(
     points,
     ctx.obstacles,
     (a, b, r) => segmentIntersectsRect(a, b, r, 0.5),
+  )
+  const partBorderHits = count_part_border_hits(
+    points,
+    ctx.nonEndpointParts,
   )
   const chromeHits = count_chrome_hits(points, ctx.chromeObstacles)
   const nonAncHits = count_segment_rect_hits(
@@ -909,12 +977,14 @@ function score_polyline(
     ctx.allGroups,
     ctx.groupLabelObstacles,
     ctx.placedSegments,
+    ctx.partRects,
   )
   const defaultPenalty = is_default_side_pair(ctx, startSide, endSide)
     ? 0
     : SCORE_NON_DEFAULT
   const score =
     obsHits * SCORE_OBSTACLE +
+    partBorderHits * SCORE_PART_BORDER +
     chromeHits * SCORE_CHROME +
     grpHits * SCORE_GROUP_BORDER +
     crossings * SCORE_CROSSING +
@@ -929,7 +999,12 @@ function score_polyline(
     rightward_vertical_entry_penalty(ctx, startSide, endSide) +
     fanned_fork_break_penalty(ctx, startSide) +
     defaultPenalty
-  const clean = obsHits === 0 && chromeHits === 0 && grpHits === 0
+  const clean = is_clean_poly_hits(
+    obsHits,
+    partBorderHits,
+    chromeHits,
+    grpHits,
+  )
   return {
     route: build_chosen_route(
       points,
@@ -951,12 +1026,27 @@ function score_polyline(
   }
 }
 
+function secondary_facing_side(
+  selfRect: Rect,
+  peerRect: Rect,
+  defaultSide: Side,
+): Side {
+  const dx = peerRect.x + peerRect.w / 2 - (selfRect.x + selfRect.w / 2)
+  const dy = peerRect.y + peerRect.h / 2 - (selfRect.y + selfRect.h / 2)
+  if (is_horizontal(defaultSide)) return dy >= 0 ? 's' : 'n'
+  return dx >= 0 ? 'e' : 'w'
+}
+
 function candidate_sides_for(
   ref: EndpointRef,
   defaultSide: Side,
+  selfRect: Rect,
+  peerRect: Rect,
 ): readonly Side[] {
   if (ref.side || ref.portId) return [defaultSide]
-  return [defaultSide, ...ALL_SIDES.filter((s) => s !== defaultSide)]
+  const second = secondary_facing_side(selfRect, peerRect, defaultSide)
+  const rest = ALL_SIDES.filter((s) => s !== defaultSide && s !== second)
+  return [defaultSide, second, ...rest]
 }
 
 function resolve_candidate_end(
@@ -1490,8 +1580,15 @@ export function selectBestMultiSideRoute(
   const sSides = candidate_sides_for(
     ctx.wire.from,
     ctx.defaultEnds.from.side,
+    ctx.fromPart.rect,
+    ctx.toPart.rect,
   )
-  const eSides = candidate_sides_for(ctx.wire.to, ctx.defaultEnds.to.side)
+  const eSides = candidate_sides_for(
+    ctx.wire.to,
+    ctx.defaultEnds.to.side,
+    ctx.toPart.rect,
+    ctx.fromPart.rect,
+  )
   const firstFast = evaluate_pair_fast(sSides[0]!, eSides[0]!, ctx)
   if (is_ideal_short_circuit(firstFast)) return firstFast!.route
   const { bestClean, bestAny } = scan_fast_side_grid(

@@ -8,6 +8,7 @@ import type {
   PlannedMark,
   PlannedNote,
   PlannedPart,
+  PlannedPort,
   PlannedSequenceFrame,
   Point,
   Rect,
@@ -90,6 +91,41 @@ export function isoPlaneTransform(z: number, origin: Point): string {
   const c = round(COS)
   const s = round(SIN)
   return `translate(${round(ox)} ${round(oy)}) matrix(${c} ${s} ${-c} ${s} 0 0)`
+}
+
+const PLANE_TRANSLATE_RE =
+  /translate\(\s*([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s*\)/
+
+function parse_plane_origin(plane: string | undefined): Point | undefined {
+  if (!plane) return undefined
+  const m = PLANE_TRANSLATE_RE.exec(plane)
+  if (!m?.[1] || !m[2]) return undefined
+  return [Number(m[1]), Number(m[2])]
+}
+
+function project_plane_pt(lx: number, ly: number, originPx: Point): Point {
+  return [originPx[0] + (lx - ly) * COS, originPx[1] + (lx + ly) * SIN]
+}
+
+/**
+ * Computes the screen-space bounding box of an isometric part directly from
+ * its final `part.plane` transform (accurate both before and after
+ * `fitSceneBounds`, without needing the scene `origin`).
+ */
+export function isoScreenRectFromPlane(
+  part: PlannedPart,
+): Rect | undefined {
+  const originPx = parse_plane_origin(part.plane)
+  if (!originPx) return undefined
+  const { x, y, w, h } = part.rect
+  const corners = [
+    project_plane_pt(x, y, originPx),
+    project_plane_pt(x + w, y, originPx),
+    project_plane_pt(x, y + h, originPx),
+    project_plane_pt(x + w, y + h, originPx),
+  ]
+  const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
+  return points_bounding_rect(corners, part.drop ?? 0, liftPx)
 }
 
 /**
@@ -503,6 +539,123 @@ export function badgeWidthPx(label: string): number {
 export const GROUP_BORDER_BAND_PX = 10
 
 /**
+ * Default clearance (in SVG pixels) required between orthogonal wire
+ * segments and non-endpoint part borders so wires never ride flush along a
+ * node edge.
+ */
+export const PART_BORDER_CLEARANCE = 4
+
+const MAX_AUTO_PORT_LABEL_LEN = 14
+const PORT_PIN_HALF_PX = 3
+const PORT_LABEL_H = 12
+
+function resolve_port_label_text(
+  port: PlannedPort,
+  showLabels: boolean,
+): string | undefined {
+  if (!showLabels) return undefined
+  if (port.label) return port.label
+  return port.id.length > 0 && port.id.length <= MAX_AUTO_PORT_LABEL_LEN
+    ? port.id
+    : undefined
+}
+
+/**
+ * Computes the bounding rectangle of a port pin dot (`r = 2.6px`).
+ */
+export function portPinRect(port: PlannedPort): Rect {
+  const [px, py] = port.at
+  return {
+    x: px - PORT_PIN_HALF_PX,
+    y: py - PORT_PIN_HALF_PX,
+    w: PORT_PIN_HALF_PX * 2,
+    h: PORT_PIN_HALF_PX * 2,
+  }
+}
+
+function port_label_rect_for_side(
+  side: Side,
+  px: number,
+  py: number,
+  w: number,
+): Rect {
+  const h = PORT_LABEL_H
+  const table: Record<Side, Rect> = {
+    e: { x: px + 2, y: py - 13, w, h },
+    w: { x: px - 2 - w, y: py - 13, w, h },
+    n: { x: px + 3, y: py - 11, w, h },
+    s: { x: px + 3, y: py + 1, w, h },
+  }
+  return table[side]
+}
+
+/**
+ * Computes the rendered bounding rectangle of a port pin's monospace text
+ * label (`.lf-port-label`, `9px` mono) matching `svg/shapes.ts` layout.
+ */
+export function portLabelRect(
+  port: PlannedPort,
+  showLabels = true,
+): Rect | undefined {
+  const text = resolve_port_label_text(port, showLabels)
+  if (!text) return undefined
+  const [px, py] = port.at
+  const w = Math.ceil(estimateTextWidthPx(text, 9, true) * 1.06) + 4
+  return port_label_rect_for_side(port.side, px, py, w)
+}
+
+function should_show_part_port_labels(
+  part: PlannedPart,
+  scenePortLabels: boolean | undefined,
+): boolean {
+  return (
+    scenePortLabels !== false &&
+    part.portLabels !== false &&
+    part.shape !== 'record'
+  )
+}
+
+/**
+ * Collects bounding rectangles for every declared port pin dot in `parts`.
+ */
+export function collectPortPinObstacles(
+  parts: readonly PlannedPart[],
+): Rect[] {
+  const out: Rect[] = []
+  for (const part of parts) {
+    for (const port of part.ports) out.push(portPinRect(port))
+  }
+  return out
+}
+
+function append_part_port_labels(
+  part: PlannedPart,
+  scenePortLabels: boolean | undefined,
+  out: Rect[],
+): void {
+  if (!should_show_part_port_labels(part, scenePortLabels)) return
+  for (const port of part.ports) {
+    const rect = portLabelRect(port, true)
+    if (rect) out.push(rect)
+  }
+}
+
+/**
+ * Collects rendered text bounding rectangles for every visible port pin
+ * label across `parts`.
+ */
+export function collectPortLabelObstacles(
+  parts: readonly PlannedPart[],
+  scenePortLabels?: boolean,
+): Rect[] {
+  const out: Rect[] = []
+  for (const part of parts) {
+    append_part_port_labels(part, scenePortLabels, out)
+  }
+  return out
+}
+
+/**
  * Estimates the bounding rectangle of a centered wire label pill at
  * `point`.
  */
@@ -602,9 +755,12 @@ export function dimLineBandRect(dim: PlannedDim): Rect {
   }
 }
 
+const NOTE_BADGE_RADIUS = 6
+
 /**
  * Computes the bounding rectangle of a callout note's badge circle and text
- * label anchored at `anchor`.
+ * label anchored at `anchor`. Numbered callouts center their `r = 6` circle
+ * directly at `anchor` with text starting at `anchor ± 12`.
  */
 export function noteContentRect(
   anchor: Point,
@@ -612,10 +768,16 @@ export function noteContentRect(
   flip: boolean,
   n?: string,
 ): Rect {
-  const lead = n ? 23 : 6
   const textW = Math.ceil(estimateTextWidthPx(text, 12.5, false) * 1.06)
-  const w = Math.max(36, lead + textW + 6)
   const h = 20
+  if (n) {
+    const r = NOTE_BADGE_RADIUS
+    const extent = Math.max(30, 12 + textW + 6)
+    const w = r + extent
+    const x = flip ? anchor[0] - extent : anchor[0] - r
+    return { x, y: anchor[1] - h / 2, w, h }
+  }
+  const w = Math.max(36, 6 + textW + 6)
   const x = flip ? anchor[0] - w : anchor[0]
   return { x, y: anchor[1] - h / 2, w, h }
 }
@@ -844,6 +1006,66 @@ export function segmentRidesRectBorder(
     return horizontal_rides_rect_border(a, b, rect, clearance)
   }
   return false
+}
+
+function vertical_rides_part_edge(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  clearance: number,
+): boolean {
+  if (!is_near_either_edge(a[0], rect.x, rect.x + rect.w, clearance)) {
+    return false
+  }
+  return ranges_overlap(a[1], b[1], rect.y, rect.y + rect.h, 0.5)
+}
+
+function horizontal_rides_part_edge(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  clearance: number,
+): boolean {
+  if (!is_near_either_edge(a[1], rect.y, rect.y + rect.h, clearance)) {
+    return false
+  }
+  return ranges_overlap(a[0], b[0], rect.x, rect.x + rect.w, 0.5)
+}
+
+/**
+ * Returns `true` when an orthogonal segment `a -> b` runs parallel within
+ * `clearance` pixels of any edge of a part body `rect` while strictly
+ * overlapping that edge's interior span (preventing border-riding without
+ * false-positiving on perpendicular exits from nearby sibling bars).
+ */
+export function segmentRidesPartBorder(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  clearance = PART_BORDER_CLEARANCE,
+): boolean {
+  if (Math.abs(a[0] - b[0]) <= 0.5) {
+    return vertical_rides_part_edge(a, b, rect, clearance)
+  }
+  if (Math.abs(a[1] - b[1]) <= 0.5) {
+    return horizontal_rides_part_edge(a, b, rect, clearance)
+  }
+  return false
+}
+
+/**
+ * Returns `true` when a group (such as a `lanes` overlay `region`)
+ * spatially overlaps either wire endpoint rectangle and therefore must not
+ * act as an impenetrable non-ancestor obstacle blocking connections to its
+ * enclosed parts.
+ */
+export function groupEnclosesEndpoint(
+  groupRect: Rect,
+  fromRect: Rect | undefined,
+  toRect: Rect | undefined,
+): boolean {
+  if (fromRect && rectsOverlap(groupRect, fromRect, 0.5)) return true
+  return Boolean(toRect && rectsOverlap(groupRect, toRect, 0.5))
 }
 
 function orient_2d(a: Point, b: Point, c: Point): number {

@@ -7,9 +7,12 @@
 import type { PlannedPart, Point, Rect, ResolvedWire, Side } from '#src/ir'
 
 import {
+  PART_BORDER_CLEARANCE,
+  groupEnclosesEndpoint,
   inflateRect,
   segmentIntersectsRect,
   segmentNearRectBorder,
+  segmentRidesPartBorder,
   segmentRidesRectBorder,
   sidePoint,
   simplifyPolyline,
@@ -524,15 +527,32 @@ function collect_part_obstacles(
   return out
 }
 
+function is_blocking_group(
+  group: PlannedPart,
+  fromId: string,
+  toId: string,
+  fromRect: Rect | undefined,
+  toRect: Rect | undefined,
+  ancestors: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean {
+  if (is_excluded_group(group.scopedId, fromId, toId, ancestors)) {
+    return false
+  }
+  return !groupEnclosesEndpoint(group.rect, fromRect, toRect)
+}
+
 function collect_non_ancestor_groups(
   groups: readonly PlannedPart[],
   fromId: string,
   toId: string,
+  partMap: ReadonlyMap<string, PlannedPart>,
   ancestors: ReadonlyMap<string, ReadonlySet<string>>,
 ): Rect[] {
+  const fromRect = partMap.get(fromId)?.rect
+  const toRect = partMap.get(toId)?.rect
   const out: Rect[] = []
   for (const g of groups) {
-    if (!is_excluded_group(g.scopedId, fromId, toId, ancestors)) {
+    if (is_blocking_group(g, fromId, toId, fromRect, toRect, ancestors)) {
       out.push(g.rect)
     }
   }
@@ -542,20 +562,23 @@ function collect_non_ancestor_groups(
 function wire_obstacles(
   wire: ResolvedWire,
   input: SharedTrunkInput,
-): { readonly obstacles: Rect[]; readonly nonAncGroups: Rect[] } {
+): {
+  readonly obstacles: Rect[]
+  readonly nonEndpointParts: Rect[]
+  readonly nonAncGroups: Rect[]
+} {
   const fromId = wire.from.nodeId
   const toId = wire.to.nodeId
+  const nonEndpointParts = collect_part_obstacles(input.parts, fromId, toId)
   const nonAncGroups = collect_non_ancestor_groups(
     input.groups,
     fromId,
     toId,
+    input.partMap,
     input.ancestors,
   )
-  const obstacles = [
-    ...collect_part_obstacles(input.parts, fromId, toId),
-    ...nonAncGroups,
-  ]
-  return { obstacles, nonAncGroups }
+  const obstacles = [...nonEndpointParts, ...nonAncGroups]
+  return { obstacles, nonEndpointParts, nonAncGroups }
 }
 
 function segment_hits_chrome_or_parts(
@@ -576,11 +599,19 @@ function segment_is_clear(
   a: Point,
   b: Point,
   obstacles: readonly Rect[],
+  nonEndpointParts: readonly Rect[],
   nonAncGroups: readonly Rect[],
   allGroups: readonly Rect[],
   chrome: readonly Rect[],
 ): boolean {
   if (segment_hits_chrome_or_parts(a, b, obstacles, chrome)) return false
+  if (
+    nonEndpointParts.some((r) =>
+      segmentRidesPartBorder(a, b, r, PART_BORDER_CLEARANCE),
+    )
+  ) {
+    return false
+  }
   if (
     nonAncGroups.some((r) =>
       segmentNearRectBorder(a, b, r, GROUP_BORDER_CLEARANCE),
@@ -599,7 +630,10 @@ function polyline_is_clear(
   allGroups: readonly Rect[],
   input: SharedTrunkInput,
 ): boolean {
-  const { obstacles, nonAncGroups } = wire_obstacles(wire, input)
+  const { obstacles, nonEndpointParts, nonAncGroups } = wire_obstacles(
+    wire,
+    input,
+  )
   for (let i = 0; i < points.length - 1; i += 1) {
     const a = points[i]
     const b = points[i + 1]
@@ -610,6 +644,7 @@ function polyline_is_clear(
         a,
         b,
         obstacles,
+        nonEndpointParts,
         nonAncGroups,
         allGroups,
         input.chromeObstacles,

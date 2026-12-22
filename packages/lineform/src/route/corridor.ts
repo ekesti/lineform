@@ -9,6 +9,7 @@
 
 import type { PlannedPart, PlannedWire, Point, Rect } from '#src/ir'
 
+import { sampleWireSegments } from './curves'
 import {
   groupLabelObstacles,
   inflateRect,
@@ -115,15 +116,10 @@ function collect_wire_segments(
   wireIndex: number,
   out: _WireSegment[],
 ): void {
-  if (wire.curve === 'smooth') return
-  for (let i = 0; i < wire.points.length - 1; i += 1) {
-    push_segment_if_valid(
-      wire.points[i],
-      wire.points[i + 1],
-      wireIndex,
-      i,
-      out,
-    )
+  const segs = sampleWireSegments(wire)
+  for (let i = 0; i < segs.length; i += 1) {
+    const seg = segs[i]
+    if (seg) push_segment_if_valid(seg[0], seg[1], wireIndex, i, out)
   }
 }
 

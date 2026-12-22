@@ -77,6 +77,7 @@ export interface SceneAuditExtras {
   readonly origin?: Point
   readonly isSequence?: boolean
   readonly iso?: boolean
+  readonly portLabels?: boolean
 }
 
 function count_rect_hits(
@@ -153,6 +154,7 @@ function audit_single_note(
   const boxTargets: Rect[] = [
     ...obs.partRects,
     ...obs.chromeRects,
+    ...obs.portLabels,
     ...obs.groupBorderBands,
     ...obs.wirePills,
     ...obs.frameChrome,
@@ -221,6 +223,7 @@ function audit_single_dim(
   const labelTargets: Rect[] = [
     ...obs.partRects,
     ...obs.chromeRects,
+    ...obs.portLabels,
     ...obs.wirePills,
     ...obs.noteRects,
     ...obs.externalLabels,
@@ -286,6 +289,9 @@ function build_audit_obstacles(
     notes,
     ...(extras.frames ? { frames: extras.frames } : {}),
     ...(extras.marks ? { marks: extras.marks } : {}),
+    ...(extras.portLabels !== undefined
+      ? { portLabels: extras.portLabels }
+      : {}),
     origin,
   })
 }
@@ -450,6 +456,7 @@ export interface SolveAttachmentsInput {
   readonly marks: readonly PlannedMark[]
   readonly partMap: ReadonlyMap<string, PlannedPart>
   readonly origin: Point
+  readonly portLabels?: boolean
 }
 
 function build_attach_ctx(
@@ -465,6 +472,9 @@ function build_attach_ctx(
     notes,
     ...(input.frames ? { frames: input.frames } : {}),
     marks: input.marks,
+    ...(input.portLabels !== undefined
+      ? { portLabels: input.portLabels }
+      : {}),
     origin: input.origin,
   })
   return {

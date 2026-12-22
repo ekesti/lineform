@@ -15,12 +15,18 @@ import type {
 
 import { routeAStar, segmentKey } from './astar'
 import { buildFastPolylines, selectBestMultiSideRoute } from './candidates'
-import { buildSelfLoop, buildSmoothCurve, pickSelfLoopSide } from './curves'
+import {
+  buildSelfLoop,
+  pickSelfLoopSide,
+  sampleWireSegments,
+} from './curves'
 import {
   UNIT,
   collectChromeObstacles,
+  collectPortLabelObstacles,
   distance,
   formatPoint,
+  groupEnclosesEndpoint,
   groupLabelObstacles,
   inflateRect,
   isoPoint,
@@ -37,6 +43,7 @@ import {
 import type { EndpointPosition, ResolvedWireEnds } from './ports'
 import { pick_upper_part, planRiser } from './riser'
 import type { PlacedRiser } from './riser'
+import { selectBestSmoothCurve } from './smooth-route'
 import { solvePlanWireCollisions } from './solver'
 import { computeSharedTrunks } from './trunk'
 import type { SharedTrunkPlan } from './trunk'
@@ -202,6 +209,16 @@ function pill_hits_groups(
   return false
 }
 
+function pill_hits_extra_rects(
+  pill: Rect,
+  extraObstacles: readonly Rect[],
+): boolean {
+  for (const obs of extraObstacles) {
+    if (rectsOverlap(pill, obs, 0)) return true
+  }
+  return false
+}
+
 interface _LabelEvalContext {
   readonly points: readonly Point[]
   readonly segIndex: number
@@ -210,6 +227,7 @@ interface _LabelEvalContext {
   readonly groups: readonly PlannedPart[]
   readonly placedPills: readonly Rect[]
   readonly otherSegments: readonly (readonly [Point, Point])[]
+  readonly extraObstacles: readonly Rect[]
 }
 
 function pill_hits_other_segments(
@@ -258,11 +276,21 @@ function pill_hits_wire_geometry(
   )
 }
 
+function pill_hits_chrome_or_group(
+  pill: Rect,
+  ctx: _LabelEvalContext,
+): boolean {
+  return (
+    pill_hits_groups(pill, ctx.groups) ||
+    pill_hits_extra_rects(pill, ctx.extraObstacles)
+  )
+}
+
 function score_label_tier(point: Point, ctx: _LabelEvalContext): number {
   const pill = wirePillRect(point, ctx.label)
   if (pill_hits_parts(pill, ctx.obstacles)) return 0
   if (pill_hits_existing_pills(pill, ctx.placedPills)) return 1
-  if (pill_hits_groups(pill, ctx.groups)) return 2
+  if (pill_hits_chrome_or_group(pill, ctx)) return 2
   return pill_hits_wire_geometry(pill, ctx) ? 3 : 4
 }
 
@@ -333,36 +361,62 @@ function scan_label_segments(
  * box clears all parts, existing pills, group borders, and other wire
  * segments.
  */
+function or_empty<T>(items: readonly T[] | undefined): readonly T[] {
+  return items ?? []
+}
+
+function build_label_eval_base(
+  points: readonly Point[],
+  obstacles: readonly Rect[],
+  label: string | undefined,
+  groups: readonly PlannedPart[] | undefined,
+  placedPills: readonly Rect[] | undefined,
+  otherSegments: readonly (readonly [Point, Point])[] | undefined,
+  extraObstacles: readonly Rect[] | undefined,
+): Omit<_LabelEvalContext, 'segIndex'> {
+  return {
+    points,
+    label,
+    obstacles,
+    groups: or_empty(groups),
+    placedPills: or_empty(placedPills),
+    otherSegments: or_empty(otherSegments),
+    extraObstacles: or_empty(extraObstacles),
+  }
+}
+
 export function pickLabelPoint(
   points: readonly Point[],
   obstacles: readonly Rect[],
   label?: string,
-  groups: readonly PlannedPart[] = [],
-  placedPills: readonly Rect[] = [],
-  otherSegments: readonly (readonly [Point, Point])[] = [],
+  groups?: readonly PlannedPart[],
+  placedPills?: readonly Rect[],
+  otherSegments?: readonly (readonly [Point, Point])[],
+  extraObstacles?: readonly Rect[],
 ): Point | undefined {
-  return scan_label_segments({
-    points,
-    label,
-    obstacles,
-    groups,
-    placedPills,
-    otherSegments,
-  })?.point
+  return scan_label_segments(
+    build_label_eval_base(
+      points,
+      obstacles,
+      label,
+      groups,
+      placedPills,
+      otherSegments,
+      extraObstacles,
+    ),
+  )?.point
 }
 
 function record_used_segments(
   points: readonly Point[],
+  curve: ResolvedWire['curve'],
   used: Set<string>,
   placedSegments: (readonly [Point, Point])[],
 ): void {
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const a = points[i]
-    const b = points[i + 1]
-    if (a && b) {
-      used.add(segmentKey(a, b))
-      placedSegments.push([a, b])
-    }
+  const segs = sampleWireSegments({ points, ...(curve ? { curve } : {}) })
+  for (const [a, b] of segs) {
+    used.add(segmentKey(a, b))
+    placedSegments.push([a, b])
   }
 }
 
@@ -379,6 +433,7 @@ export interface PlanWiresContext {
   readonly iso: boolean
   readonly origin: Point
   readonly sequenceWireRoutes?: ReadonlyMap<string, SequenceWireRoute>
+  readonly portLabels?: boolean
 }
 
 interface _RoutingState {
@@ -479,27 +534,85 @@ function is_excluded_group(
   return is_ancestor_of_either(groupId, fromId, toId, ancestors)
 }
 
-function build_wire_obstacles(
+function collect_part_wire_obstacles(
   fromId: string,
   toId: string,
   ctx: PlanWiresContext,
-): { obstacles: Rect[]; nonAncGroups: Rect[] } {
-  const obstacles: Rect[] = []
-  const nonAncGroups: Rect[] = []
+  obstacles: Rect[],
+  nonEndpointParts: Rect[],
+): void {
   for (const part of ctx.parts) {
-    if (
-      !is_ancestor_of_either(part.scopedId, fromId, toId, ctx.ancestors)
-    ) {
-      obstacles.push(part.rect)
+    if (is_ancestor_of_either(part.scopedId, fromId, toId, ctx.ancestors)) {
+      continue
+    }
+    obstacles.push(part.rect)
+    if (part.scopedId !== fromId && part.scopedId !== toId) {
+      nonEndpointParts.push(part.rect)
     }
   }
+}
+
+function is_blocking_group(
+  group: PlannedPart,
+  fromId: string,
+  toId: string,
+  fromRect: Rect | undefined,
+  toRect: Rect | undefined,
+  ancestors: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean {
+  if (is_excluded_group(group.scopedId, fromId, toId, ancestors)) {
+    return false
+  }
+  return !groupEnclosesEndpoint(group.rect, fromRect, toRect)
+}
+
+function collect_group_wire_obstacles(
+  fromId: string,
+  toId: string,
+  ctx: PlanWiresContext,
+  obstacles: Rect[],
+  nonAncGroups: Rect[],
+): void {
+  const fromRect = ctx.partMap.get(fromId)?.rect
+  const toRect = ctx.partMap.get(toId)?.rect
   for (const group of ctx.groups) {
-    if (!is_excluded_group(group.scopedId, fromId, toId, ctx.ancestors)) {
+    if (
+      is_blocking_group(
+        group,
+        fromId,
+        toId,
+        fromRect,
+        toRect,
+        ctx.ancestors,
+      )
+    ) {
       obstacles.push(group.rect)
       nonAncGroups.push(group.rect)
     }
   }
-  return { obstacles, nonAncGroups }
+}
+
+function build_wire_obstacles(
+  fromId: string,
+  toId: string,
+  ctx: PlanWiresContext,
+): {
+  obstacles: Rect[]
+  nonEndpointParts: Rect[]
+  nonAncGroups: Rect[]
+} {
+  const obstacles: Rect[] = []
+  const nonEndpointParts: Rect[] = []
+  const nonAncGroups: Rect[] = []
+  collect_part_wire_obstacles(
+    fromId,
+    toId,
+    ctx,
+    obstacles,
+    nonEndpointParts,
+  )
+  collect_group_wire_obstacles(fromId, toId, ctx, obstacles, nonAncGroups)
+  return { obstacles, nonEndpointParts, nonAncGroups }
 }
 
 function find_enclosing_plate(
@@ -692,6 +805,7 @@ function plan_self_loop_wire(
   bump_side_usage(state.sideUsage, part.scopedId, side)
   record_used_segments(
     loop.points,
+    wire.curve,
     state.usedSegments,
     state.placedSegments,
   )
@@ -722,7 +836,12 @@ function plan_explicit_via_wire(
   bump_side_usage(state.sideUsage, wire.from.nodeId, ends.from.side)
   bump_side_usage(state.sideUsage, wire.to.nodeId, ends.to.side)
   const prevSegments = [...state.placedSegments]
-  record_used_segments(points, state.usedSegments, state.placedSegments)
+  record_used_segments(
+    points,
+    wire.curve,
+    state.usedSegments,
+    state.placedSegments,
+  )
   const labelAt = pickLabelPoint(
     points,
     partRects,
@@ -730,6 +849,7 @@ function plan_explicit_via_wire(
     groups,
     state.placedPills,
     prevSegments,
+    state.groupLabelObstacles,
   )
   if (wire.label && labelAt) {
     state.placedPills.push(wirePillRect(labelAt, wire.label))
@@ -757,7 +877,12 @@ function finalize_planned_wire(
 ): PlannedWire {
   bump_side_usage(state.sideUsage, wire.from.nodeId, startSide)
   bump_side_usage(state.sideUsage, wire.to.nodeId, endSide)
-  record_used_segments(points, state.usedSegments, state.placedSegments)
+  record_used_segments(
+    points,
+    wire.curve,
+    state.usedSegments,
+    state.placedSegments,
+  )
   if (wire.label && labelAt) {
     state.placedPills.push(wirePillRect(labelAt, wire.label))
   }
@@ -773,17 +898,78 @@ function finalize_planned_wire(
   return attach_wire_optionals(base, wire, labelAt)
 }
 
+function build_routed_smooth_wire(
+  wire: ResolvedWire,
+  fromPart: PlannedPart,
+  toPart: PlannedPart,
+  ends: ResolvedWireEnds,
+  obstacles: readonly Rect[],
+  nonEndpointParts: readonly Rect[],
+  nonAncGroups: readonly Rect[],
+  ctx: PlanWiresContext,
+  partRects: readonly Rect[],
+  state: _RoutingState,
+): PlannedWire {
+  const pMeta = state.parallelMeta.get(wire.id) ?? {
+    slot: 0,
+    canonicalForward: true,
+  }
+  const chosen = selectBestSmoothCurve({
+    wire,
+    fromPart,
+    toPart,
+    defaultEnds: ends,
+    obstacles,
+    nonEndpointParts,
+    partRects,
+    nonAncGroups,
+    allGroups: ctx.groups.map((g) => g.rect),
+    chromeObstacles: state.chromeObstacles,
+    labelObstacles: state.groupLabelObstacles,
+    placedSegments: state.placedSegments,
+    placedPills: state.placedPills,
+    sideUsage: state.sideUsage,
+    usedSegments: state.usedSegments,
+    parallelSlot: pMeta.slot,
+    canonicalForward: pMeta.canonicalForward,
+  })
+  return finalize_planned_wire(
+    wire,
+    chosen.points,
+    chosen.d,
+    chosen.labelAt,
+    chosen.startSide,
+    chosen.endSide,
+    state,
+  )
+}
+
 function build_routed_multi_side_wire(
   wire: ResolvedWire,
   fromPart: PlannedPart,
   toPart: PlannedPart,
   ends: ResolvedWireEnds,
   obstacles: readonly Rect[],
+  nonEndpointParts: readonly Rect[],
   nonAncGroups: readonly Rect[],
   ctx: PlanWiresContext,
   partRects: readonly Rect[],
   state: _RoutingState,
 ): PlannedWire {
+  if (wire.curve === 'smooth') {
+    return build_routed_smooth_wire(
+      wire,
+      fromPart,
+      toPart,
+      ends,
+      obstacles,
+      nonEndpointParts,
+      nonAncGroups,
+      ctx,
+      partRects,
+      state,
+    )
+  }
   const pMeta = state.parallelMeta.get(wire.id) ?? {
     slot: 0,
     canonicalForward: true,
@@ -796,6 +982,7 @@ function build_routed_multi_side_wire(
       ctx.groups,
       state.placedPills,
       state.placedSegments,
+      state.groupLabelObstacles,
     )
   const chosen = selectBestMultiSideRoute({
     wire,
@@ -803,6 +990,8 @@ function build_routed_multi_side_wire(
     toPart,
     defaultEnds: ends,
     obstacles,
+    nonEndpointParts,
+    partRects,
     nonAncGroups,
     allGroups: ctx.groups.map((g) => g.rect),
     chromeObstacles: state.chromeObstacles,
@@ -814,25 +1003,6 @@ function build_routed_multi_side_wire(
     parallelSlot: pMeta.slot,
     pickLabel: pick_label,
   })
-  if (wire.curve === 'smooth') {
-    const smooth = buildSmoothCurve(
-      chosen.start,
-      chosen.startSide,
-      chosen.end,
-      chosen.endSide,
-      pMeta.slot,
-      pMeta.canonicalForward,
-    )
-    return finalize_planned_wire(
-      wire,
-      smooth.points,
-      smooth.d,
-      smooth.labelAt,
-      chosen.startSide,
-      chosen.endSide,
-      state,
-    )
-  }
   const labelAt = chosen.labelAt ?? pick_label(chosen.points)
   return finalize_planned_wire(
     wire,
@@ -867,6 +1037,7 @@ function plan_shared_trunk_wire(
       groups,
       state.placedPills,
       state.placedSegments,
+      state.groupLabelObstacles,
     ) ??
     pickLabelPoint(
       plan.points,
@@ -875,6 +1046,7 @@ function plan_shared_trunk_wire(
       groups,
       state.placedPills,
       state.placedSegments,
+      state.groupLabelObstacles,
     )
   return finalize_planned_wire(
     wire,
@@ -896,11 +1068,8 @@ function build_plan_wire(
   partRects: readonly Rect[],
   state: _RoutingState,
 ): PlannedWire {
-  const { obstacles, nonAncGroups } = build_wire_obstacles(
-    wire.from.nodeId,
-    wire.to.nodeId,
-    ctx,
-  )
+  const { obstacles, nonEndpointParts, nonAncGroups } =
+    build_wire_obstacles(wire.from.nodeId, wire.to.nodeId, ctx)
   if (wire.from.nodeId === wire.to.nodeId) {
     return plan_self_loop_wire(wire, fromPart, obstacles, ctx, state)
   }
@@ -917,6 +1086,7 @@ function build_plan_wire(
     toPart,
     ends,
     obstacles,
+    nonEndpointParts,
     nonAncGroups,
     ctx,
     partRects,
@@ -974,9 +1144,11 @@ function collect_node_badge_rects(parts: readonly PlannedPart[]): Rect[] {
 
 function init_routing_state(ctx: PlanWiresContext): _RoutingState {
   const chromeObstacles = collectChromeObstacles(ctx.parts, ctx.groups)
+  const portLabelObs = collectPortLabelObstacles(ctx.parts, ctx.portLabels)
   const groupLabelObs = [
     ...ctx.groups.flatMap(groupLabelObstacles),
     ...collect_node_badge_rects(ctx.parts),
+    ...portLabelObs,
   ]
   const sharedTrunks =
     ctx.iso || ctx.sequenceWireRoutes
@@ -1003,6 +1175,36 @@ function init_routing_state(ctx: PlanWiresContext): _RoutingState {
   }
 }
 
+function solve_plan_wires_if_applicable(
+  out: PlannedWire[],
+  ctx: PlanWiresContext,
+  partRects: readonly Rect[],
+  state: _RoutingState,
+): PlannedWire[] {
+  if (ctx.iso || ctx.sequenceWireRoutes) return out
+  const resolvedById = new Map(ctx.wires.map((w) => [w.id, w]))
+  return solvePlanWireCollisions({
+    wires: out,
+    resolvedById,
+    wireEnds: ctx.wireEnds,
+    parts: ctx.parts,
+    groups: ctx.groups,
+    partMap: ctx.partMap,
+    ancestors: ctx.ancestors,
+    ...optional('portLabels', ctx.portLabels),
+    pickLabel: (wire, pts, placedPills, otherSegments) =>
+      pickLabelPoint(
+        pts,
+        partRects,
+        wire.label,
+        ctx.groups,
+        placedPills,
+        otherSegments,
+        state.groupLabelObstacles,
+      ),
+  })
+}
+
 /**
  * Plans all wires in a Lineform scene (multi-side obstacle-avoiding
  * orthogonal & smooth cubic Bézier in plan mode with unified multi-pass
@@ -1017,26 +1219,7 @@ export function planWires(ctx: PlanWiresContext): PlannedWire[] {
     const planned = plan_single_wire(wire, ctx, partRects, state)
     if (planned) out.push(planned)
   }
-  if (ctx.iso || ctx.sequenceWireRoutes) return out
-  const resolvedById = new Map(ctx.wires.map((w) => [w.id, w]))
-  return solvePlanWireCollisions({
-    wires: out,
-    resolvedById,
-    wireEnds: ctx.wireEnds,
-    parts: ctx.parts,
-    groups: ctx.groups,
-    partMap: ctx.partMap,
-    ancestors: ctx.ancestors,
-    pickLabel: (wire, pts, placedPills, otherSegments) =>
-      pickLabelPoint(
-        pts,
-        partRects,
-        wire.label,
-        ctx.groups,
-        placedPills,
-        otherSegments,
-      ),
-  })
+  return solve_plan_wires_if_applicable(out, ctx, partRects, state)
 }
 
 export { planRiser }
