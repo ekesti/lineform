@@ -1,9 +1,18 @@
 /**
  * Public entrypoint for the framework-agnostic multi-variant Lineform SVG
- * renderer, deterministic sketch geometry engine, style variant registry,
- * and CSS token sheet.
+ * renderer, deterministic sketch geometry engine, pluggable SVG asset
+ * helpers, style variant registry, and CSS token sheet.
  */
 
+import {
+  CHROME_HEADER_H,
+  computeArtRect,
+  computeContentRect,
+  computeIconSlot,
+  hasWindowChrome,
+  renderSvgAsset,
+  resolveSvgAsset,
+} from './assets'
 import {
   escapeXml,
   fmt,
@@ -15,10 +24,12 @@ import {
   ISO_SLAB_RADIUS,
   ISO_STORE_LIFT_PX,
   ISO_STORE_MAX_RADIUS,
+  isUprightIsoPlane,
   isoCornerRadius,
   isoPartLiftPx,
   parsePlaneTransform,
   renderIsoExtrusion,
+  renderIsoShadow,
   renderIsoSlab,
   wrapIsoPlane,
 } from './iso'
@@ -36,8 +47,8 @@ import {
 import { LINEFORM_CSS } from './styles'
 import { renderGlyphText } from './text'
 import {
-  LINEFORM_THEMES,
   BUILTIN_THEMES_CSS,
+  LINEFORM_THEMES,
   createTheme,
   renderThemeCss,
   resolveTheme,
@@ -47,29 +58,38 @@ import { STYLE_VARIANTS, createVariant, resolveVariant } from './variants'
 export const SVG_MODULE_READY = true as const
 
 export {
-  LINEFORM_CSS,
-  LINEFORM_THEMES,
   BUILTIN_THEMES_CSS,
+  CHROME_HEADER_H,
   ISO_SLAB_RADIUS,
   ISO_STORE_LIFT_PX,
   ISO_STORE_MAX_RADIUS,
+  LINEFORM_CSS,
+  LINEFORM_THEMES,
   STYLE_VARIANTS,
+  computeArtRect,
+  computeContentRect,
+  computeIconSlot,
   createTheme,
   createVariant,
   escapeXml,
   fmt,
   formatAttrs,
+  hasWindowChrome,
   hashSeed,
+  isUprightIsoPlane,
   isoCornerRadius,
   isoPartLiftPx,
   mulberry32,
   parsePlaneTransform,
   renderGlyphText,
   renderIsoExtrusion,
+  renderIsoShadow,
   renderIsoSlab,
   renderPart,
   renderScene,
+  renderSvgAsset,
   renderThemeCss,
+  resolveSvgAsset,
   resolveTheme,
   resolveVariant,
   sanitizeHref,
@@ -82,15 +102,15 @@ export {
   wrapIsoPlane,
 }
 
+export type { AssetResolvers, ResolvedSvgAsset } from './assets'
 export type { IsoExtrusionSpec } from './iso'
-
 export type { RenderOptions } from './render'
 export type { ShapeRenderContext } from './shapes'
 export type { SketchOptions } from './sketch'
-export type { GlyphTextOptions } from './text'
+export type { GlyphTextOptions, WordsRenderExtras } from './text'
 export type {
-  LineformTheme,
   CreateThemeOverrides,
+  LineformTheme,
   ThemePalette,
 } from './themes'
 export type { StyleVariantConfig } from './variants'

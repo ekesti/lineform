@@ -103,6 +103,10 @@ ${BUILTIN_THEMES_CSS}
   stroke-width: calc(1 * var(--lf-sw));
 }
 
+.lf-iso-grid.is-dashed {
+  stroke-dasharray: 3 3;
+}
+
 .lf-ruler-frame {
   fill: none;
   stroke: color-mix(in oklab, var(--_ink) 20%, transparent);
@@ -171,6 +175,14 @@ ${BUILTIN_THEMES_CSS}
 
 .lf-marker-dot {
   fill: var(--lf-line);
+}
+
+.lf-marker-dot.is-accent {
+  fill: var(--_accent);
+}
+
+.lf-marker-dot.has-color {
+  fill: var(--_color);
 }
 
 .lf-group-frame {
@@ -300,6 +312,41 @@ ${BUILTIN_THEMES_CSS}
   stroke-dasharray: 4 3;
 }
 
+.lf-wire.is-dotted .lf-draw,
+.lf-link.is-dotted .lf-draw {
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+}
+
+.lf-wire-mid.is-dot {
+  fill: var(--_paper);
+  stroke: var(--lf-line);
+  stroke-width: calc(1.3 * var(--lf-sw));
+}
+
+.lf-wire-mid.is-chevron path {
+  fill: none;
+  stroke: var(--lf-line);
+  stroke-width: calc(1.4 * var(--lf-sw));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lf-wire.is-accent .lf-wire-mid.is-dot,
+.lf-wire.is-accent .lf-wire-mid.is-chevron path {
+  stroke: var(--_accent);
+}
+
+.lf-wire.has-color .lf-wire-mid.is-dot,
+.lf-wire.has-color .lf-wire-mid.is-chevron path {
+  stroke: var(--_color);
+}
+
+.lf-wire:not(.has-color).is-lit .lf-wire-mid.is-dot,
+.lf-wire:not(.has-color).is-lit .lf-wire-mid.is-chevron path {
+  stroke: var(--_ink);
+}
+
 .lf-wire .lf-pulse,
 .lf-link .lf-pulse {
   stroke: var(--_accent);
@@ -395,6 +442,129 @@ ${BUILTIN_THEMES_CSS}
 .lf-slab-wall {
   fill: color-mix(in oklab, var(--_ink) 16%, var(--_paper));
   stroke: none;
+}
+
+.lf-slab-wall.is-wall-left {
+  fill: color-mix(in oklab, var(--_ink) 12%, var(--_paper));
+}
+
+.lf-slab-wall.is-wall-right {
+  fill: color-mix(in oklab, var(--_ink) 22%, var(--_paper));
+}
+
+.lf-wall-dots {
+  stroke: none;
+  pointer-events: none;
+}
+
+.lf-slab-crease {
+  fill: none;
+  stroke: color-mix(in oklab, var(--lf-line) 55%, var(--_paper));
+  stroke-width: calc(0.95 * var(--lf-sw));
+  stroke-linecap: round;
+}
+
+.lf-slab-layer-line {
+  fill: none;
+  stroke: color-mix(in oklab, var(--lf-line) 65%, var(--_paper));
+  stroke-width: calc(0.95 * var(--lf-sw));
+  stroke-linecap: round;
+}
+
+.lf-shadow.is-dots {
+  stroke: none;
+  opacity: 0.72;
+}
+
+.lf-shadow.is-soft {
+  fill: color-mix(in oklab, var(--_ink) 14%, transparent);
+  stroke: none;
+}
+
+.lf-chrome-bar {
+  fill: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
+  stroke: none;
+}
+
+.lf-chrome-sep {
+  fill: none;
+  stroke: color-mix(in oklab, var(--_stroke, var(--lf-line)) 45%, var(--_paper));
+  stroke-width: calc(0.85 * var(--lf-sw));
+}
+
+.lf-chrome-dot {
+  fill: color-mix(in oklab, var(--_stroke, var(--lf-soft)) 55%, var(--_paper));
+  stroke: none;
+}
+
+.lf-chrome-title {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lf-skeleton-line {
+  fill: color-mix(in oklab, var(--_stroke, var(--_ink)) 16%, var(--_paper));
+  stroke: none;
+}
+
+.lf-part-divider {
+  fill: none;
+  stroke: color-mix(in oklab, var(--_stroke, var(--lf-line)) 35%, transparent);
+  stroke-width: calc(0.85 * var(--lf-sw));
+}
+
+.lf-icon {
+  color: var(--_stroke, var(--_ink));
+  overflow: visible;
+  pointer-events: none;
+}
+
+.lf-art {
+  color: var(--_ink);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lf-symbol-path {
+  fill: currentColor;
+  stroke: none;
+}
+
+.lf-axis-line {
+  fill: none;
+  stroke: var(--_stroke, var(--lf-line));
+  stroke-width: calc(1.25 * var(--lf-sw));
+  stroke-linecap: round;
+}
+
+.lf-axis-tick {
+  fill: none;
+  stroke: var(--_stroke, var(--lf-soft));
+  stroke-width: calc(1.05 * var(--lf-sw));
+  stroke-linecap: round;
+}
+
+.lf-axis-label {
+  fill: var(--_muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  dominant-baseline: central;
+}
+
+.lf-axis-unit {
+  fill: var(--_muted);
+  font-family: var(--_mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  dominant-baseline: central;
+}
+
+.lf-axis-title {
+  fill: var(--_ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  dominant-baseline: central;
 }
 
 .lf-slab-edge {
@@ -690,8 +860,16 @@ ${BUILTIN_THEMES_CSS}
   fill: color-mix(in oklab, var(--_paper) 10%, var(--_ink));
 }
 
-.fill-solid :is(.lf-store-cap, .lf-bus-stripe, .lf-link-cue, .lf-record-sep, .lf-packet-sep) {
+.fill-solid :is(.lf-store-cap, .lf-bus-stripe, .lf-link-cue, .lf-record-sep, .lf-packet-sep, .lf-chrome-sep, .lf-part-divider) {
   stroke: var(--_paper);
+}
+
+.fill-solid :is(.lf-icon, .lf-art) {
+  color: var(--_paper);
+}
+
+.fill-solid .lf-skeleton-line {
+  fill: color-mix(in oklab, var(--_paper) 28%, var(--_ink));
 }
 
 .lf-part.is-accent {
@@ -720,7 +898,15 @@ ${BUILTIN_THEMES_CSS}
   fill: color-mix(in oklab, var(--_stroke) 32%, var(--_paper));
 }
 
-.lf-part:is(.is-accent, .has-color) :is(.lf-slab, .lf-slab-edge) {
+.lf-part:is(.is-accent, .has-color) .lf-slab-wall.is-wall-left {
+  fill: color-mix(in oklab, var(--_stroke) 22%, var(--_paper));
+}
+
+.lf-part:is(.is-accent, .has-color) .lf-slab-wall.is-wall-right {
+  fill: color-mix(in oklab, var(--_stroke) 38%, var(--_paper));
+}
+
+.lf-part:is(.is-accent, .has-color) :is(.lf-slab, .lf-slab-edge, .lf-slab-crease, .lf-slab-layer-line) {
   stroke: var(--_stroke);
 }
 
@@ -738,6 +924,14 @@ ${BUILTIN_THEMES_CSS}
   font-weight: 600;
   letter-spacing: -0.01em;
   dominant-baseline: central;
+}
+
+.lf-part.is-mono .lf-label,
+.lf-label.is-mono,
+.lf-lane.is-mono,
+.lf-axis-label.is-mono,
+.lf-axis-title.is-mono {
+  font-family: var(--_mono);
 }
 
 .lf-part .lf-label.is-external {
@@ -1074,6 +1268,16 @@ ${BUILTIN_THEMES_CSS}
     stroke-width var(--_dur-out) var(--_ease);
 }
 
+.is-armed .lf-wire.is-dotted .lf-draw {
+  stroke-dasharray: 2 4;
+  stroke-dashoffset: 0;
+  opacity: 0;
+  transition:
+    opacity 600ms var(--_ease) calc(var(--i, 0) * 70ms + 300ms),
+    stroke var(--_dur-out) var(--_ease),
+    stroke-width var(--_dur-out) var(--_ease);
+}
+
 .is-armed .lf-part {
   opacity: 0;
   translate: 0 6px;
@@ -1091,7 +1295,7 @@ ${BUILTIN_THEMES_CSS}
   stroke-dashoffset: 0;
 }
 
-.is-live :is(.lf-mark.is-orbit .lf-draw, .lf-wire.is-dashed .lf-draw) {
+.is-live :is(.lf-mark.is-orbit .lf-draw, .lf-wire.is-dashed .lf-draw, .lf-wire.is-dotted .lf-draw) {
   opacity: 1;
 }
 
@@ -1277,6 +1481,7 @@ ${BUILTIN_THEMES_CSS}
   .is-armed .lf-draw,
   .is-armed .lf-mark.is-orbit .lf-draw,
   .is-armed .lf-wire.is-dashed .lf-draw,
+  .is-armed .lf-wire.is-dotted .lf-draw,
   .is-armed .lf-part,
   .is-armed.is-live .lf-wire:is(.is-lit, .is-dim) .lf-draw {
     transition: none;

@@ -1,7 +1,8 @@
 /**
- * Pure SVG part orchestrator for all 13 Lineform shapes, perpendicular port
- * micro-labels, unified 2.5D isometric projection & extrusion, node badges,
- * link cues, and ANSI/custom color classes.
+ * Pure SVG part orchestrator for all 14 Lineform shapes, perpendicular port
+ * micro-labels, unified 2.5D isometric projection & extrusion, elevation
+ * shadows, pluggable `icon=` / `art=` SVG assets, node badges, link cues,
+ * and ANSI/custom color classes.
  */
 
 import {
@@ -9,7 +10,20 @@ import {
   joinStyleDecls,
   withColorClasses,
 } from '../ir'
-import type { PlannedPart, PlannedPort } from '../ir'
+import type {
+  AssetResolver,
+  PlannedPart,
+  PlannedPort,
+  Rect,
+  SymbolDef,
+} from '../ir'
+import {
+  computeArtRect,
+  computeIconSlot,
+  hasWindowChrome,
+  renderSvgAsset,
+  resolveSvgAsset,
+} from './assets'
 import {
   classNames,
   escapeXml,
@@ -17,8 +31,13 @@ import {
   formatAttrs,
   sanitizeHref,
 } from './escape'
-import { renderShapeBody } from './geometry'
-import { isoPartLiftPx, renderIsoSlab, wrapIsoPlane } from './iso'
+import { renderPlanShadow, renderShapeBody } from './geometry'
+import {
+  isoPartLiftPx,
+  renderIsoShadow,
+  renderIsoSlab,
+  wrapIsoPlane,
+} from './iso'
 import { hashSeed, mulberry32 } from './sketch'
 import {
   renderGlyphText,
@@ -41,6 +60,10 @@ export interface ShapeRenderContext {
   readonly isoSlabLabel?: boolean
   readonly portLabels?: boolean
   readonly turn?: number
+  readonly icons?: AssetResolver
+  readonly art?: AssetResolver
+  readonly symbols?: Readonly<Record<string, SymbolDef>>
+  readonly arrowRef?: string
   readonly lit: boolean
   readonly pinned: boolean
   readonly target?: boolean
@@ -93,7 +116,7 @@ function render_single_port(
 }
 
 function render_ports(part: PlannedPart, ctx: ShapeRenderContext): string {
-  if (part.ports.length === 0) return ''
+  if (part.ports.length === 0 || part.shape === 'axis') return ''
   const showLabels =
     ctx.portLabels !== false &&
     part.portLabels !== false &&
@@ -123,6 +146,8 @@ function part_classes(part: PlannedPart, ctx: ShapeRenderContext): string {
   )
   return classNames(base, [
     ...region_border_flags(part),
+    ['is-mono', Boolean(part.mono)],
+    ['is-window', hasWindowChrome(part)],
     ['is-state-initial', part.state === 'initial'],
     ['is-state-terminal', part.state === 'terminal'],
     ['is-lit', ctx.lit],
@@ -174,7 +199,7 @@ function render_label_part(
     text: part.label ?? '',
     x: label_anchor_x(part, anchor),
     y: part.rect.y + part.rect.h / 2,
-    className: 'lf-lane',
+    className: part.mono ? 'lf-lane is-mono' : 'lf-lane',
     anchor,
   })
   return `<g${attrs}>${wrapIsoPlane(body, part.plane)}</g>`
@@ -186,6 +211,41 @@ function wrap_href(body: string, safeHref: string | undefined): string {
     : body
 }
 
+function render_part_assets(
+  part: PlannedPart,
+  ctx: ShapeRenderContext,
+): {
+  readonly artSvg: string
+  readonly iconSvg: string
+  readonly textBoxOverride?: Rect
+  readonly hasResolvedArt: boolean
+} {
+  const resolvers = { icons: ctx.icons, art: ctx.art }
+  const isoSlabLabel = Boolean(ctx.isoSlabLabel)
+  const artAsset = resolveSvgAsset(part.art, 'art', resolvers, ctx.symbols)
+  const artSvg = artAsset
+    ? renderSvgAsset(artAsset, computeArtRect(part, isoSlabLabel), 'lf-art')
+    : ''
+  const iconAsset = resolveSvgAsset(
+    part.icon,
+    'icon',
+    resolvers,
+    ctx.symbols,
+  )
+  if (!iconAsset) {
+    return { artSvg, iconSvg: '', hasResolvedArt: Boolean(artAsset) }
+  }
+  const hasText = Boolean(part.label ?? part.sub) && !hasWindowChrome(part)
+  const slot = computeIconSlot(part, hasText, isoSlabLabel)
+  const iconSvg = renderSvgAsset(iconAsset, slot.iconRect, 'lf-icon')
+  return {
+    artSvg,
+    iconSvg,
+    textBoxOverride: slot.textRect,
+    hasResolvedArt: Boolean(artAsset),
+  }
+}
+
 function render_part_inner(
   part: PlannedPart,
   ctx: ShapeRenderContext,
@@ -195,21 +255,35 @@ function render_part_inner(
   const geomCtx = {
     prefix: ctx.prefix,
     variant: ctx.variant,
+    arrowRef: ctx.arrowRef,
   }
+  const shadow = part.plane
+    ? renderIsoShadow(part, ctx.prefix)
+    : renderPlanShadow(part, geomCtx)
+  const assets = render_part_assets(part, ctx)
   const ports = render_ports(part, ctx)
   const cue = safeHref ? renderLinkCue(part.rect, Boolean(part.badge)) : ''
   const badge = renderNodeBadge(part)
-  const planeContent = `${renderShapeBody(part, geomCtx, rand)}${renderPartWords(part, Boolean(ctx.isoSlabLabel))}${cue}${badge}${ports}`
+  const words = renderPartWords(
+    part,
+    Boolean(ctx.isoSlabLabel),
+    assets.textBoxOverride,
+    assets.hasResolvedArt,
+  )
+  const planeContent = `${renderShapeBody(part, geomCtx, rand)}${assets.artSvg}${assets.iconSvg}${words}${cue}${badge}${ports}`
   const faceGroup = wrapIsoPlane(
     planeContent,
     part.plane,
     isoPartLiftPx(part),
   )
-  return wrap_href(`${renderIsoSlab(part)}${faceGroup}`, safeHref)
+  return wrap_href(
+    `${shadow}${renderIsoSlab(part, ctx.prefix)}${faceGroup}`,
+    safeHref,
+  )
 }
 
 /**
- * Renders a single {@link PlannedPart} (all 13 shapes) to an SVG `<g>`
+ * Renders a single {@link PlannedPart} (all 14 shapes) to an SVG `<g>`
  * string.
  */
 export function renderPart(

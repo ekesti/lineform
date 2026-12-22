@@ -1,6 +1,7 @@
 /**
  * Balanced centered typography, multi-line `<tspan>` layout, shape-specific
- * optical centering, link cues, and node micro-badge pills.
+ * optical centering, window titlebar labels, label/sub hairline dividers,
+ * monospace overrides, link cues, and node micro-badge pills.
  */
 
 import type {
@@ -11,9 +12,16 @@ import type {
   Rect,
 } from '../ir'
 import { badgeWidthPx } from '../route/geom'
+import { CHROME_HEADER_H, hasWindowChrome } from './assets'
 import { escapeXml, fmt, formatAttrs } from './escape'
 
-const PATTERN_FILLS = new Set<Fill>(['hatch', 'dots', 'grid', 'accent'])
+const PATTERN_FILLS = new Set<Fill>([
+  'hatch',
+  'dots',
+  'grid',
+  'accent',
+  'lines',
+])
 
 function has_pattern_fill(fill: Fill): boolean {
   return PATTERN_FILLS.has(fill)
@@ -115,6 +123,16 @@ function default_text_box(rect: Rect): _TextBox {
   }
 }
 
+function to_text_box(rect: Rect): _TextBox {
+  return {
+    x: rect.x,
+    y: rect.y,
+    w: rect.w,
+    h: rect.h,
+    centerY: rect.y + rect.h / 2,
+  }
+}
+
 function resolve_shape_box_builder(
   part: PlannedPart,
 ): ((rect: Rect) => _TextBox) | undefined {
@@ -170,14 +188,19 @@ function resolve_anchor_x(
   return { x: box.x + box.w / 2, anchor: 'middle' }
 }
 
+function base_metrics(boxH: number, hasBoth: boolean): _TypographyMetrics {
+  return hasBoth && boxH <= 34
+    ? { labelLh: 13, noteLh: 11, gap: 1 }
+    : { labelLh: 16, noteLh: 13, gap: 2 }
+}
+
 function resolve_metrics(
   boxH: number,
   hasBoth: boolean,
+  divider = false,
 ): _TypographyMetrics {
-  if (hasBoth && boxH <= 34) {
-    return { labelLh: 13, noteLh: 11, gap: 1 }
-  }
-  return { labelLh: 16, noteLh: 13, gap: 2 }
+  const base = base_metrics(boxH, hasBoth)
+  return divider && hasBoth ? { ...base, gap: Math.max(base.gap, 9) } : base
 }
 
 function render_lines_content(
@@ -282,6 +305,7 @@ interface _TextLayout {
   readonly metrics: _TypographyMetrics
   readonly labelFirstY: number
   readonly noteFirstY: number
+  readonly dividerY?: number
 }
 
 function apply_line_height_override(
@@ -298,30 +322,55 @@ function resolve_label_lines(
   return textFit?.labelLines ?? split_lines(label)
 }
 
+function compute_divider_y(
+  topY: number,
+  labelH: number,
+  gap: number,
+  enabled: boolean,
+): number | undefined {
+  return enabled ? topY + labelH + gap / 2 : undefined
+}
+
+function optional_divider_field(dividerY: number | undefined): {
+  readonly dividerY?: number
+} {
+  return dividerY === undefined ? {} : { dividerY }
+}
+
+function has_both_lines(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  return a.length > 0 && b.length > 0
+}
+
 function compute_text_layout(
   label: string | undefined,
   note: string | undefined,
   boxH: number,
   centerY: number,
-  textFit?: PlannedPartTextFit,
+  textFit: PlannedPartTextFit | undefined,
+  divider: boolean,
 ): _TextLayout {
   const labelLines = resolve_label_lines(label, textFit)
   const noteLines = split_lines(note)
-  const hasBoth = labelLines.length > 0 && noteLines.length > 0
+  const hasBoth = has_both_lines(labelLines, noteLines)
   const metrics = apply_line_height_override(
-    resolve_metrics(boxH, hasBoth),
+    resolve_metrics(boxH, hasBoth, divider),
     textFit?.lineHeight,
   )
   const labelH = labelLines.length * metrics.labelLh
-  const noteH = noteLines.length * metrics.noteLh
   const gap = hasBoth ? metrics.gap : 0
-  const topY = centerY - (labelH + gap + noteH) / 2
+  const totalH = labelH + gap + noteLines.length * metrics.noteLh
+  const topY = centerY - totalH / 2
+  const dividerY = compute_divider_y(topY, labelH, gap, divider && hasBoth)
   return {
     labelLines,
     noteLines,
     metrics,
     labelFirstY: topY + metrics.labelLh / 2,
     noteFirstY: topY + labelH + gap + metrics.noteLh / 2,
+    ...optional_divider_field(dividerY),
   }
 }
 
@@ -339,6 +388,31 @@ function fit_glyph_overrides(textFit?: PlannedPartTextFit): {
   }
 }
 
+function render_words_divider(
+  box: _TextBox,
+  dividerY: number | undefined,
+): string {
+  if (dividerY === undefined || box.w < 20) return ''
+  const inset = Math.min(8, box.w * 0.1)
+  return `<path class="lf-part-divider" d="M ${fmt(box.x + inset)} ${fmt(dividerY)} H ${fmt(box.x + box.w - inset)}" />`
+}
+
+/**
+ * Optional typography modifiers passed to {@link renderWordsInBox}.
+ */
+export interface WordsRenderExtras {
+  readonly mono?: boolean
+  readonly divider?: boolean
+}
+
+function label_class_name(mono: boolean | undefined): string {
+  return mono ? 'lf-label is-mono' : 'lf-label'
+}
+
+function has_divider_flag(extras: WordsRenderExtras | undefined): boolean {
+  return Boolean(extras?.divider)
+}
+
 /**
  * Renders centered/aligned label & note text inside an explicit local box,
  * applying unified `.lf-halo` (`paint-order: stroke fill`) glyph-tight
@@ -351,6 +425,7 @@ export function renderWordsInBox(
   align: 'start' | 'center' | 'end',
   halo = false,
   textFit?: PlannedPartTextFit,
+  extras?: WordsRenderExtras,
 ): string {
   if (!label && !note) return ''
   const layout = compute_text_layout(
@@ -359,6 +434,7 @@ export function renderWordsInBox(
     box.h,
     box.centerY,
     textFit,
+    has_divider_flag(extras),
   )
   const { x, anchor } = resolve_anchor_x(box, align)
   const labelEl = renderGlyphText({
@@ -366,11 +442,12 @@ export function renderWordsInBox(
     x,
     y: layout.labelFirstY,
     lineHeight: layout.metrics.labelLh,
-    className: 'lf-label',
+    className: label_class_name(extras?.mono),
     anchor,
     halo,
     ...fit_glyph_overrides(textFit),
   })
+  const divEl = render_words_divider(box, layout.dividerY)
   const noteEl = renderGlyphText({
     text: layout.noteLines,
     x,
@@ -380,7 +457,7 @@ export function renderWordsInBox(
     anchor,
     halo,
   })
-  return `${labelEl}${noteEl}`
+  return `${labelEl}${divEl}${noteEl}`
 }
 
 function render_external_part_label(part: PlannedPart): string {
@@ -390,11 +467,52 @@ function render_external_part_label(part: PlannedPart): string {
     text: part.label.replace(/\s+/g, ' ').trim(),
     x: ext.at[0],
     y: ext.at[1],
-    className: 'lf-label is-external',
+    className: part.mono
+      ? 'lf-label is-external is-mono'
+      : 'lf-label is-external',
     anchor: ext.anchor,
     halo: true,
     ...fit_glyph_overrides(part.textFit),
   })
+}
+
+function render_window_header_label(part: PlannedPart): string {
+  if (!part.label) return ''
+  const { x, y, w } = part.rect
+  const titleX = w >= 120 ? x + w / 2 : x + 36
+  const anchor = w >= 120 ? 'middle' : 'start'
+  return renderGlyphText({
+    text: part.label.replace(/\s+/g, ' ').trim(),
+    x: titleX,
+    y: y + CHROME_HEADER_H / 2,
+    className: part.mono
+      ? 'lf-label lf-chrome-title is-mono'
+      : 'lf-label lf-chrome-title',
+    anchor,
+    halo: false,
+  })
+}
+
+function render_window_part_words(
+  part: PlannedPart,
+  boxOverride: Rect | undefined,
+): string {
+  const titleEl = render_window_header_label(part)
+  if (!part.sub) return titleEl
+  const bodyRect: Rect = boxOverride ?? {
+    x: part.rect.x + 8,
+    y: part.rect.y + CHROME_HEADER_H + 4,
+    w: Math.max(12, part.rect.w - 16),
+    h: Math.max(12, part.rect.h - CHROME_HEADER_H - 8),
+  }
+  const subEl = renderWordsInBox(
+    undefined,
+    part.sub,
+    to_text_box(bodyRect),
+    resolve_align(part, false),
+    has_pattern_fill(part.fill),
+  )
+  return `${titleEl}${subEl}`
 }
 
 function is_small_state_circle(part: PlannedPart): boolean {
@@ -404,6 +522,7 @@ function is_small_state_circle(part: PlannedPart): boolean {
 const STRUCTURED_SHAPES = new Set<PlannedPart['shape']>([
   'record',
   'packet',
+  'axis',
 ])
 
 function render_special_part_words(part: PlannedPart): string | undefined {
@@ -413,23 +532,71 @@ function render_special_part_words(part: PlannedPart): string | undefined {
   return undefined
 }
 
+function render_art_caption_words(part: PlannedPart): string {
+  const { x, y, w } = part.rect
+  return renderWordsInBox(
+    part.label,
+    undefined,
+    { x: x + 6, y: y + 4, w: Math.max(12, w - 12), h: 18, centerY: y + 13 },
+    resolve_align(part, false),
+    has_pattern_fill(part.fill),
+    undefined,
+    { mono: Boolean(part.mono) },
+  )
+}
+
+function render_override_part_words(
+  part: PlannedPart,
+  isoSlabLabel: boolean,
+  boxOverride: Rect | undefined,
+  hasResolvedArt: boolean,
+): string | undefined {
+  if (isoSlabLabel) return undefined
+  if (hasWindowChrome(part)) {
+    return render_window_part_words(part, boxOverride)
+  }
+  if (hasResolvedArt && part.label) return render_art_caption_words(part)
+  return undefined
+}
+
+function resolve_part_text_box(
+  part: PlannedPart,
+  isoSlabLabel: boolean,
+  boxOverride: Rect | undefined,
+): _TextBox {
+  return boxOverride
+    ? to_text_box(boxOverride)
+    : compute_text_box(part, isoSlabLabel)
+}
+
 /**
- * Renders a part's label and subtitle with shape-specific optical centering
- * and multi-line `<tspan>` support.
+ * Renders a part's label and subtitle with shape-specific optical
+ * centering, optional window chrome header placement, monospace/divider
+ * modifiers, and multi-line `<tspan>` support.
  */
 export function renderPartWords(
   part: PlannedPart,
   isoSlabLabel = false,
+  boxOverride?: Rect,
+  hasResolvedArt = false,
 ): string {
-  const special = render_special_part_words(part)
-  if (special !== undefined) return special
+  const early =
+    render_special_part_words(part) ??
+    render_override_part_words(
+      part,
+      isoSlabLabel,
+      boxOverride,
+      hasResolvedArt,
+    )
+  if (early !== undefined) return early
   return renderWordsInBox(
     part.label,
     part.sub,
-    compute_text_box(part, isoSlabLabel),
+    resolve_part_text_box(part, isoSlabLabel, boxOverride),
     resolve_align(part, isoSlabLabel),
     has_pattern_fill(part.fill),
     part.textFit,
+    { mono: Boolean(part.mono), divider: Boolean(part.divider) },
   )
 }
 

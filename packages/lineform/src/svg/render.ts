@@ -1,8 +1,9 @@
 /**
  * Pure, framework-agnostic Lineform SVG serializer with IR-driven `<defs>`
  * pruning, 4 curated style variants, 8 ANSI color themes (Cosmofi default),
- * isometric Z-order interleaving, sequence diagrams, and SSR/static
- * interactive state.
+ * isometric Z-order interleaving, isometric dashed ground grids, pluggable
+ * zero-bundle `icons` / `art` injection, calibrated 1D axes, wire mid/end
+ * markers, sequence diagrams, and SSR/static interactive state.
  */
 
 import type { InteractionSnapshot } from '../interact/state'
@@ -16,20 +17,32 @@ import {
   withColorClasses,
 } from '../ir'
 import type {
-  LineformScene,
+  AssetResolver,
   ColorValue,
   Fill,
+  GridMode,
+  LineformScene,
   MarkerKind,
   PlannedDim,
   PlannedMark,
   PlannedNote,
   PlannedPart,
   PlannedWire,
+  Point,
   Rect,
   Variant,
+  WireEndMarker,
 } from '../ir'
-import { badgeWidthPx, wirePillWidthPx } from '../route/geom'
+import { COS, SIN, badgeWidthPx, wirePillWidthPx } from '../route/geom'
 import { isIsoSlabLabelPart } from '../route/riser'
+import {
+  CHROME_HEADER_H,
+  computeArtRect,
+  computeIconSlot,
+  hasWindowChrome,
+  renderSvgAsset,
+  resolveSvgAsset,
+} from './assets'
 import {
   classNames,
   escapeXml,
@@ -37,6 +50,12 @@ import {
   formatAttrs,
   sanitizeIdPrefix,
 } from './escape'
+import {
+  renderPlanShadow,
+  renderSkeletonLines,
+  renderWindowChrome,
+  resolveRectRadius,
+} from './geometry'
 import { renderLifelines, renderSequenceFrames } from './sequence'
 import { renderPart } from './shapes'
 import {
@@ -67,6 +86,8 @@ export interface RenderOptions {
   readonly theme?: string
   readonly accent?: ColorValue
   readonly themes?: Readonly<Record<string, LineformTheme>>
+  readonly icons?: AssetResolver
+  readonly art?: AssetResolver
   readonly inline?: boolean
   readonly state?: InteractionSnapshot
   readonly class?: string
@@ -78,8 +99,11 @@ interface _RenderEnv {
   readonly scene: LineformScene
   readonly prefix: string
   readonly variant: StyleVariantConfig
+  readonly icons?: AssetResolver
+  readonly art?: AssetResolver
   readonly active?: InteractionSnapshot
   readonly plateTurns: ReadonlyMap<string, number>
+  readonly dotColors: ReadonlySet<ColorValue>
 }
 
 const GRID_UNIT = 20
@@ -120,18 +144,81 @@ function build_accessible_desc(scene: LineformScene): string {
   return `${kind} diagram with ${plural(scene.parts.length, 'part')}, ${plural(scene.wires.length, 'connection')}${groups}.`
 }
 
-/* ---------- <defs> (Paper, Patterns, Pruned & Color-Matched Markers) ----- */
+/* ---------- <defs> (Paper, Patterns, Filters, Pruned & Colored Markers) -- */
 
-function render_paper_defs(field: Rect, prefix: string): string {
+function resolve_grid_mode(
+  scene: LineformScene,
+  variant: StyleVariantConfig,
+): GridMode {
+  if (scene.grid !== undefined) return scene.grid.mode
+  return variant.showGridPaper ? 'plan' : 'none'
+}
+
+function render_paper_fade_defs(field: Rect, prefix: string): string {
   const fx = fmt(field.x)
   const fy = fmt(field.y)
   const fw = fmt(field.w)
   const fh = fmt(field.h)
   return [
-    `<pattern id="${prefix}-minor" width="20" height="20" patternUnits="userSpaceOnUse" x="${fx}" y="${fy}"><path d="M 20 0 V 20 M 0 20 H 20" class="lf-minor" /></pattern>`,
-    `<pattern id="${prefix}-major" width="80" height="80" patternUnits="userSpaceOnUse" x="${fx}" y="${fy}"><path d="M 80 0 V 80 M 0 80 H 80" class="lf-major" /></pattern>`,
     `<radialGradient id="${prefix}-glow" cx="50%" cy="50%" r="62%"><stop offset="0.45" stop-color="#fff" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></radialGradient>`,
     `<mask id="${prefix}-fade" maskContentUnits="userSpaceOnUse"><rect x="${fx}" y="${fy}" width="${fw}" height="${fh}" fill="url(#${prefix}-glow)" /></mask>`,
+  ].join('')
+}
+
+function render_plan_paper_defs(field: Rect, prefix: string): string {
+  const fx = fmt(field.x)
+  const fy = fmt(field.y)
+  return [
+    `<pattern id="${prefix}-minor" width="20" height="20" patternUnits="userSpaceOnUse" x="${fx}" y="${fy}"><path d="M 20 0 V 20 M 0 20 H 20" class="lf-minor" /></pattern>`,
+    `<pattern id="${prefix}-major" width="80" height="80" patternUnits="userSpaceOnUse" x="${fx}" y="${fy}"><path d="M 80 0 V 80 M 0 80 H 80" class="lf-major" /></pattern>`,
+    render_paper_fade_defs(field, prefix),
+  ].join('')
+}
+
+function iso_diamond_pattern(
+  id: string,
+  w: number,
+  h: number,
+  fx: string,
+  fy: string,
+  cls: string,
+): string {
+  const hw = fmt(w / 2)
+  const hh = fmt(h / 2)
+  const sw = fmt(w)
+  const sh = fmt(h)
+  const d = `M 0 ${hh} L ${hw} 0 L ${sw} ${hh} L ${hw} ${sh} Z`
+  return `<pattern id="${id}" width="${sw}" height="${sh}" patternUnits="userSpaceOnUse" x="${fx}" y="${fy}"><path d="${d}" class="${cls}" /></pattern>`
+}
+
+function render_iso_paper_defs(
+  field: Rect,
+  prefix: string,
+  dashed: boolean,
+): string {
+  const fx = fmt(field.x)
+  const fy = fmt(field.y)
+  const minorW = 2 * GRID_UNIT * COS
+  const minorH = 2 * GRID_UNIT * SIN
+  const suffix = dashed ? ' lf-iso-grid is-dashed' : ' lf-iso-grid'
+  return [
+    iso_diamond_pattern(
+      `${prefix}-iso-minor`,
+      minorW,
+      minorH,
+      fx,
+      fy,
+      `lf-minor${suffix}`,
+    ),
+    iso_diamond_pattern(
+      `${prefix}-iso-major`,
+      minorW * 4,
+      minorH * 4,
+      fx,
+      fy,
+      `lf-major${suffix}`,
+    ),
+    render_paper_fade_defs(field, prefix),
   ].join('')
 }
 
@@ -177,6 +264,15 @@ function render_arrow_marker(
   return `<marker id="${id}" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 1 1.5 L 8 4.5 L 1 7.5" class="${cls}"${styleAttr} /></marker>`
 }
 
+function render_dot_marker(
+  id: string,
+  cls: string,
+  style?: string,
+): string {
+  const styleAttr = style ? ` style="${escapeXml(style)}"` : ''
+  return `<marker id="${id}" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.5" class="${cls}"${styleAttr} /></marker>`
+}
+
 function render_marker_def(kind: MarkerKind, prefix: string): string {
   if (kind === 'arrow') {
     return render_arrow_marker(`${prefix}-arrow`, 'lf-arrow')
@@ -187,12 +283,25 @@ function render_marker_def(kind: MarkerKind, prefix: string): string {
       'lf-arrow is-accent has-color color-accent',
     )
   }
-  return `<marker id="${prefix}-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.5" class="lf-marker-dot" /></marker>`
+  return render_dot_marker(`${prefix}-dot`, 'lf-marker-dot')
+}
+
+function scene_uses_dots(scene: LineformScene): boolean {
+  const needsDots = (p: PlannedPart): boolean =>
+    p.wall === 'dots' || p.shadow === 'dots'
+  return scene.parts.some(needsDots) || scene.groups.some(needsDots)
+}
+
+function scene_uses_soft_shadow(scene: LineformScene): boolean {
+  const needsSoft = (p: PlannedPart): boolean => p.shadow === 'soft'
+  return scene.parts.some(needsSoft) || scene.groups.some(needsSoft)
 }
 
 function collect_pattern_defs(env: _RenderEnv): string[] {
+  const fills = new Set<Fill>(env.scene.analysis.usedPatterns)
+  if (scene_uses_dots(env.scene)) fills.add('dots')
   const out: string[] = []
-  for (const fill of new Set(env.scene.analysis.usedPatterns)) {
+  for (const fill of fills) {
     const def = render_pattern_def(fill, env.prefix, env.variant.handDrawn)
     if (def) out.push(def)
   }
@@ -214,6 +323,45 @@ function render_color_arrow_marker(
   )
 }
 
+function dot_color_suffix(color: ColorValue): string {
+  return color === 'accent'
+    ? 'dot-accent'
+    : `dot-${colorMarkerSuffix(color)}`
+}
+
+function render_color_dot_marker(
+  color: ColorValue,
+  prefix: string,
+): string {
+  const id = `${prefix}-${dot_color_suffix(color)}`
+  if (color === 'accent') {
+    return render_dot_marker(
+      id,
+      'lf-marker-dot is-accent has-color color-accent',
+    )
+  }
+  if (isColorName(color)) {
+    return render_dot_marker(id, `lf-marker-dot has-color color-${color}`)
+  }
+  return render_dot_marker(
+    id,
+    'lf-marker-dot has-color',
+    colorStyleDeclaration(color, false),
+  )
+}
+
+function collect_dot_colors(
+  wires: readonly PlannedWire[],
+): Set<ColorValue> {
+  const colors = new Set<ColorValue>()
+  for (const wire of wires) {
+    if (wire.start !== 'dot' && wire.end !== 'dot') continue
+    const color = resolveColor(wire.color, wire.accent)
+    if (color !== undefined) colors.add(color)
+  }
+  return colors
+}
+
 function collect_color_marker_defs(
   usedColors: readonly ColorValue[],
   baseMarkers: ReadonlySet<MarkerKind>,
@@ -232,21 +380,81 @@ function collect_color_marker_defs(
   return out
 }
 
+function scene_uses_wire_dots(scene: LineformScene): boolean {
+  return scene.wires.some((w) => w.start === 'dot' || w.end === 'dot')
+}
+
+function record_axis_marker(
+  part: PlannedPart,
+  baseMarkers: Set<MarkerKind>,
+  extraColors: Set<ColorValue>,
+): void {
+  const color = resolveColor(part.color, part.accent)
+  if (color === undefined) baseMarkers.add('arrow')
+  else if (color === 'accent') baseMarkers.add('arrow-accent')
+  else extraColors.add(color)
+}
+
+function is_arrowed_axis(part: PlannedPart): boolean {
+  return (
+    part.shape === 'axis' &&
+    part.axis !== undefined &&
+    part.axis.arrow !== 'none'
+  )
+}
+
+function collect_axis_marker_needs(
+  parts: readonly PlannedPart[],
+  baseMarkers: Set<MarkerKind>,
+  extraColors: Set<ColorValue>,
+): void {
+  for (const part of parts) {
+    if (is_arrowed_axis(part)) {
+      record_axis_marker(part, baseMarkers, extraColors)
+    }
+  }
+}
+
 function collect_marker_defs(env: _RenderEnv): string[] {
   const baseMarkers = new Set(env.scene.analysis.usedMarkers)
+  if (scene_uses_wire_dots(env.scene)) baseMarkers.add('dot')
+  const allColors = new Set<ColorValue>(env.scene.analysis.usedColors)
+  collect_axis_marker_needs(env.scene.parts, baseMarkers, allColors)
   const base = [...baseMarkers].map((m) => render_marker_def(m, env.prefix))
   const colorDefs = collect_color_marker_defs(
-    env.scene.analysis.usedColors,
+    [...allColors],
     baseMarkers,
     env.prefix,
   )
-  return [...base, ...colorDefs]
+  const dotDefs = [...env.dotColors].map((c) =>
+    render_color_dot_marker(c, env.prefix),
+  )
+  return [...base, ...colorDefs, ...dotDefs]
+}
+
+function render_grid_defs(env: _RenderEnv): string {
+  const gridMode = resolve_grid_mode(env.scene, env.variant)
+  if (gridMode === 'plan') {
+    return render_plan_paper_defs(env.scene.field, env.prefix)
+  }
+  if (gridMode === 'iso') {
+    return render_iso_paper_defs(
+      env.scene.field,
+      env.prefix,
+      Boolean(env.scene.grid?.dashed),
+    )
+  }
+  return ''
 }
 
 function render_defs(env: _RenderEnv): string {
   const items: string[] = []
-  if (env.variant.showGridPaper) {
-    items.push(render_paper_defs(env.scene.field, env.prefix))
+  const gridDefs = render_grid_defs(env)
+  if (gridDefs) items.push(gridDefs)
+  if (scene_uses_soft_shadow(env.scene)) {
+    items.push(
+      `<filter id="${env.prefix}-shadow-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3.5" /></filter>`,
+    )
   }
   items.push(...collect_pattern_defs(env), ...collect_marker_defs(env))
   return items.length === 0 ? '' : `<defs>${items.join('')}</defs>`
@@ -255,9 +463,21 @@ function render_defs(env: _RenderEnv): string {
 /* ---------- Grid Paper & Precision Technical CAD Ruler ------------------- */
 
 function render_grid_paper(env: _RenderEnv): string {
-  if (!env.variant.showGridPaper) return ''
+  const gridMode = resolve_grid_mode(env.scene, env.variant)
+  if (gridMode === 'none') return ''
   const { x, y, w, h } = env.scene.field
   const attrs = `x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}"`
+  if (gridMode === 'iso') {
+    const cls = env.scene.grid?.dashed
+      ? 'lf-paper is-iso-grid is-dashed'
+      : 'lf-paper is-iso-grid'
+    return [
+      `<g class="${cls}" mask="url(#${env.prefix}-fade)" aria-hidden="true">`,
+      `<rect ${attrs} fill="url(#${env.prefix}-iso-minor)" />`,
+      `<rect ${attrs} fill="url(#${env.prefix}-iso-major)" />`,
+      '</g>',
+    ].join('')
+  }
   return [
     `<g class="lf-paper" mask="url(#${env.prefix}-fade)" aria-hidden="true">`,
     `<rect ${attrs} fill="url(#${env.prefix}-minor)" />`,
@@ -362,7 +582,7 @@ function render_margin_ticks(env: _RenderEnv): string {
   return `<g class="lf-margin-ticks" aria-hidden="true">${frame}${minorEl}${majorEl}${labels.join('')}</g>`
 }
 
-/* ---------- Groups (Clean Pill Header & Top-Border Badge) ---------------- */
+/* ---------- Groups (Pill Header, Window Chrome, Assets & Shadows) -------- */
 
 function group_classes(
   group: PlannedPart,
@@ -371,8 +591,9 @@ function group_classes(
   const border = group.border ?? 'dashed'
   const base = withColorClasses(['lf-group'], group.color, group.accent)
   return classNames(base, [
-    ['is-dashed', border === 'dashed'],
+    ['is-dashed', border === 'dashed' && !hasWindowChrome(group)],
     ['is-borderless', border === 'none'],
+    ['is-window', hasWindowChrome(group)],
     ['is-hidden-layer', is_layer_hidden(group.layer, active)],
   ])
 }
@@ -392,6 +613,21 @@ function render_group_badge(group: PlannedPart): string {
 
 function render_group_header(group: PlannedPart): string {
   if (!group.label) return ''
+  if (hasWindowChrome(group)) {
+    const x =
+      group.rect.w >= 140
+        ? group.rect.x + group.rect.w / 2
+        : group.rect.x + 36
+    const anchor = group.rect.w >= 140 ? 'middle' : 'start'
+    return renderGlyphText({
+      text: group.label,
+      x,
+      y: group.rect.y + CHROME_HEADER_H / 2,
+      className: 'lf-group-label lf-chrome-title',
+      anchor,
+      halo: false,
+    })
+  }
   return renderGlyphText({
     text: group.label,
     x: group.rect.x + 12,
@@ -405,21 +641,68 @@ function render_group_fill(
   rx: number,
   prefix: string,
 ): string {
+  if (group.fill === 'lines') {
+    const topInset = hasWindowChrome(group) ? CHROME_HEADER_H : 0
+    return renderSkeletonLines(group.rect, topInset)
+  }
   if (!GROUP_PATTERNS.has(group.fill)) return ''
   const { x, y, w, h } = group.rect
   return `<rect class="lf-fill" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" fill="url(#${prefix}-${group.fill})" />`
 }
 
+function resolve_group_radius(
+  group: PlannedPart,
+  variant: StyleVariantConfig,
+): number {
+  if (group.radius !== undefined) return resolveRectRadius(group, variant)
+  return Math.min(4, Math.max(0, variant.cornerRadius))
+}
+
+function render_group_assets(group: PlannedPart, env: _RenderEnv): string {
+  const resolvers = { icons: env.icons, art: env.art }
+  const artAsset = resolveSvgAsset(
+    group.art,
+    'art',
+    resolvers,
+    env.scene.symbols,
+  )
+  const artSvg = artAsset
+    ? renderSvgAsset(artAsset, computeArtRect(group, false), 'lf-art')
+    : ''
+  const iconAsset = resolveSvgAsset(
+    group.icon,
+    'icon',
+    resolvers,
+    env.scene.symbols,
+  )
+  const iconSvg = iconAsset
+    ? renderSvgAsset(
+        iconAsset,
+        computeIconSlot(group, Boolean(group.label), false).iconRect,
+        'lf-icon',
+      )
+    : ''
+  return `${artSvg}${iconSvg}`
+}
+
 function render_group_frame(group: PlannedPart, env: _RenderEnv): string {
   const { x, y, w, h } = group.rect
-  const rx = Math.min(4, Math.max(0, env.variant.cornerRadius))
+  const rx = resolve_group_radius(group, env.variant)
+  const shadow = renderPlanShadow(group, {
+    prefix: env.prefix,
+    variant: env.variant,
+  })
   const fillEl = render_group_fill(group, rx, env.prefix)
+  const chromeEl = hasWindowChrome(group)
+    ? renderWindowChrome(group.rect, rx)
+    : ''
+  const assets = render_group_assets(group, env)
   if (env.variant.handDrawn && group.border !== 'none') {
     const rand = mulberry32(hashSeed(env.scene.seed, `grp:${group.key}`))
     const d = sketchRect(x, y, w, h, rand, { doubleStroke: false })
-    return `${fillEl}<path class="lf-group-frame" d="${d}" />`
+    return `${shadow}${fillEl}${chromeEl}${assets}<path class="lf-group-frame" d="${d}" />`
   }
-  return `${fillEl}<rect class="lf-group-frame" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
+  return `${shadow}${fillEl}${chromeEl}${assets}<rect class="lf-group-frame" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
 }
 
 function render_group(group: PlannedPart, env: _RenderEnv): string {
@@ -572,7 +855,7 @@ function render_mark(
   return `<g${attrs}>${render_mark_body(mark, env)}</g>`
 }
 
-/* ---------- Wires & Wire Labels ------------------------------------------ */
+/* ---------- Wires, Endpoint Markers, Mid-Span Markers & Labels ----------- */
 
 function has_accent_arrow(env: _RenderEnv): boolean {
   const { usedMarkers, usedColors } = env.scene.analysis
@@ -594,20 +877,128 @@ function resolve_arrow_suffix(
     : 'arrow'
 }
 
+function resolve_color_arrow_ref(
+  color: ColorValue | undefined,
+  accent: boolean,
+  env: _RenderEnv,
+): string {
+  const resolved = resolveColor(color, accent)
+  if (resolved === undefined) return `url(#${env.prefix}-arrow)`
+  if (resolved === 'accent') return `url(#${env.prefix}-arrow-accent)`
+  return `url(#${env.prefix}-${colorMarkerSuffix(resolved)})`
+}
+
 function resolve_arrow_ref(wire: PlannedWire, env: _RenderEnv): string {
   const color = resolveColor(wire.color, wire.accent)
   return `url(#${env.prefix}-${resolve_arrow_suffix(color, env)})`
+}
+
+function resolve_dot_ref(wire: PlannedWire, env: _RenderEnv): string {
+  const color = resolveColor(wire.color, wire.accent)
+  if (color !== undefined && env.dotColors.has(color)) {
+    return `url(#${env.prefix}-${dot_color_suffix(color)})`
+  }
+  return `url(#${env.prefix}-dot)`
+}
+
+function arrow_fallback_marker(
+  arrow: PlannedWire['arrow'],
+  side: 'start' | 'end',
+): WireEndMarker {
+  return arrow === side || arrow === 'both' ? 'arrow' : 'none'
+}
+
+function effective_end_markers(wire: PlannedWire): {
+  readonly start: WireEndMarker
+  readonly end: WireEndMarker
+} {
+  return {
+    start: wire.start ?? arrow_fallback_marker(wire.arrow, 'start'),
+    end: wire.end ?? arrow_fallback_marker(wire.arrow, 'end'),
+  }
+}
+
+function marker_ref_for_kind(
+  kind: WireEndMarker,
+  wire: PlannedWire,
+  env: _RenderEnv,
+): string | undefined {
+  if (kind === 'none') return undefined
+  return kind === 'dot'
+    ? resolve_dot_ref(wire, env)
+    : resolve_arrow_ref(wire, env)
 }
 
 function wire_markers(
   wire: PlannedWire,
   env: _RenderEnv,
 ): { readonly start?: string; readonly end?: string } {
-  if (wire.arrow === 'none') return {}
-  const ref = resolve_arrow_ref(wire, env)
-  if (wire.arrow === 'start') return { start: ref }
-  if (wire.arrow === 'both') return { start: ref, end: ref }
-  return { end: ref }
+  const kinds = effective_end_markers(wire)
+  const start = marker_ref_for_kind(kinds.start, wire, env)
+  const end = marker_ref_for_kind(kinds.end, wire, env)
+  return {
+    ...(start === undefined ? {} : { start }),
+    ...(end === undefined ? {} : { end }),
+  }
+}
+
+function polyline_total_length(points: readonly Point[]): number {
+  let total = 0
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1] as Point
+    const b = points[i] as Point
+    total += Math.hypot(b[0] - a[0], b[1] - a[1])
+  }
+  return total
+}
+
+function segment_point_at(
+  a: Point,
+  b: Point,
+  t: number,
+): { readonly at: Point; readonly angle: number } {
+  return {
+    at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
+    angle: (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI,
+  }
+}
+
+function compute_polyline_midpoint(
+  points: readonly Point[],
+): { readonly at: Point; readonly angle: number } | undefined {
+  if (points.length < 2) return undefined
+  const half = polyline_total_length(points) / 2
+  let acc = 0
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1] as Point
+    const b = points[i] as Point
+    const seg = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (acc + seg >= half && seg > 1e-6) {
+      return segment_point_at(a, b, (half - acc) / seg)
+    }
+    acc += seg
+  }
+  return segment_point_at(points[0] as Point, points.at(-1) as Point, 0.5)
+}
+
+function resolve_wire_mid(
+  wire: PlannedWire,
+): { readonly at: Point; readonly angle: number } | undefined {
+  if (wire.midAt) {
+    return { at: wire.midAt, angle: wire.midAngle ?? 0 }
+  }
+  return compute_polyline_midpoint(wire.points)
+}
+
+function render_wire_mid_marker(wire: PlannedWire): string {
+  if (!wire.mid) return ''
+  const mid = resolve_wire_mid(wire)
+  if (!mid) return ''
+  const [mx, my] = mid.at
+  if (wire.mid === 'dot') {
+    return `<circle class="lf-wire-mid is-dot" cx="${fmt(mx)}" cy="${fmt(my)}" r="3.2" />`
+  }
+  return `<g class="lf-wire-mid is-chevron" transform="translate(${fmt(mx)} ${fmt(my)}) rotate(${fmt(mid.angle)})"><path d="M -3 -3.5 L 2.5 0 L -3 3.5" /></g>`
 }
 
 const RISER_ARROW_TRIM = 3.5
@@ -640,18 +1031,20 @@ function trim_riser_endpoint(
   return `M ${fmt(s[0])} ${fmt(s[1])} L ${fmt(e[0])} ${fmt(e[1])}`
 }
 
-const RISER_DELTAS: Readonly<
-  Record<PlannedWire['arrow'], readonly [number, number] | undefined>
-> = {
-  none: undefined,
-  end: [0, -RISER_ARROW_TRIM],
-  start: [RISER_ARROW_TRIM, 0],
-  both: [RISER_ARROW_TRIM, -RISER_ARROW_TRIM],
+function riser_trim_deltas(
+  wire: PlannedWire,
+): readonly [number, number] | undefined {
+  const kinds = effective_end_markers(wire)
+  const startDelta = kinds.start === 'arrow' ? RISER_ARROW_TRIM : 0
+  const endDelta = kinds.end === 'arrow' ? -RISER_ARROW_TRIM : 0
+  return startDelta === 0 && endDelta === 0
+    ? undefined
+    : [startDelta, endDelta]
 }
 
 function riser_path_d(wire: PlannedWire): string | undefined {
   if (!wire.under || wire.points.length !== 2) return undefined
-  const deltas = RISER_DELTAS[wire.arrow]
+  const deltas = riser_trim_deltas(wire)
   if (!deltas) return undefined
   return trim_riser_endpoint(
     wire.points[0] as readonly [number, number],
@@ -789,7 +1182,8 @@ function render_wire(
     wire.style === 'signal'
       ? `<path class="lf-pulse" d="${escapeXml(d)}" pathLength="1" />`
       : ''
-  return `<g${groupAttrs}>${render_riser_collars(wire)}<path${pathAttrs} />${pulse}</g>`
+  const midEl = render_wire_mid_marker(wire)
+  return `<g${groupAttrs}>${render_riser_collars(wire)}<path${pathAttrs} />${pulse}${midEl}</g>`
 }
 
 /* ---------- Parts & Isometric Z-Order Interleaving ----------------------- */
@@ -843,6 +1237,10 @@ function render_single_part(
   env: _RenderEnv,
 ): string {
   const flags = part_highlight_flags(part.scopedId, env.active)
+  const arrowRef =
+    part.shape === 'axis'
+      ? resolve_color_arrow_ref(part.color, part.accent, env)
+      : undefined
   return renderPart(part, {
     prefix: env.prefix,
     variant: env.variant,
@@ -852,6 +1250,10 @@ function render_single_part(
     isoSlabLabel: isIsoSlabLabelPart(part, env.scene.parts),
     portLabels: env.scene.portLabels,
     turn: env.plateTurns.get(part.scopedId),
+    icons: env.icons,
+    art: env.art,
+    symbols: env.scene.symbols,
+    arrowRef,
     ...flags,
     hiddenLayer: is_layer_hidden(part.layer, env.active),
   })
@@ -1222,8 +1624,11 @@ export function renderScene(
     scene,
     prefix,
     variant,
+    icons: options.icons,
+    art: options.art,
     active: options.state,
     plateTurns: compute_plate_turns(scene.parts),
+    dotColors: collect_dot_colors(scene.wires),
   }
 
   const titleText = scene.title ?? scene.caption ?? 'Lineform diagram'
