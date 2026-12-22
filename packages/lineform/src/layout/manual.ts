@@ -14,6 +14,7 @@ import type {
 } from '#src/ir'
 import { optional, rectsOverlap } from '#src/route'
 
+import { resolveAxisLocalAnchor } from './axis'
 import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
 
@@ -52,6 +53,23 @@ function anchor_targets(anchor: RelativeAnchor | undefined): string[] {
   return anchor.between ? [...single, ...anchor.between] : single
 }
 
+interface _AnchorRefRect {
+  readonly index: number
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+function split_anchor_target(target: string): {
+  readonly baseId: string
+  readonly key?: string
+} {
+  const idx = target.indexOf('#')
+  if (idx === -1) return { baseId: target }
+  return { baseId: target.slice(0, idx), key: target.slice(idx + 1) }
+}
+
 function resolve_anchor_deps(
   children: readonly ResolvedNode[],
   lookup: ReadonlyMap<string, number>,
@@ -59,7 +77,8 @@ function resolve_anchor_deps(
   return children.map((child, idx) => {
     const deps: number[] = []
     for (const target of anchor_targets(child.anchor)) {
-      const refIdx = lookup.get(target)
+      const { baseId } = split_anchor_target(target)
+      const refIdx = lookup.get(baseId)
       if (refIdx !== undefined && refIdx !== idx) deps.push(refIdx)
     }
     return deps
@@ -105,24 +124,78 @@ function align_span(
   return refPos + (refSize - itemSize) / 2
 }
 
+function axis_anchor_ref(
+  box: _PlacedBox,
+  key: string,
+): _AnchorRefRect | undefined {
+  const { node } = box.measured
+  if (node.nodeType !== 'shape' || node.shape !== 'axis') return undefined
+  const local = resolveAxisLocalAnchor(
+    node,
+    box.measured.w,
+    box.measured.h,
+    key,
+  )
+  if (!local) return undefined
+  if (node.dir === 'tb') {
+    return {
+      index: box.index,
+      x: box.x,
+      y: box.y + local[1],
+      w: box.measured.w,
+      h: 0,
+    }
+  }
+  return {
+    index: box.index,
+    x: box.x + local[0],
+    y: box.y,
+    w: 0,
+    h: box.measured.h,
+  }
+}
+
+function box_as_ref(box: _PlacedBox): _AnchorRefRect {
+  return {
+    index: box.index,
+    x: box.x,
+    y: box.y,
+    w: box.measured.w,
+    h: box.measured.h,
+  }
+}
+
+function resolve_placed_box(
+  baseId: string,
+  lookup: ReadonlyMap<string, number>,
+  placed: ReadonlyMap<number, _PlacedBox>,
+): _PlacedBox | undefined {
+  const idx = lookup.get(baseId)
+  return idx === undefined ? undefined : placed.get(idx)
+}
+
 function get_ref_box(
   target: string | undefined,
   lookup: ReadonlyMap<string, number>,
   placed: ReadonlyMap<number, _PlacedBox>,
-): _PlacedBox | undefined {
+): _AnchorRefRect | undefined {
   if (!target) return undefined
-  const idx = lookup.get(target)
-  return idx === undefined ? undefined : placed.get(idx)
+  const { baseId, key } = split_anchor_target(target)
+  const box = resolve_placed_box(baseId, lookup, placed)
+  if (!box) return undefined
+  return key
+    ? (axis_anchor_ref(box, key) ?? box_as_ref(box))
+    : box_as_ref(box)
 }
 
 function between_position(
-  a: _PlacedBox,
-  b: _PlacedBox,
+  a: _AnchorRefRect,
+  b: _AnchorRefRect,
   w: number,
   h: number,
 ): { x: number; y: number } {
-  const cx = (a.x + a.measured.w / 2 + b.x + b.measured.w / 2) / 2
-  const cy = (a.y + a.measured.h / 2 + b.y + b.measured.h / 2) / 2
+  const cx = (a.x + a.w / 2 + b.x + b.w / 2) / 2
+  const cy = (a.y + a.h / 2 + b.y + b.h / 2) / 2
   return { x: cx - w / 2, y: cy - h / 2 }
 }
 
@@ -146,8 +219,8 @@ function apply_horizontal_anchor(
   if (rightRef) {
     const eff = pairGapBetween(index, rightRef.index, gap, horizGaps)
     return {
-      x: rightRef.x + rightRef.measured.w + eff,
-      y: align_span(rightRef.y, rightRef.measured.h, h, align),
+      x: rightRef.x + rightRef.w + eff,
+      y: align_span(rightRef.y, rightRef.h, h, align),
     }
   }
   const leftRef = get_ref_box(anchor.leftOf, lookup, placed)
@@ -155,7 +228,7 @@ function apply_horizontal_anchor(
     const eff = pairGapBetween(index, leftRef.index, gap, horizGaps)
     return {
       x: leftRef.x - eff - w,
-      y: align_span(leftRef.y, leftRef.measured.h, h, align),
+      y: align_span(leftRef.y, leftRef.h, h, align),
     }
   }
   return {}
@@ -176,15 +249,15 @@ function apply_vertical_anchor(
   if (belowRef) {
     const eff = pairGapBetween(index, belowRef.index, gap, vertGaps)
     return {
-      x: align_span(belowRef.x, belowRef.measured.w, w, align),
-      y: belowRef.y + belowRef.measured.h + eff,
+      x: align_span(belowRef.x, belowRef.w, w, align),
+      y: belowRef.y + belowRef.h + eff,
     }
   }
   const aboveRef = get_ref_box(anchor.above, lookup, placed)
   if (aboveRef) {
     const eff = pairGapBetween(index, aboveRef.index, gap, vertGaps)
     return {
-      x: align_span(aboveRef.x, aboveRef.measured.w, w, align),
+      x: align_span(aboveRef.x, aboveRef.w, w, align),
       y: aboveRef.y - eff - h,
     }
   }

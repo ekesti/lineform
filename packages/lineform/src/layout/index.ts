@@ -2,6 +2,7 @@
  * Recursive two-pass composable layout engine for Lineform.
  */
 
+import { measureAxisSize, resolveAxisLocalAnchor } from './axis'
 import { fitSceneBounds } from './bounds'
 import { layoutLineform } from './engine'
 import { measureGrid } from './grid'
@@ -35,6 +36,7 @@ export {
   fitSceneBounds,
   layoutLineform,
   measureAuto,
+  measureAxisSize,
   measureGrid,
   measureGroup,
   measureLanes,
@@ -45,6 +47,7 @@ export {
   measureShapeSize,
   measureStack,
   measureStandaloneLane,
+  resolveAxisLocalAnchor,
   snapHalf,
   snapUnit,
 }

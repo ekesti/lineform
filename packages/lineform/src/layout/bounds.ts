@@ -5,6 +5,7 @@
  */
 
 import type {
+  PlannedAxis,
   PlannedDim,
   PlannedExternalLabel,
   PlannedLifeline,
@@ -21,9 +22,10 @@ import type {
 import {
   MARGIN,
   UNIT,
+  axisLabelObstacles,
   dimLabelRect,
   formatPoint,
-  isoPlaneTransform,
+  isoPlaneTransformFor,
   optional,
   partScreenRect,
   plannedNoteRect,
@@ -101,6 +103,37 @@ function include_rect(bounds: _BoxBounds, rect: Rect): void {
 }
 
 const GROUP_BADGE_OVERHANG = 8
+const PLAN_SHADOW_PAD = 10
+const ISO_SHADOW_PAD = 12
+
+function include_part_shadow(
+  bounds: _BoxBounds,
+  part: PlannedPart,
+  rect: Rect,
+): void {
+  if (part.shadow !== 'dots' && part.shadow !== 'soft') return
+  if (part.plane) {
+    include_point(bounds, [
+      rect.x + rect.w,
+      rect.y + rect.h + ISO_SHADOW_PAD,
+    ])
+    return
+  }
+  include_point(bounds, [
+    rect.x + rect.w + PLAN_SHADOW_PAD,
+    rect.y + rect.h + PLAN_SHADOW_PAD,
+  ])
+}
+
+function include_part_axis(bounds: _BoxBounds, part: PlannedPart): void {
+  if (!part.axis || part.plane) return
+  include_point(bounds, part.axis.start)
+  include_point(bounds, part.axis.end)
+  for (const tick of part.axis.ticks) include_point(bounds, tick.at)
+  for (const labelRect of axisLabelObstacles(part)) {
+    include_rect(bounds, labelRect)
+  }
+}
 
 function include_part_extras(
   bounds: _BoxBounds,
@@ -113,6 +146,8 @@ function include_part_extras(
   if (part.textFit?.external) {
     include_rect(bounds, part.textFit.external.rect)
   }
+  include_part_shadow(bounds, part, rect)
+  include_part_axis(bounds, part)
 }
 
 function include_parts(
@@ -269,6 +304,20 @@ function shift_text_fit(
   return { ...fit, external: shift_external_label(fit.external, dx, dy) }
 }
 
+function shift_axis(
+  axis: PlannedAxis | undefined,
+  dx: number,
+  dy: number,
+): PlannedAxis | undefined {
+  if (!axis) return undefined
+  return {
+    ...axis,
+    start: shift_pt(axis.start, dx, dy),
+    end: shift_pt(axis.end, dx, dy),
+    ticks: axis.ticks.map((t) => ({ ...t, at: shift_pt(t.at, dx, dy) })),
+  }
+}
+
 function shift_part(
   part: PlannedPart,
   dx: number,
@@ -278,10 +327,16 @@ function shift_part(
   if (part.plane) {
     return {
       ...part,
-      plane: isoPlaneTransform(part.z ?? 0, shiftedOrigin),
+      plane: isoPlaneTransformFor(
+        part.planeOrientation,
+        part.rect,
+        part.z ?? 0,
+        shiftedOrigin,
+      ),
     }
   }
   const textFit = shift_text_fit(part.textFit, dx, dy)
+  const axis = shift_axis(part.axis, dx, dy)
   return {
     ...part,
     rect: {
@@ -292,6 +347,7 @@ function shift_part(
     },
     ports: shift_ports(part.ports, dx, dy),
     ...(textFit ? { textFit } : {}),
+    ...(axis ? { axis } : {}),
   }
 }
 
@@ -320,11 +376,13 @@ function shift_wire(
 ): PlannedWire {
   const points = wire.points.map((pt) => shift_pt(pt, dx, dy))
   const labelAt = wire.labelAt ? shift_pt(wire.labelAt, dx, dy) : undefined
+  const midAt = wire.midAt ? shift_pt(wire.midAt, dx, dy) : undefined
   return {
     ...wire,
     points,
     d: wire_path_for_shift(wire, points),
     ...optional('labelAt', labelAt),
+    ...optional('midAt', midAt),
   }
 }
 

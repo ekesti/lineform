@@ -14,6 +14,7 @@ import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 const DEFAULT_PADDING = 1
 const DEFAULT_INNER_GAP = 1.5
 const HEADER_HEIGHT = 1.25
+const WINDOW_CHROME_HEIGHT = 1.1
 
 function has_positioned_child(children: readonly ResolvedNode[]): boolean {
   return children.some(
@@ -90,7 +91,8 @@ export function measureGroup(
 ): MeasuredNode {
   const pad = node.padding ?? DEFAULT_PADDING
   const hasHeader = Boolean(node.label ?? node.badge)
-  const padTop = pad + (hasHeader ? HEADER_HEIGHT : 0)
+  const chromeH = node.chrome === 'window' ? WINDOW_CHROME_HEIGHT : 0
+  const padTop = pad + (hasHeader ? HEADER_HEIGHT : 0) + chromeH
   const inner = measure_inner_content(node, ctx)
   const { w, h } = group_size(node, inner.w, inner.h, pad, padTop)
   const extraX = extra_x_offset(node.align, w - pad * 2 - inner.w)

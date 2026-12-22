@@ -4,6 +4,7 @@
  */
 
 import type {
+  IsoPlane,
   PlannedDim,
   PlannedMark,
   PlannedNote,
@@ -93,39 +94,147 @@ export function isoPlaneTransform(z: number, origin: Point): string {
   return `translate(${round(ox)} ${round(oy)}) matrix(${c} ${s} ${-c} ${s} 0 0)`
 }
 
-const PLANE_TRANSLATE_RE =
-  /translate\(\s*([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s*\)/
-
-function parse_plane_origin(plane: string | undefined): Point | undefined {
-  if (!plane) return undefined
-  const m = PLANE_TRANSLATE_RE.exec(plane)
-  if (!m?.[1] || !m[2]) return undefined
-  return [Number(m[1]), Number(m[2])]
+/**
+ * Returns the screen-space extrusion vector `[dx, dy]` for upright `xz` or
+ * `yz` isometric walls of thickness `depthPx`, pointing cleanly away from
+ * the viewer. Returns `undefined` for horizontal `xy` planes or zero
+ * depth.
+ */
+export function isoExtrusionOffset(
+  plane: IsoPlane | undefined,
+  depthPx: number,
+): Point | undefined {
+  if (depthPx <= 0) return undefined
+  if (plane === 'xz') return [COS * depthPx, -SIN * depthPx]
+  if (plane === 'yz') return [-COS * depthPx, -SIN * depthPx]
+  return undefined
 }
 
-function project_plane_pt(lx: number, ly: number, originPx: Point): Point {
-  return [originPx[0] + (lx - ly) * COS, originPx[1] + (lx + ly) * SIN]
+function upright_plane_transform(
+  plane: 'xz' | 'yz',
+  rectPx: Rect,
+  z: number,
+  origin: Point,
+): string {
+  const [ix, iy] = isoPoint([rectPx.x / UNIT, rectPx.y / UNIT], z, origin)
+  const sinSign = plane === 'xz' ? SIN : -SIN
+  const tx = ix - rectPx.x * COS
+  const ty = iy - rectPx.x * sinSign - (rectPx.y + rectPx.h)
+  return `translate(${round(tx)} ${round(ty)}) matrix(${round(COS)} ${round(sinSign)} 0 1 0 0)`
+}
+
+/**
+ * Builds the exact SVG 2D affine `transform` string for any isometric plane
+ * orientation (`xy` floor, `xz` front-left upright wall reading
+ * left-to-right, or `yz` front-right upright wall reading left-to-right).
+ */
+export function isoPlaneTransformFor(
+  plane: IsoPlane | undefined,
+  rectPx: Rect,
+  z: number,
+  origin: Point,
+): string {
+  if (plane === 'xz' || plane === 'yz') {
+    return upright_plane_transform(plane, rectPx, z, origin)
+  }
+  return isoPlaneTransform(z, origin)
+}
+
+const PLANE_TRANSLATE_RE =
+  /translate\(\s*([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s*\)/
+const PLANE_MATRIX_VALUES_RE =
+  /matrix\(\s*([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)/
+
+interface _ParsedPlane {
+  readonly tx: number
+  readonly ty: number
+  readonly a: number
+  readonly b: number
+  readonly c: number
+  readonly d: number
+}
+
+function parse_matrix_part(
+  plane: string,
+): readonly [number, number, number, number] {
+  const m = PLANE_MATRIX_VALUES_RE.exec(plane)
+  if (!m) return [COS, SIN, -COS, SIN]
+  return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])]
+}
+
+function parse_plane_affine(
+  plane: string | undefined,
+): _ParsedPlane | undefined {
+  if (!plane) return undefined
+  const t = PLANE_TRANSLATE_RE.exec(plane)
+  if (!t) return undefined
+  const [a, b, c, d] = parse_matrix_part(plane)
+  return { tx: Number(t[1]), ty: Number(t[2]), a, b, c, d }
+}
+
+function project_affine_pt(lx: number, ly: number, p: _ParsedPlane): Point {
+  return [p.tx + p.a * lx + p.c * ly, p.ty + p.b * lx + p.d * ly]
+}
+
+function append_extruded_corners(
+  corners: readonly Point[],
+  offset: Point | undefined,
+): Point[] {
+  if (!offset) return [...corners]
+  const [dx, dy] = offset
+  return [...corners, ...corners.map(([x, y]): Point => [x + dx, y + dy])]
+}
+
+function is_upright_plane(
+  plane: IsoPlane | undefined,
+): plane is 'xz' | 'yz' {
+  return plane === 'xz' || plane === 'yz'
+}
+
+function upright_part_screen_rect(
+  part: PlannedPart,
+  baseCorners: readonly Point[],
+): Rect {
+  const ext = isoExtrusionOffset(
+    part.planeOrientation,
+    (part.depth ?? 0) * UNIT,
+  )
+  return points_bounding_rect(
+    append_extruded_corners(baseCorners, ext),
+    0,
+    0,
+  )
+}
+
+function flat_part_screen_rect(
+  part: PlannedPart,
+  baseCorners: readonly Point[],
+): Rect {
+  const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
+  return points_bounding_rect(baseCorners, part.drop ?? 0, liftPx)
 }
 
 /**
  * Computes the screen-space bounding box of an isometric part directly from
- * its final `part.plane` transform (accurate both before and after
- * `fitSceneBounds`, without needing the scene `origin`).
+ * its final `part.plane` transform (supporting `xy`, `xz`, and `yz` planes,
+ * downward slab `drop`, upward `store` lift, and upright `depth`
+ * extrusion).
  */
 export function isoScreenRectFromPlane(
   part: PlannedPart,
 ): Rect | undefined {
-  const originPx = parse_plane_origin(part.plane)
-  if (!originPx) return undefined
+  const affine = parse_plane_affine(part.plane)
+  if (!affine) return undefined
   const { x, y, w, h } = part.rect
-  const corners = [
-    project_plane_pt(x, y, originPx),
-    project_plane_pt(x + w, y, originPx),
-    project_plane_pt(x, y + h, originPx),
-    project_plane_pt(x + w, y + h, originPx),
+  const baseCorners: Point[] = [
+    project_affine_pt(x, y, affine),
+    project_affine_pt(x + w, y, affine),
+    project_affine_pt(x, y + h, affine),
+    project_affine_pt(x + w, y + h, affine),
   ]
-  const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
-  return points_bounding_rect(corners, part.drop ?? 0, liftPx)
+  return is_upright_plane(part.planeOrientation)
+    ? upright_part_screen_rect(part, baseCorners)
+    : flat_part_screen_rect(part, baseCorners)
 }
 
 /**
@@ -150,6 +259,45 @@ export function isoScreenRect(
     isoPoint([x1, y1], z, origin),
   ]
   return points_bounding_rect(corners, dropPx, liftPx)
+}
+
+function upright_screen_corners(
+  rectPx: Rect,
+  plane: 'xz' | 'yz',
+  z: number,
+  origin: Point,
+): Point[] {
+  const [ix, iy] = isoPoint([rectPx.x / UNIT, rectPx.y / UNIT], z, origin)
+  const dx = rectPx.w * COS
+  const dy = rectPx.w * (plane === 'xz' ? SIN : -SIN)
+  return [
+    [ix, iy],
+    [ix + dx, iy + dy],
+    [ix, iy - rectPx.h],
+    [ix + dx, iy + dy - rectPx.h],
+  ]
+}
+
+/**
+ * Computes the screen-space bounding box of an isometric rectangle on any
+ * plane (`xy`, `xz`, or `yz`), including slab `dropPx`, `liftPx`, or
+ * upright `depthPx` extrusion.
+ */
+export function isoScreenRectForPlane(
+  rectPx: Rect,
+  plane: IsoPlane | undefined,
+  z: number,
+  origin: Point,
+  dropPx = 0,
+  liftPx = 0,
+  depthPx = 0,
+): Rect {
+  if (is_upright_plane(plane)) {
+    const base = upright_screen_corners(rectPx, plane, z, origin)
+    const ext = isoExtrusionOffset(plane, depthPx)
+    return points_bounding_rect(append_extruded_corners(base, ext), 0, 0)
+  }
+  return isoScreenRect(rectPx, z, origin, dropPx, liftPx)
 }
 
 function points_bounding_rect(
@@ -611,7 +759,8 @@ function should_show_part_port_labels(
   return (
     scenePortLabels !== false &&
     part.portLabels !== false &&
-    part.shape !== 'record'
+    part.shape !== 'record' &&
+    part.shape !== 'axis'
   )
 }
 
@@ -623,6 +772,7 @@ export function collectPortPinObstacles(
 ): Rect[] {
   const out: Rect[] = []
   for (const part of parts) {
+    if (part.shape === 'axis') continue
     for (const port of part.ports) out.push(portPinRect(port))
   }
   return out
@@ -1189,4 +1339,54 @@ function drop_collinear(points: readonly Point[]): Point[] {
   const last = points.at(-1)
   if (last) out.push(last)
   return out
+}
+
+function segment_angle_deg(a: Point, b: Point): number {
+  return round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI)
+}
+
+function total_segments_length(
+  segments: readonly (readonly [Point, Point])[],
+): number {
+  let total = 0
+  for (const [a, b] of segments) total += distance(a, b)
+  return total
+}
+
+function walk_segments_to_target(
+  segments: readonly (readonly [Point, Point])[],
+  half: number,
+): { readonly at: Point; readonly angle: number } | undefined {
+  let walked = 0
+  for (const [a, b] of segments) {
+    const len = distance(a, b)
+    if (walked + len >= half && len > 1e-6) {
+      return {
+        at: lerp(a, b, (half - walked) / len),
+        angle: segment_angle_deg(a, b),
+      }
+    }
+    walked += len
+  }
+  return undefined
+}
+
+/**
+ * Computes the exact arc-length midpoint and tangent angle (in degrees)
+ * along a sequence of line segments.
+ */
+export function segmentsMidpoint(
+  segments: readonly (readonly [Point, Point])[],
+): { readonly at: Point; readonly angle: number } | undefined {
+  const total = total_segments_length(segments)
+  if (total <= 1e-6) return undefined
+  const found = walk_segments_to_target(segments, total / 2)
+  if (found) return found
+  const last = segments.at(-1)
+  return last
+    ? {
+        at: lerp(last[0], last[1], 0.5),
+        angle: segment_angle_deg(last[0], last[1]),
+      }
+    : undefined
 }

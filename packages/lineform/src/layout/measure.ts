@@ -12,13 +12,18 @@ import type {
 } from '#src/ir'
 import { MARGIN, UNIT, badgeWidthPx } from '#src/route'
 
+import { measureAxisSize } from './axis'
 import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 
 const CHAR_WIDTH = 0.43
+const MONO_CHAR_WIDTH = 0.5
 const NOTE_CHAR_WIDTH = 0.34
 const FIELD_CHAR_WIDTH = 0.42
 const PORT_SPACING = 0.8
 const HREF_EXTRA_W = 0.6
+const ICON_EXTRA_W = 1.2
+const WINDOW_CHROME_H = 1.1
+const DIVIDER_EXTRA_H = 0.35
 const CARDS_STACK_PAD = 0.4
 
 /**
@@ -106,16 +111,30 @@ const SHAPE_METRICS: Record<ShapeKind, _ShapeBaseMetric> = {
   cards: { minW: 4.5, minH: 2.5, padX: 1.4, noteExtraH: 0.5 },
   record: { minW: 5, minH: 2.5, padX: 1.6, noteExtraH: 0.5 },
   packet: { minW: 12, minH: 2.5, padX: 1.2, noteExtraH: 0.5 },
+  axis: { minW: 10, minH: 2, padX: 0.8, noteExtraH: 0 },
 }
 
 function href_pad(node: ResolvedShapeNode): number {
   return node.href ? HREF_EXTRA_W : 0
 }
 
+function icon_extra_width(node: ResolvedShapeNode): number {
+  return node.icon && node.label ? ICON_EXTRA_W : 0
+}
+
+function chrome_extra_height(node: ResolvedShapeNode): number {
+  return node.chrome === 'window' ? WINDOW_CHROME_H : 0
+}
+
+function divider_extra_height(node: ResolvedShapeNode): number {
+  return node.divider && node.label && node.sub ? DIVIDER_EXTRA_H : 0
+}
+
 function text_width_for_node(node: ResolvedShapeNode): number {
-  const labelW = estimateTextWidth(node.label, CHAR_WIDTH)
+  const charW = node.mono ? MONO_CHAR_WIDTH : CHAR_WIDTH
+  const labelW = estimateTextWidth(node.label, charW)
   const noteW = estimateTextWidth(node.sub, NOTE_CHAR_WIDTH)
-  return Math.max(labelW, noteW)
+  return Math.max(labelW, noteW) + icon_extra_width(node)
 }
 
 function is_compact_state_circle(node: ResolvedShapeNode): boolean {
@@ -228,12 +247,13 @@ function measure_standard_shape(node: ResolvedShapeNode): Point {
   const lines = line_count(node.label)
   const extraLinesH = Math.max(0, lines - 1) * 0.75
   const noteH = node.sub ? metric.noteExtraH : 0
+  const decoH = chrome_extra_height(node) + divider_extra_height(node)
   const cardsPad = node.shape === 'cards' ? CARDS_STACK_PAD : 0
   const w = snapHalf(
     Math.max(metric.minW, textW + metric.padX, portW) + cardsPad,
   )
   const h = snapHalf(
-    Math.max(metric.minH + extraLinesH + noteH, portH) + cardsPad,
+    Math.max(metric.minH + extraLinesH + noteH + decoH, portH) + cardsPad,
   )
   return [w, h]
 }
@@ -246,6 +266,7 @@ const CUSTOM_SHAPE_SIZERS: Partial<
   diamond: measure_diamond_size,
   record: measure_record_size,
   packet: measure_packet_size,
+  axis: measureAxisSize,
 }
 
 /**
@@ -294,7 +315,7 @@ function measure_composite_plate(
 ): MeasuredNode {
   const pad = 1
   const titleRoom = (node.label ? 1.25 : 0) + (node.sub ? 0.5 : 0)
-  const padTop = pad
+  const padTop = pad + chrome_extra_height(node)
   const padBottom = pad + titleRoom
   const { children, contentW, contentH } = measure_plate_children(node, ctx)
   const minW = Math.max(6, estimateTextWidth(node.label) + 2)

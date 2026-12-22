@@ -19,6 +19,7 @@ import type {
 } from '#src/ir'
 
 import { segmentKey } from './astar'
+import { axisLabelObstacles } from './axis'
 import { selectBestMultiSideRoute } from './candidates'
 import { alignCorridorLabels } from './corridor'
 import { sampleWireSegments } from './curves'
@@ -30,12 +31,14 @@ import {
   groupLabelObstacles,
   inflateRect,
   nodeBadgeRect,
+  optional,
   rectsOverlap,
   roundedPath,
   segmentIntersectsRect,
   segmentNearRectBorder,
   segmentRidesPartBorder,
   segmentRidesRectBorder,
+  segmentsMidpoint,
   wirePillRect,
 } from './geom'
 import type { ResolvedWireEnds } from './ports'
@@ -155,6 +158,30 @@ function is_excluded_group(
   return is_ancestor_of_either(groupId, fromId, toId, ancestors)
 }
 
+function is_axis_endpoint(
+  part: PlannedPart,
+  fromId: string,
+  toId: string,
+): boolean {
+  return (
+    part.shape === 'axis' &&
+    (part.scopedId === fromId || part.scopedId === toId)
+  )
+}
+
+function append_audit_part_obstacle(
+  part: PlannedPart,
+  fromId: string,
+  toId: string,
+  obstacles: Rect[],
+  nonEndpointParts: Rect[],
+): void {
+  if (!is_axis_endpoint(part, fromId, toId)) obstacles.push(part.rect)
+  if (part.scopedId !== fromId && part.scopedId !== toId) {
+    nonEndpointParts.push(part.rect)
+  }
+}
+
 function collect_audit_part_obstacles(
   fromId: string,
   toId: string,
@@ -166,10 +193,13 @@ function collect_audit_part_obstacles(
     if (is_ancestor_of_either(part.scopedId, fromId, toId, env.ancestors)) {
       continue
     }
-    obstacles.push(part.rect)
-    if (part.scopedId !== fromId && part.scopedId !== toId) {
-      nonEndpointParts.push(part.rect)
-    }
+    append_audit_part_obstacle(
+      part,
+      fromId,
+      toId,
+      obstacles,
+      nonEndpointParts,
+    )
   }
 }
 
@@ -637,6 +667,7 @@ function build_audit_env(
     ...groups.flatMap(groupLabelObstacles),
     ...nodeBadges,
     ...portLabelObstacles,
+    ...parts.flatMap(axisLabelObstacles),
   ]
   return {
     parts,
@@ -808,13 +839,34 @@ function can_reroute_wire(
   return is_auditable_wire(wire) && is_reroutable_resolved(resolved)
 }
 
+function rerouted_mid_fields(
+  resolved: ResolvedWire,
+  points: readonly Point[],
+): Pick<PlannedWire, 'midAt' | 'midAngle'> {
+  if (!resolved.mid) return {}
+  const segs = sampleWireSegments({
+    points,
+    ...(resolved.curve ? { curve: resolved.curve } : {}),
+  })
+  const mid = segmentsMidpoint(segs)
+  return {
+    ...optional('midAt', mid?.at),
+    ...optional('midAngle', mid?.angle),
+  }
+}
+
 function with_rerouted_label(
   existing: PlannedWire,
   resolved: ResolvedWire,
   points: readonly Point[],
   labelAt: Point | undefined,
 ): PlannedWire {
-  const base: PlannedWire = { ...existing, points, d: roundedPath(points) }
+  const base: PlannedWire = {
+    ...existing,
+    points,
+    d: roundedPath(points),
+    ...rerouted_mid_fields(resolved, points),
+  }
   return resolved.label && labelAt ? { ...base, labelAt } : base
 }
 
@@ -869,6 +921,7 @@ function try_reroute_smooth(
     ...existing,
     points: chosen.points,
     d: chosen.d,
+    ...rerouted_mid_fields(resolved, chosen.points),
   }
   return resolved.label && chosen.labelAt
     ? { ...base, labelAt: chosen.labelAt }
@@ -1193,6 +1246,7 @@ export function solvePlanWireCollisions(
   const extraCorridorObs = [
     ...collect_node_badges(input.parts),
     ...env.portLabelObstacles,
+    ...input.parts.flatMap(axisLabelObstacles),
   ]
   let current = alignCorridorLabels(
     input.wires,

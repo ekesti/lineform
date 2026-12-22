@@ -21,8 +21,11 @@ import type {
   Side,
 } from '#src/ir'
 
+import { resolvePlannedAxisTickAt } from './axis'
 import {
+  COS,
   ISO_STORE_LIFT,
+  SIN,
   UNIT,
   dimLabelRect,
   dimLineBandRect,
@@ -30,7 +33,8 @@ import {
   groupBadgeRect,
   groupHeaderRect,
   isoPoint,
-  isoScreenRect,
+  isoScreenRectForPlane,
+  isoScreenRectFromPlane,
   lerp,
   nearestOnRect,
   nodeBadgeRect,
@@ -58,19 +62,28 @@ function is_point(value: EndpointRef | Point): value is Point {
   return Array.isArray(value)
 }
 
-/**
- * Computes the screen-space bounding rectangle of a planned part
- * (projecting isometric plates into screen space).
- */
-export function partScreenRect(part: PlannedPart, origin: Point): Rect {
-  if (!part.plane) return part.rect
+function fallback_part_iso_rect(part: PlannedPart, origin: Point): Rect {
   const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
-  return isoScreenRect(
+  return isoScreenRectForPlane(
     part.rect,
+    part.planeOrientation,
     part.z ?? 0,
     origin,
     part.drop ?? 0,
     liftPx,
+    (part.depth ?? 0) * UNIT,
+  )
+}
+
+/**
+ * Computes the screen-space bounding rectangle of a planned part
+ * (projecting isometric plates and upright `xz`/`yz` walls into screen
+ * space).
+ */
+export function partScreenRect(part: PlannedPart, origin: Point): Rect {
+  if (!part.plane) return part.rect
+  return (
+    isoScreenRectFromPlane(part) ?? fallback_part_iso_rect(part, origin)
   )
 }
 
@@ -98,18 +111,27 @@ function resolve_port_ref_point(
   return sidePoint(rect, ref.side, resolve_port_along(ref, port))
 }
 
+function resolve_axis_ref_point(
+  ref: EndpointRef,
+  part: PlannedPart,
+): Point | undefined {
+  if (part.shape !== 'axis' || !part.axis || !ref.portId) return undefined
+  return resolvePlannedAxisTickAt(part.axis, ref.portId)
+}
+
 function resolve_ref_on_part(
   ref: EndpointRef,
   part: PlannedPart,
   origin: Point,
 ): Point {
+  const axisPt = resolve_axis_ref_point(ref, part)
+  if (axisPt) return axisPt
   const rect = partScreenRect(part, origin)
   const portPt = resolve_port_ref_point(ref, part, rect)
   if (portPt) return portPt
-  if (ref.side) {
-    return sidePoint(rect, ref.side, ref.along ?? 0.5)
-  }
-  return rectCenter(rect)
+  return ref.side
+    ? sidePoint(rect, ref.side, ref.along ?? 0.5)
+    : rectCenter(rect)
 }
 
 /**
@@ -627,11 +649,43 @@ function note_target_ports(
   return ctx.partMap.get(to.nodeId)?.ports ?? []
 }
 
+function upright_iso_anchor(
+  part: PlannedPart,
+  side: NoteSide,
+  origin: Point,
+): Point {
+  const [ix, iy] = isoPoint(
+    [part.rect.x / UNIT, part.rect.y / UNIT],
+    part.z ?? 0,
+    origin,
+  )
+  const dx = part.rect.w * COS
+  const dy = part.rect.w * (part.planeOrientation === 'xz' ? SIN : -SIN)
+  const pTL: Point = [ix, iy - part.rect.h]
+  const pTR: Point = [ix + dx, iy + dy - part.rect.h]
+  const pBL: Point = [ix, iy]
+  const pBR: Point = [ix + dx, iy + dy]
+  const table: Record<NoteSide, Point> = {
+    nw: pTL,
+    n: lerp(pTL, pTR, 0.5),
+    ne: pTR,
+    e: lerp(pTR, pBR, 0.5),
+    se: pBR,
+    s: lerp(pBL, pBR, 0.5),
+    sw: pBL,
+    w: lerp(pTL, pBL, 0.5),
+  }
+  return table[side]
+}
+
 function iso_diamond_anchor(
   part: PlannedPart,
   side: NoteSide,
   origin: Point,
 ): Point {
+  if (part.planeOrientation === 'xz' || part.planeOrientation === 'yz') {
+    return upright_iso_anchor(part, side, origin)
+  }
   const lift = part.shape === 'store' ? ISO_STORE_LIFT : 0
   const z = (part.z ?? 0) + lift
   const x0 = part.rect.x / UNIT
@@ -677,6 +731,16 @@ function resolve_plan_target(
     : rawTarget
 }
 
+function axis_note_target(
+  to: EndpointRef | Point,
+  part: PlannedPart | undefined,
+): Point | undefined {
+  if (is_point(to) || !to.portId) return undefined
+  return part?.axis
+    ? resolvePlannedAxisTickAt(part.axis, to.portId)
+    : undefined
+}
+
 function resolve_directional_target(
   note: ResolvedNote,
   rect: Rect,
@@ -685,6 +749,8 @@ function resolve_directional_target(
   along = 0.5,
 ): Point {
   const part = resolve_note_target_part(note.to, ctx)
+  const axisPt = axis_note_target(note.to, part)
+  if (axisPt) return axisPt
   if (part?.plane) return iso_diamond_anchor(part, side, ctx.origin)
   return resolve_plan_target(note, rect, side, ctx, along)
 }

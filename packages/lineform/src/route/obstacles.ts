@@ -15,6 +15,7 @@ import type {
   Rect,
 } from '#src/ir'
 
+import { axisLabelObstacles } from './axis'
 import { sampleWireSegments } from './curves'
 import {
   collectChromeObstacles,
@@ -23,7 +24,7 @@ import {
   dimLabelRect,
   dimLineBandRect,
   groupLabelObstacles,
-  isoScreenRect,
+  isoScreenRectForPlane,
   isoScreenRectFromPlane,
   ISO_STORE_LIFT,
   markLabelRects,
@@ -71,12 +72,14 @@ export interface CollectSceneObstaclesInput {
 
 function fallback_iso_screen_rect(part: PlannedPart, origin: Point): Rect {
   const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
-  return isoScreenRect(
+  return isoScreenRectForPlane(
     part.rect,
+    part.planeOrientation,
     part.z ?? 0,
     origin,
     part.drop ?? 0,
     liftPx,
+    (part.depth ?? 0) * UNIT,
   )
 }
 
@@ -163,7 +166,10 @@ export function collectSceneObstacles(
     dimLabels: dimGeom.labels,
     dimExtensions: dimGeom.extensions,
     noteRects: list_or_empty(input.notes).map(plannedNoteRect),
-    markRects: list_or_empty(input.marks).flatMap(markLabelRects),
+    markRects: [
+      ...list_or_empty(input.marks).flatMap(markLabelRects),
+      ...input.parts.flatMap(axisLabelObstacles),
+    ],
     externalLabels: collect_external_labels(input.parts),
   }
 }

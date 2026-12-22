@@ -41,6 +41,7 @@ const SKIP_SHAPES = new Set<PlannedPart['shape']>([
   'label',
   'record',
   'packet',
+  'axis',
 ])
 
 function is_small_state_circle(part: PlannedPart): boolean {
@@ -78,24 +79,36 @@ const SHAPE_INNER_SIZERS: Readonly<
 
 function inner_box_for_part(part: PlannedPart): _InnerSize {
   const fn = SHAPE_INNER_SIZERS[part.shape]
-  if (fn) return fn(part.rect)
+  const base = fn
+    ? fn(part.rect)
+    : {
+        w: Math.max(8, part.rect.w - 10),
+        h: Math.max(10, part.rect.h - 4),
+      }
+  const iconPad = part.icon ? 22 : 0
+  const chromePad = part.chrome === 'window' ? 22 : 0
   return {
-    w: Math.max(8, part.rect.w - 10),
-    h: Math.max(10, part.rect.h - 4),
+    w: Math.max(8, base.w - iconPad),
+    h: Math.max(10, base.h - chromePad),
   }
 }
 
-function text_line_px(text: string, fontSize: number): number {
-  return estimateTextWidthPx(text, fontSize, false) * 1.1
+function text_line_px(
+  text: string,
+  fontSize: number,
+  mono = false,
+): number {
+  return estimateTextWidthPx(text, fontSize, mono) * 1.1
 }
 
 function widest_line_px(
   lines: readonly string[],
   fontSize: number,
+  mono = false,
 ): number {
   let max = 0
   for (const line of lines) {
-    max = Math.max(max, text_line_px(line, fontSize))
+    max = Math.max(max, text_line_px(line, fontSize, mono))
   }
   return max
 }
@@ -103,9 +116,10 @@ function widest_line_px(
 function try_compact_single_line(
   lines: readonly string[],
   innerW: number,
+  mono = false,
 ): PlannedPartTextFit | undefined {
   for (const fontSize of COMPACT_SINGLE_SIZES) {
-    if (widest_line_px(lines, fontSize) <= innerW) {
+    if (widest_line_px(lines, fontSize, mono) <= innerW) {
       return { fontSize }
     }
   }
@@ -321,7 +335,8 @@ function fit_overflowing_part(
   placedExternals: Rect[],
 ): PlannedPartTextFit {
   const label = part.label ?? ''
-  const compact = try_compact_single_line(label.split('\n'), inner.w)
+  const mono = Boolean(part.mono)
+  const compact = try_compact_single_line(label.split('\n'), inner.w, mono)
   if (compact) return compact
   const wrapped = try_word_wrap(label, Boolean(part.sub), inner.w, inner.h)
   if (wrapped) return wrapped
@@ -349,7 +364,11 @@ function compute_part_text_fit(
   if (!should_fit_part(part) || !part.label) return undefined
   const inner = inner_box_for_part(part)
   if (
-    widest_line_px(part.label.split('\n'), DEFAULT_FONT_SIZE) <= inner.w
+    widest_line_px(
+      part.label.split('\n'),
+      DEFAULT_FONT_SIZE,
+      Boolean(part.mono),
+    ) <= inner.w
   ) {
     return undefined
   }

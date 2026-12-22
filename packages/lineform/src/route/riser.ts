@@ -26,13 +26,13 @@ import type {
 
 import {
   ISO_STORE_LIFT,
-  SLAB_DROP,
   UNIT,
   estimateTextWidthPx,
   formatPoint,
   isoPoint,
   optional,
   rectsOverlap,
+  segmentsMidpoint,
 } from './geom'
 
 /**
@@ -133,11 +133,19 @@ function is_stacked_slab_peer(
  * on its top face: true for every isometric `plate` and for any stacked
  * isometric `box` slab not hosted inside a `plate`.
  */
+function is_horizontal_iso_plane(part: PlannedPart): boolean {
+  return (
+    Boolean(part.plane) &&
+    part.planeOrientation !== 'xz' &&
+    part.planeOrientation !== 'yz'
+  )
+}
+
 export function isIsoSlabLabelPart(
   part: PlannedPart,
   parts: readonly PlannedPart[],
 ): boolean {
-  if (!part.plane) return false
+  if (!is_horizontal_iso_plane(part)) return false
   if (part.shape === 'plate') return true
   if (part.shape !== 'box') return false
   if (parts.some((other) => is_plate_host_for(other, part))) return false
@@ -394,7 +402,7 @@ function pick_upper_part(a: PlannedPart, b: PlannedPart): PlannedPart {
 
 function part_riser_z(part: PlannedPart, upper: PlannedPart): number {
   const z = part.z ?? 0
-  if (part === upper) return part.drop ? z - SLAB_DROP : z
+  if (part === upper) return part.drop ? z - part.drop / UNIT : z
   return z + lower_part_lift(part)
 }
 
@@ -709,6 +717,20 @@ function compute_visible_label_at(
   return [start[0], (visibleTop + syBot) / 2]
 }
 
+function riser_mid_fields(
+  wire: ResolvedWire,
+  start: Point,
+  end: Point,
+): Pick<PlannedWire, 'mid' | 'midAt' | 'midAngle'> {
+  if (!wire.mid) return {}
+  const mid = segmentsMidpoint([[start, end]])
+  return {
+    mid: wire.mid,
+    ...optional('midAt', mid?.at),
+    ...optional('midAngle', mid?.angle),
+  }
+}
+
 function build_riser_wire(
   wire: ResolvedWire,
   start: Point,
@@ -729,6 +751,9 @@ function build_riser_wire(
   }
   return {
     ...base,
+    ...riser_mid_fields(wire, start, end),
+    ...optional('start', wire.start),
+    ...optional('end', wire.end),
     ...optional('curve', wire.curve),
     ...optional('color', wire.color),
     ...optional('label', wire.label),

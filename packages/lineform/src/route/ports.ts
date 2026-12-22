@@ -15,6 +15,7 @@ import type {
   Side,
 } from '#src/ir'
 
+import { resolveAxisPoint } from './axis'
 import { UNIT, facing, rectCenter, sidePoint, toPx } from './geom'
 
 const RECORD_HEADER_PX = 1.4 * UNIT
@@ -437,6 +438,40 @@ function resolve_record_field_end(
   }
 }
 
+function axis_approach_side(
+  node: ResolvedShapeNode,
+  at: Point,
+  otherRect: Rect,
+  explicitSide: Side | undefined,
+): Side {
+  if (explicitSide) return explicitSide
+  const [ox, oy] = rectCenter(otherRect)
+  if (node.dir === 'tb') return ox <= at[0] ? 'w' : 'e'
+  return oy <= at[1] ? 'n' : 's'
+}
+
+function is_axis_shape(
+  node: ResolvedNode | undefined,
+): node is ResolvedShapeNode {
+  return node?.nodeType === 'shape' && node.shape === 'axis'
+}
+
+function resolve_axis_port_end(
+  ref: EndpointRef,
+  node: ResolvedNode | undefined,
+  selfRect: Rect,
+  otherRect: Rect,
+): EndpointPosition | undefined {
+  if (!ref.portId || !is_axis_shape(node)) return undefined
+  const hit = resolveAxisPoint(node, selfRect, ref.portId)
+  if (!hit) return undefined
+  return {
+    at: hit.at,
+    side: axis_approach_side(node, hit.at, otherRect, ref.side),
+    along: hit.along,
+  }
+}
+
 function resolve_single_end(
   ref: EndpointRef,
   otherRef: EndpointRef,
@@ -446,15 +481,12 @@ function resolve_single_end(
   const selfRect = ctx.rects.get(ref.nodeId)
   const otherRect = ctx.rects.get(otherRef.nodeId)
   if (!selfRect || !otherRect) return undefined
+  const node = ctx.nodes.get(ref.nodeId)
+  const axisEnd = resolve_axis_port_end(ref, node, selfRect, otherRect)
+  if (axisEnd) return axisEnd
   const named = find_named_port(ctx.portsByPart.get(ref.nodeId), ref.portId)
   if (named) {
-    return resolve_record_field_end(
-      ref,
-      named,
-      ctx.nodes.get(ref.nodeId),
-      selfRect,
-      otherRect,
-    )
+    return resolve_record_field_end(ref, named, node, selfRect, otherRect)
   }
   return resolve_implicit_end(ref, selfRect, otherRect, viaHint, ctx)
 }

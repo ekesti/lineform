@@ -14,6 +14,7 @@ import type {
 } from '#src/ir'
 
 import { routeAStar, segmentKey } from './astar'
+import { axisLabelObstacles } from './axis'
 import { buildFastPolylines, selectBestMultiSideRoute } from './candidates'
 import {
   buildSelfLoop,
@@ -21,10 +22,13 @@ import {
   sampleWireSegments,
 } from './curves'
 import {
+  COS,
+  SIN,
   UNIT,
   collectChromeObstacles,
   collectPortLabelObstacles,
   distance,
+  facing,
   formatPoint,
   groupEnclosesEndpoint,
   groupLabelObstacles,
@@ -36,6 +40,8 @@ import {
   rectsOverlap,
   roundedPath,
   segmentIntersectsRect,
+  segmentsMidpoint,
+  sidePoint,
   simplifyPolyline,
   toPx,
   wirePillRect,
@@ -534,6 +540,30 @@ function is_excluded_group(
   return is_ancestor_of_either(groupId, fromId, toId, ancestors)
 }
 
+function is_axis_endpoint(
+  part: PlannedPart,
+  fromId: string,
+  toId: string,
+): boolean {
+  return (
+    part.shape === 'axis' &&
+    (part.scopedId === fromId || part.scopedId === toId)
+  )
+}
+
+function append_wire_part_obstacle(
+  part: PlannedPart,
+  fromId: string,
+  toId: string,
+  obstacles: Rect[],
+  nonEndpointParts: Rect[],
+): void {
+  if (!is_axis_endpoint(part, fromId, toId)) obstacles.push(part.rect)
+  if (part.scopedId !== fromId && part.scopedId !== toId) {
+    nonEndpointParts.push(part.rect)
+  }
+}
+
 function collect_part_wire_obstacles(
   fromId: string,
   toId: string,
@@ -545,10 +575,13 @@ function collect_part_wire_obstacles(
     if (is_ancestor_of_either(part.scopedId, fromId, toId, ctx.ancestors)) {
       continue
     }
-    obstacles.push(part.rect)
-    if (part.scopedId !== fromId && part.scopedId !== toId) {
-      nonEndpointParts.push(part.rect)
-    }
+    append_wire_part_obstacle(
+      part,
+      fromId,
+      toId,
+      obstacles,
+      nonEndpointParts,
+    )
   }
 }
 
@@ -634,6 +667,23 @@ function resolve_riser_under(
   return (anc && find_enclosing_plate(anc, ctx.partMap)) ?? upper.scopedId
 }
 
+function wire_mid_fields(
+  wire: ResolvedWire,
+  points: readonly Point[],
+): Pick<PlannedWire, 'mid' | 'midAt' | 'midAngle'> {
+  if (!wire.mid) return {}
+  const segs = sampleWireSegments({
+    points,
+    ...(wire.curve ? { curve: wire.curve } : {}),
+  })
+  const mid = segmentsMidpoint(segs)
+  return {
+    mid: wire.mid,
+    ...optional('midAt', mid?.at),
+    ...optional('midAngle', mid?.angle),
+  }
+}
+
 function attach_wire_optionals(
   base: PlannedWire,
   wire: ResolvedWire,
@@ -642,6 +692,9 @@ function attach_wire_optionals(
   const labelPos = wire.label ? labelAt : undefined
   return {
     ...base,
+    ...wire_mid_fields(wire, base.points),
+    ...optional('start', wire.start),
+    ...optional('end', wire.end),
     ...optional('curve', wire.curve),
     ...optional('color', wire.color),
     ...optional('label', wire.label),
@@ -657,6 +710,106 @@ function project_iso_points(
   origin: Point,
 ): Point[] {
   return points.map(([x, y]) => isoPoint([x / UNIT, y / UNIT], z, origin))
+}
+
+function is_upright_iso_part(part: PlannedPart): boolean {
+  return part.planeOrientation === 'xz' || part.planeOrientation === 'yz'
+}
+
+function upright_floor_base_px(part: PlannedPart): Point {
+  if (part.planeOrientation === 'yz') {
+    return [part.rect.x, part.rect.y - part.rect.w / 2]
+  }
+  return [part.rect.x + part.rect.w / 2, part.rect.y]
+}
+
+function upright_screen_point(
+  part: PlannedPart,
+  side: Side,
+  along: number,
+  origin: Point,
+): Point {
+  const [ix, iy] = isoPoint(
+    [part.rect.x / UNIT, part.rect.y / UNIT],
+    part.z ?? 0,
+    origin,
+  )
+  const local = sidePoint(part.rect, side, along)
+  const du = local[0] - part.rect.x
+  const dv = local[1] - (part.rect.y + part.rect.h)
+  const sinSign = part.planeOrientation === 'yz' ? -SIN : SIN
+  return [ix + du * COS, iy + du * sinSign + dv]
+}
+
+function floor_target_for_peer(peer: PlannedPart): Point {
+  if (is_upright_iso_part(peer)) return upright_floor_base_px(peer)
+  return [peer.rect.x + peer.rect.w / 2, peer.rect.y + peer.rect.h / 2]
+}
+
+function resolve_floor_endpoint_to_peer(
+  part: PlannedPart,
+  peer: PlannedPart,
+  refSide: Side | undefined,
+  refAlong: number | undefined,
+  origin: Point,
+): Point {
+  const [tx, ty] = floor_target_for_peer(peer)
+  const side = refSide ?? facing(part.rect, { x: tx, y: ty, w: 0, h: 0 })
+  const local = sidePoint(part.rect, side, refAlong ?? 0.5)
+  return isoPoint([local[0] / UNIT, local[1] / UNIT], part.z ?? 0, origin)
+}
+
+function resolve_upright_endpoint(
+  part: PlannedPart,
+  peer: PlannedPart,
+  refSide: Side | undefined,
+  refAlong: number | undefined,
+  origin: Point,
+): Point {
+  if (is_upright_iso_part(part)) {
+    const side = refSide ?? (is_upright_iso_part(peer) ? 'e' : 's')
+    return upright_screen_point(part, side, refAlong ?? 0.5, origin)
+  }
+  return resolve_floor_endpoint_to_peer(
+    part,
+    peer,
+    refSide,
+    refAlong,
+    origin,
+  )
+}
+
+function plan_upright_iso_wire(
+  wire: ResolvedWire,
+  fromPart: PlannedPart,
+  toPart: PlannedPart,
+  origin: Point,
+): PlannedWire {
+  const start = resolve_upright_endpoint(
+    fromPart,
+    toPart,
+    wire.from.side,
+    wire.from.along,
+    origin,
+  )
+  const end = resolve_upright_endpoint(
+    toPart,
+    fromPart,
+    wire.to.side,
+    wire.to.along,
+    origin,
+  )
+  const points: readonly Point[] = [start, end]
+  const base: PlannedWire = {
+    id: wire.id,
+    points,
+    d: `M ${formatPoint(start)} L ${formatPoint(end)}`,
+    style: wire.style,
+    arrow: wire.arrow,
+    ends: [wire.from.nodeId, wire.to.nodeId],
+    accent: wire.accent,
+  }
+  return attach_wire_optionals(base, wire, lerp(start, end, 0.5))
 }
 
 function should_use_riser(
@@ -677,6 +830,9 @@ function plan_iso_wire(
   ctx: PlanWiresContext,
   state: _RoutingState,
 ): PlannedWire {
+  if (is_upright_iso_part(fromPart) || is_upright_iso_part(toPart)) {
+    return plan_upright_iso_wire(wire, fromPart, toPart, ctx.origin)
+  }
   if (should_use_riser(wire, fromPart, toPart, ends) || !ends) {
     const underId = resolve_riser_under(
       pick_upper_part(fromPart, toPart),
@@ -944,6 +1100,20 @@ function build_routed_smooth_wire(
   )
 }
 
+function mid_marker_obstacle(
+  wire: ResolvedWire,
+  points: readonly Point[],
+): readonly Rect[] {
+  if (!wire.mid) return []
+  const segs = sampleWireSegments({
+    points,
+    ...(wire.curve ? { curve: wire.curve } : {}),
+  })
+  const mid = segmentsMidpoint(segs)
+  if (!mid) return []
+  return [{ x: mid.at[0] - 8, y: mid.at[1] - 8, w: 16, h: 16 }]
+}
+
 function build_routed_multi_side_wire(
   wire: ResolvedWire,
   fromPart: PlannedPart,
@@ -982,7 +1152,7 @@ function build_routed_multi_side_wire(
       ctx.groups,
       state.placedPills,
       state.placedSegments,
-      state.groupLabelObstacles,
+      [...state.groupLabelObstacles, ...mid_marker_obstacle(wire, pts)],
     )
   const chosen = selectBestMultiSideRoute({
     wire,
@@ -1145,10 +1315,12 @@ function collect_node_badge_rects(parts: readonly PlannedPart[]): Rect[] {
 function init_routing_state(ctx: PlanWiresContext): _RoutingState {
   const chromeObstacles = collectChromeObstacles(ctx.parts, ctx.groups)
   const portLabelObs = collectPortLabelObstacles(ctx.parts, ctx.portLabels)
+  const axisLabelObs = ctx.parts.flatMap(axisLabelObstacles)
   const groupLabelObs = [
     ...ctx.groups.flatMap(groupLabelObstacles),
     ...collect_node_badge_rects(ctx.parts),
     ...portLabelObs,
+    ...axisLabelObs,
   ]
   const sharedTrunks =
     ctx.iso || ctx.sequenceWireRoutes

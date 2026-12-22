@@ -30,9 +30,10 @@ import {
   MARGIN,
   SLAB_DROP,
   UNIT,
+  buildPlannedAxis,
   computePorts,
-  isoPlaneTransform,
-  isoScreenRect,
+  isoPlaneTransformFor,
+  isoScreenRectForPlane,
   lerp,
   optional,
   partScreenRect,
@@ -127,10 +128,27 @@ function create_measure_context(
   return ctx
 }
 
-function has_iso_slab(node: ResolvedShapeNode): boolean {
+function is_upright_plane(node: ResolvedShapeNode): boolean {
+  return node.plane === 'xz' || node.plane === 'yz'
+}
+
+function has_box_extrusion(node: ResolvedShapeNode): boolean {
   return (
-    node.shape === 'plate' || (node.shape === 'box' && node.z !== undefined)
+    node.z !== undefined ||
+    node.depth !== undefined ||
+    node.wall !== undefined
   )
+}
+
+function has_iso_slab(node: ResolvedShapeNode): boolean {
+  if (is_upright_plane(node)) return false
+  if (node.shape === 'plate') return true
+  return node.shape === 'box' && has_box_extrusion(node)
+}
+
+function iso_slab_drop_px(node: ResolvedShapeNode): number | undefined {
+  if (!has_iso_slab(node)) return undefined
+  return (node.depth ?? SLAB_DROP) * UNIT
 }
 
 function is_iso_elevated_node(node: ResolvedNode): boolean {
@@ -205,9 +223,18 @@ function record_iso_shape_bound(
     w: measured.w * UNIT,
     h: measured.h * UNIT,
   }
-  const drop = has_iso_slab(measured.node) ? SLAB_DROP * UNIT : 0
+  const drop = iso_slab_drop_px(measured.node) ?? 0
   const lift = measured.node.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
-  const screen = isoScreenRect(rectPx, z, [0, 0], drop, lift)
+  const depthPx = (measured.node.depth ?? 0) * UNIT
+  const screen = isoScreenRectForPlane(
+    rectPx,
+    measured.node.plane,
+    z,
+    [0, 0],
+    drop,
+    lift,
+    depthPx,
+  )
   acc.minX = Math.min(acc.minX, screen.x)
   acc.minY = Math.min(acc.minY, screen.y)
 }
@@ -299,6 +326,11 @@ function common_part_fields(
   | 'border'
   | 'badge'
   | 'portLabels'
+  | 'shadow'
+  | 'chrome'
+  | 'radius'
+  | 'icon'
+  | 'art'
   | 'span'
 > {
   return {
@@ -318,17 +350,43 @@ function common_part_fields(
     ...optional('border', node.border),
     ...optional('badge', node.badge),
     ...optional('portLabels', node.portLabels),
+    ...optional('shadow', node.shadow),
+    ...optional('chrome', node.chrome),
+    ...optional('radius', node.radius),
+    ...optional('icon', node.icon),
+    ...optional('art', node.art),
     ...optional('span', node.span),
   }
 }
 
 function shape_extra_fields(
   node: ResolvedShapeNode,
-): Pick<PlannedPart, 'state' | 'parsedFields'> {
+): Pick<
+  PlannedPart,
+  | 'state'
+  | 'parsedFields'
+  | 'mono'
+  | 'divider'
+  | 'depth'
+  | 'wall'
+  | 'planeOrientation'
+> {
   return {
     ...optional('state', node.state),
     ...optional('parsedFields', node.parsedFields),
+    ...optional('mono', node.mono),
+    ...optional('divider', node.divider),
+    ...optional('depth', node.depth),
+    ...optional('wall', node.wall),
+    ...optional('planeOrientation', node.plane),
   }
+}
+
+function shape_axis_field(
+  node: ResolvedShapeNode,
+  rect: Rect,
+): Pick<PlannedPart, 'axis'> {
+  return node.shape === 'axis' ? { axis: buildPlannedAxis(node, rect) } : {}
 }
 
 function build_shape_part(
@@ -342,23 +400,32 @@ function build_shape_part(
   origin: Point,
 ): PlannedPart {
   if (inIso) {
-    const drop = has_iso_slab(node) ? SLAB_DROP * UNIT : undefined
+    const rect: Rect = {
+      x: x * UNIT,
+      y: y * UNIT,
+      w: w * UNIT,
+      h: h * UNIT,
+    }
+    const drop = iso_slab_drop_px(node)
     return {
       ...common_part_fields(node),
       ...shape_extra_fields(node),
+      ...shape_axis_field(node, rect),
       shape: node.shape,
-      rect: { x: x * UNIT, y: y * UNIT, w: w * UNIT, h: h * UNIT },
+      rect,
       ports: [],
-      plane: isoPlaneTransform(z, origin),
+      plane: isoPlaneTransformFor(node.plane, rect, z, origin),
       z,
       ...optional('drop', drop),
     }
   }
+  const rect: Rect = { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT }
   return {
     ...common_part_fields(node),
     ...shape_extra_fields(node),
+    ...shape_axis_field(node, rect),
     shape: node.shape,
-    rect: { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT },
+    rect,
     ports: [],
   }
 }
@@ -683,9 +750,17 @@ function place_node(
   place_children(measured, wx, wy, z, inIso, childAnc, ctx)
 }
 
+function is_floor_plate(part: PlannedPart): boolean {
+  return (
+    part.shape === 'plate' &&
+    part.planeOrientation !== 'xz' &&
+    part.planeOrientation !== 'yz'
+  )
+}
+
 function iso_sort_rank(part: PlannedPart): number {
   const base = (part.z ?? 0) * 2
-  return part.shape === 'plate' ? base : base + 1
+  return is_floor_plate(part) ? base : base + 1
 }
 
 function sort_iso_parts(parts: PlannedPart[]): PlannedPart[] {
@@ -890,6 +965,8 @@ function route_and_fit_scene(
     ...optional('theme', analyzed.theme),
     ...optional('accent', analyzed.accent),
     iso,
+    ...optional('grid', analyzed.grid),
+    ...optional('symbols', analyzed.symbols),
     seed: analyzed.seed,
     parts: fitted.parts,
     groups: fitted.groups,

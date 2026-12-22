@@ -14,6 +14,18 @@ import {
   resolveAttachmentPoint,
 } from './attachments'
 import {
+  AXIS_LR_RAIL_Y,
+  AXIS_TB_RAIL_X,
+  axisLabelObstacles,
+  axisRailGeometry,
+  buildPlannedAxis,
+  collectAxisTickLayouts,
+  resolveAxisKeyAlong,
+  resolveAxisPoint,
+  resolvePlannedAxisTickAt,
+  slugifyAxisKey,
+} from './axis'
+import {
   buildSelfLoop,
   buildSmoothCurve,
   evalCubicPoint,
@@ -46,9 +58,12 @@ import {
   groupHeaderRect,
   groupLabelObstacles,
   inflateRect,
+  isoExtrusionOffset,
   isoPlaneTransform,
+  isoPlaneTransformFor,
   isoPoint,
   isoScreenRect,
+  isoScreenRectForPlane,
   isoScreenRectFromPlane,
   lerp,
   markLabelRects,
@@ -70,6 +85,7 @@ import {
   segmentRidesPartBorder,
   segmentRidesRectBorder,
   segmentsCross,
+  segmentsMidpoint,
   sequenceFrameChromeRects,
   sideNormal,
   sidePoint,
@@ -93,6 +109,8 @@ import { computeSharedTrunks } from './trunk'
 export const ROUTE_ENGINE_VERSION = 1 as const
 
 export {
+  AXIS_LR_RAIL_Y,
+  AXIS_TB_RAIL_X,
   CORNER,
   COS,
   GROUP_BORDER_BAND_PX,
@@ -104,9 +122,13 @@ export {
   UNIT,
   auditIsoRisers,
   auditSceneCollisions,
+  axisLabelObstacles,
+  axisRailGeometry,
   badgeWidthPx,
+  buildPlannedAxis,
   buildSelfLoop,
   buildSmoothCurve,
+  collectAxisTickLayouts,
   collectChromeObstacles,
   collectPortLabelObstacles,
   collectPortPinObstacles,
@@ -126,9 +148,12 @@ export {
   groupHeaderRect,
   groupLabelObstacles,
   inflateRect,
+  isoExtrusionOffset,
   isoPlaneTransform,
+  isoPlaneTransformFor,
   isoPoint,
   isoScreenRect,
+  isoScreenRectForPlane,
   isoScreenRectFromPlane,
   lerp,
   markLabelRects,
@@ -153,6 +178,9 @@ export {
   recordFieldAlong,
   rectCenter,
   rectsOverlap,
+  resolveAxisKeyAlong,
+  resolveAxisPoint,
+  resolvePlannedAxisTickAt,
   round,
   routeAStar,
   routeWire,
@@ -165,10 +193,12 @@ export {
   segmentRidesPartBorder,
   segmentRidesRectBorder,
   segmentsCross,
+  segmentsMidpoint,
   sequenceFrameChromeRects,
   sideNormal,
   sidePoint,
   simplifyPolyline,
+  slugifyAxisKey,
   smoothCubicPath,
   solveSceneAttachments,
   toPx,
@@ -178,6 +208,7 @@ export {
 
 export type { AStarRouteInput } from './astar'
 export type { AttachmentContext } from './attachments'
+export type { AxisRailGeometry, AxisTickLayout } from './axis'
 export type { SmoothCurveResult } from './curves'
 export type {
   CollectSceneObstaclesInput,
