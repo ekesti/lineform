@@ -77,7 +77,6 @@ function visit_container(
 }
 
 function visit_common_assets(node: ResolvedNode, stats: _WalkStats): void {
-  if (node.shadow === 'dots') stats.usedPatterns.add('dots')
   if (node.icon !== undefined) stats.usedIcons.add(node.icon)
   if (node.art !== undefined) stats.usedArt.add(node.art)
 }

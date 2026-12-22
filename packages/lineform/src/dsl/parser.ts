@@ -13,7 +13,6 @@ import {
 import type {
   Align,
   ArrowKind,
-  ChromeStyle,
   ColorValue,
   Diagnostic,
   DimSpec,
@@ -37,7 +36,6 @@ import type {
   SequenceFrameKind,
   SequenceFrameSpec,
   SequenceItemSpec,
-  ShadowStyle,
   ShapeKind,
   Span,
   StepSpec,
@@ -86,7 +84,6 @@ import type { BlockTarget } from './parser-nodes'
 import {
   ALIGNS,
   ARROW_KINDS,
-  CHROME_STYLES,
   CONTAINER_KINDS,
   FILLS,
   GRID_MODES,
@@ -96,7 +93,6 @@ import {
   NOTE_SIDES,
   PROJECTIONS,
   SEQUENCE_FRAME_KINDS,
-  SHADOW_STYLES,
   SHAPE_ALIASES,
   SHAPE_KINDS,
   STYLE_FLAG_KEYS,
@@ -1191,8 +1187,6 @@ interface _MutableStylePreset {
   portLabels?: boolean
   depth?: number
   wall?: WallStyle
-  shadow?: ShadowStyle
-  chrome?: ChromeStyle
   mono?: boolean
   radius?: RadiusStyle
   divider?: boolean
@@ -1274,12 +1268,6 @@ const STYLE_HANDLERS: Readonly<Record<string, _StyleHandler>> = {
   },
   wall: (c, s, a) => {
     s.wall = asEnum(c, a.value, WALL_STYLES, 'wall') ?? s.wall
-  },
-  shadow: (c, s, a) => {
-    s.shadow = asEnum(c, a.value, SHADOW_STYLES, 'shadow') ?? s.shadow
-  },
-  chrome: (c, s, a) => {
-    s.chrome = asEnum(c, a.value, CHROME_STYLES, 'chrome') ?? s.chrome
   },
   mono: (c, s, a) => {
     s.mono = asBoolean(c, a.value, a.rawKey) ?? s.mono

@@ -45,10 +45,6 @@ export type IsoPlane = 'xy' | 'xz' | 'yz'
 
 export type WallStyle = 'solid' | 'dots' | 'layered'
 
-export type ShadowStyle = 'none' | 'dots' | 'soft'
-
-export type ChromeStyle = 'none' | 'window'
-
 export type RadiusStyle = 'default' | 'sharp' | 'pill' | number
 
 export type AxisDir = 'lr' | 'tb'
@@ -169,8 +165,6 @@ export interface StylePresetSpec {
   readonly portLabels?: boolean
   readonly depth?: number
   readonly wall?: WallStyle
-  readonly shadow?: ShadowStyle
-  readonly chrome?: ChromeStyle
   readonly mono?: boolean
   readonly radius?: RadiusStyle
   readonly divider?: boolean
@@ -254,8 +248,6 @@ export interface NodeCommonSpec {
   readonly border?: GroupBorder
   readonly portLabels?: boolean
   readonly ports?: readonly PortSpec[]
-  readonly shadow?: ShadowStyle
-  readonly chrome?: ChromeStyle
   readonly radius?: RadiusStyle
   readonly icon?: string
   readonly art?: string

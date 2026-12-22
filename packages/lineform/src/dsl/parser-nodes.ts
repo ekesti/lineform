@@ -12,7 +12,6 @@ import type {
   AutoDir,
   AxisDir,
   AxisTickValue,
-  ChromeStyle,
   ColorValue,
   ContainerNodeSpec,
   DimSpec,
@@ -30,7 +29,6 @@ import type {
   PortSpec,
   RadiusStyle,
   SequenceItemSpec,
-  ShadowStyle,
   ShapeKind,
   ShapeNodeSpec,
   Span,
@@ -69,13 +67,11 @@ import {
   ARROW_KINDS,
   AUTO_DIRS,
   AXIS_DIRS,
-  CHROME_STYLES,
   FILLS,
   GROUP_BORDERS,
   ISO_PLANES,
   JUSTIFIES,
   NODE_FLAG_KEYS,
-  SHADOW_STYLES,
   STATE_KINDS,
   WALL_STYLES,
   WIRE_CURVES,
@@ -133,8 +129,6 @@ interface _MutableNodeCommon {
   border?: GroupBorder
   portLabels?: boolean
   ports?: readonly PortSpec[]
-  shadow?: ShadowStyle
-  chrome?: ChromeStyle
   radius?: RadiusStyle
   icon?: string
   art?: string
@@ -368,12 +362,6 @@ const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
 }
 
 const OPT_IN_COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
-  shadow: (c, n, a) => {
-    n.shadow = asEnum(c, a.value, SHADOW_STYLES, 'shadow') ?? n.shadow
-  },
-  chrome: (c, n, a) => {
-    n.chrome = asEnum(c, a.value, CHROME_STYLES, 'chrome') ?? n.chrome
-  },
   radius: (c, n, a) => {
     n.radius = asRadius(c, a.value) ?? n.radius
   },
@@ -575,8 +563,6 @@ const ALLOWED_BY_SHAPE: Readonly<Record<ShapeKind, ReadonlySet<string>>> = {
     'plane',
     'depth',
     'wall',
-    'shadow',
-    'chrome',
     'radius',
     'divider',
     'icon',
@@ -587,14 +573,12 @@ const ALLOWED_BY_SHAPE: Readonly<Record<ShapeKind, ReadonlySet<string>>> = {
     'plane',
     'depth',
     'wall',
-    'shadow',
-    'chrome',
     'radius',
     'divider',
     'icon',
     'art',
   ]),
-  store: make_allowed_set(SHAPE_BASE_KEYS, ['shadow', 'icon', 'art']),
+  store: make_allowed_set(SHAPE_BASE_KEYS, ['icon', 'art']),
   bus: make_allowed_set(SHAPE_BASE_KEYS, []),
   chip: make_allowed_set(SHAPE_BASE_KEYS, ['radius', 'icon', 'art']),
   circle: make_allowed_set(SHAPE_BASE_KEYS, ['state', 'icon', 'art']),
@@ -608,12 +592,7 @@ const ALLOWED_BY_SHAPE: Readonly<Record<ShapeKind, ReadonlySet<string>>> = {
     'art',
   ]),
   diamond: make_allowed_set(SHAPE_BASE_KEYS, []),
-  cards: make_allowed_set(SHAPE_BASE_KEYS, [
-    'shadow',
-    'divider',
-    'icon',
-    'art',
-  ]),
+  cards: make_allowed_set(SHAPE_BASE_KEYS, ['divider', 'icon', 'art']),
   record: make_allowed_set(SHAPE_BASE_KEYS, []),
   packet: make_allowed_set(SHAPE_BASE_KEYS, []),
   axis: make_allowed_set(SHAPE_BASE_KEYS, [
@@ -660,8 +639,6 @@ const ALLOWED_BY_LAYOUT: Readonly<Record<LayoutKind, ReadonlySet<string>>> =
       'align',
       'justify',
       'dir',
-      'shadow',
-      'chrome',
       'radius',
       'icon',
       'art',

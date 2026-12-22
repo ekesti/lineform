@@ -8,7 +8,6 @@ import type {
   ArrowKind,
   AutoDir,
   AxisDir,
-  ChromeStyle,
   Diagnostic,
   Fill,
   GridMode,
@@ -20,7 +19,6 @@ import type {
   NoteSide,
   Projection,
   SequenceFrameKind,
-  ShadowStyle,
   ShapeKind,
   Side,
   Span,
@@ -155,17 +153,6 @@ export const WALL_STYLES: ReadonlySet<WallStyle> = new Set([
   'solid',
   'dots',
   'layered',
-])
-
-export const SHADOW_STYLES: ReadonlySet<ShadowStyle> = new Set([
-  'none',
-  'dots',
-  'soft',
-])
-
-export const CHROME_STYLES: ReadonlySet<ChromeStyle> = new Set([
-  'none',
-  'window',
 ])
 
 export const RADIUS_NAMES: ReadonlySet<'default' | 'sharp' | 'pill'> =

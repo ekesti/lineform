@@ -129,8 +129,6 @@ const STYLE_KEYS: readonly (keyof Omit<
   'portLabels',
   'depth',
   'wall',
-  'shadow',
-  'chrome',
   'mono',
   'radius',
   'divider',
@@ -265,8 +263,6 @@ const NODE_STYLE_KEYS = [
   'align',
   'layer',
   'portLabels',
-  'shadow',
-  'chrome',
   'radius',
 ] as const
 

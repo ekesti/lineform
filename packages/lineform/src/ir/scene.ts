@@ -13,7 +13,6 @@ import type {
   AutoDir,
   AxisDir,
   AxisTickValue,
-  ChromeStyle,
   FieldEntry,
   Fill,
   GridSpec,
@@ -29,7 +28,6 @@ import type {
   RadiusStyle,
   RelativeAnchor,
   SequenceFrameKind,
-  ShadowStyle,
   ShapeKind,
   Side,
   StateKind,
@@ -132,8 +130,6 @@ export interface ResolvedNodeCommon {
   readonly border?: GroupBorder
   readonly portLabels?: boolean
   readonly ports: readonly ResolvedPortSpec[]
-  readonly shadow?: ShadowStyle
-  readonly chrome?: ChromeStyle
   readonly radius?: RadiusStyle
   readonly icon?: string
   readonly art?: string
@@ -456,14 +452,6 @@ export interface PlannedPart {
    */
   readonly wall?: WallStyle
   /**
-   * Elevation drop shadow style (`none`, `dots`, or `soft`).
-   */
-  readonly shadow?: ShadowStyle
-  /**
-   * Container/shape titlebar chrome (`none` or `window`).
-   */
-  readonly chrome?: ChromeStyle
-  /**
    * Renders the primary label in a monospace font family.
    */
   readonly mono?: boolean
@@ -493,6 +481,10 @@ export interface PlannedPart {
    * Isometric only: slab thickness beneath the top face, in SVG pixels.
    */
   readonly drop?: number
+  /**
+   * Isometric only: upward extrusion height above base `z`, in SVG pixels.
+   */
+  readonly lift?: number
   /**
    * Isometric only: elevation in grid units.
    */
@@ -525,6 +517,11 @@ export interface PlannedWire {
    * Isometric only: upper plate scopedId to draw this wire under.
    */
   readonly under?: string
+  /**
+   * When `true`, renders this wire in the under-parts layer so it glides
+   * cleanly behind intervening shapes.
+   */
+  readonly passUnder?: boolean
   readonly layer?: string
   readonly accent: boolean
   readonly color?: ColorValue

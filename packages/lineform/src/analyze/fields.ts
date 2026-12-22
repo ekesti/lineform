@@ -14,7 +14,6 @@ import {
 } from '#src/ir'
 import type {
   AxisDir,
-  ChromeStyle,
   ColorValue,
   Diagnostic,
   FieldEntry,
@@ -23,7 +22,6 @@ import type {
   IsoPlane,
   RadiusStyle,
   ResolvedPortSpec,
-  ShadowStyle,
   ShapeNodeSpec,
   Span,
   StateKind,
@@ -55,17 +53,6 @@ const VALID_WALL_STYLES: ReadonlySet<WallStyle> = new Set([
   'solid',
   'dots',
   'layered',
-])
-
-const VALID_SHADOW_STYLES: ReadonlySet<ShadowStyle> = new Set([
-  'none',
-  'dots',
-  'soft',
-])
-
-const VALID_CHROME_STYLES: ReadonlySet<ChromeStyle> = new Set([
-  'none',
-  'window',
 ])
 
 const VALID_RADIUS_NAMES: ReadonlySet<'default' | 'sharp' | 'pill'> =
@@ -357,40 +344,6 @@ export function validateWallStyle(
   span?: Span,
 ): WallStyle | undefined {
   return validate_enum(value, VALID_WALL_STYLES, 'wall', diagnostics, span)
-}
-
-/**
- * Validates an optional {@link ShadowStyle} (`'none' | 'dots' | 'soft'`).
- */
-export function validateShadowStyle(
-  value: ShadowStyle | undefined,
-  diagnostics: Diagnostic[],
-  span?: Span,
-): ShadowStyle | undefined {
-  return validate_enum(
-    value,
-    VALID_SHADOW_STYLES,
-    'shadow',
-    diagnostics,
-    span,
-  )
-}
-
-/**
- * Validates an optional {@link ChromeStyle} (`'none' | 'window'`).
- */
-export function validateChromeStyle(
-  value: ChromeStyle | undefined,
-  diagnostics: Diagnostic[],
-  span?: Span,
-): ChromeStyle | undefined {
-  return validate_enum(
-    value,
-    VALID_CHROME_STYLES,
-    'chrome',
-    diagnostics,
-    span,
-  )
 }
 
 /**
