@@ -10,6 +10,7 @@
 
   let {
     src,
+    art,
     alt,
     label,
     defaultAlt = 'Screenshot',
@@ -19,6 +20,13 @@
   }: ShotProps = $props()
 
   const aspect = $derived(ratio.replace(':', ' / '))
+  const artHtml = $derived(
+    art === undefined
+      ? undefined
+      : typeof art === 'string'
+        ? art.trim()
+        : `<svg viewBox="${art.viewBox ?? '0 0 24 24'}" preserveAspectRatio="xMidYMid meet">${art.body}</svg>`,
+  )
 </script>
 
 <figure class="lf-shot {className}" data-wide="">
@@ -30,6 +38,14 @@
         loading="lazy"
         decoding="async"
       />
+    {:else if artHtml}
+      <div
+        class="lf-shot-art"
+        role="img"
+        aria-label={alt ?? label ?? defaultAlt}
+      >
+        {@html artHtml}
+      </div>
     {:else}
       <div class="lf-shot-empty">
         <span class="lf-shot-empty-label">{label ?? defaultAlt}</span>
@@ -59,7 +75,7 @@
     <span class="lf-shot-crop is-br" aria-hidden="true"></span>
   </div>
 
-  {#if src && label}
+  {#if (src || artHtml) && label}
     <figcaption class="lf-shot-caption">{label}</figcaption>
   {/if}
 </figure>
@@ -108,6 +124,21 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  .lf-shot-art {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 0.75rem;
+  }
+
+  .lf-shot-art :global(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
 
   .lf-shot-empty {

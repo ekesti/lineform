@@ -98,6 +98,8 @@ function build_inline_spec(props: LineformProps): Spec {
     theme: props.theme,
     accent: props.accent,
     projection: props.projection,
+    grid: props.grid,
+    symbols: props.symbols,
     canvas: props.canvas,
     origin: props.origin,
     seed: props.seed,
@@ -122,6 +124,8 @@ function merge_compile_options(
       theme: props.theme,
       accent: props.accent,
       themes: props.themes,
+      icons: props.icons,
+      art: props.art,
     }),
     ...options,
   }

@@ -55,7 +55,11 @@
     theme,
     accent,
     themes,
+    icons,
+    art,
     projection,
+    grid,
+    symbols,
     canvas,
     origin,
     seed,
@@ -92,7 +96,11 @@
         theme,
         accent,
         themes,
+        icons,
+        art,
         projection,
+        grid,
+        symbols,
         canvas,
         origin,
         seed,
@@ -123,6 +131,8 @@
           theme,
           accent,
           themes,
+          icons,
+          art,
           inline: true,
           state: initialSnapshot,
         })
@@ -191,6 +201,8 @@
           theme,
           accent,
           themes,
+          icons,
+          art,
           inline: true,
           live: true,
         })
@@ -549,6 +561,8 @@
     {theme}
     {accent}
     {themes}
+    {icons}
+    {art}
     themeStyle={figureThemeStyle}
     {snapshot}
     {interactive}

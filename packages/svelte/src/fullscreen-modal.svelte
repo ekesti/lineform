@@ -1,6 +1,7 @@
 <script lang="ts">
   import { render } from 'lineform'
   import type {
+    AssetResolver,
     Color,
     InteractionSnapshot,
     Scene,
@@ -48,6 +49,8 @@
     readonly theme?: string
     readonly accent?: Color
     readonly themes?: Readonly<Record<string, Theme>>
+    readonly icons?: AssetResolver
+    readonly art?: AssetResolver
     readonly themeStyle?: string
     readonly snapshot: InteractionSnapshot
     readonly interactive: boolean
@@ -77,6 +80,8 @@
     theme,
     accent,
     themes,
+    icons,
+    art,
     themeStyle,
     snapshot,
     interactive,
@@ -303,6 +308,8 @@
       theme,
       accent,
       themes,
+      icons,
+      art,
       state: snapshot,
     })
     void write_clipboard(standalone)

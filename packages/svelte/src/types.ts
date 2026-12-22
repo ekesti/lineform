@@ -1,6 +1,8 @@
 import type {
+  AssetResolver,
   Color,
   DimSpec,
+  GridSpec,
   LayerSpec,
   MarkSpec,
   NodeSpec,
@@ -10,6 +12,8 @@ import type {
   Spec,
   StepSpec,
   StylePresetSpec,
+  SvgAsset,
+  SymbolDef,
   Theme,
   Variant,
   VariantConfig,
@@ -80,7 +84,11 @@ export interface LineformProps {
   readonly theme?: string
   readonly accent?: Color
   readonly themes?: Readonly<Record<string, Theme>>
+  readonly icons?: AssetResolver
+  readonly art?: AssetResolver
   readonly projection?: Projection
+  readonly grid?: GridSpec
+  readonly symbols?: Readonly<Record<string, SymbolDef>>
   readonly canvas?: Point
   readonly origin?: Point
   readonly seed?: number
@@ -120,6 +128,7 @@ export interface ShotNote {
  */
 export interface ShotProps {
   readonly src?: string
+  readonly art?: SvgAsset
   readonly alt?: string
   readonly label?: string
   readonly defaultAlt?: string
