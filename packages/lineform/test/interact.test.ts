@@ -49,7 +49,7 @@ function make_graph_scene(): LineformScene {
         fill: 'none',
         accent: false,
         label: 'Client',
-        note: 'Browser',
+        sub: 'Browser',
         detail: 'Sends HTTP requests',
         href: 'https://ekesti.dev/client',
         layer: 'edge',

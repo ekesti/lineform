@@ -96,12 +96,12 @@ const CI_SCALE = process.env.CI ? 5 : 1
 describe('compileLineform — end-to-end pipeline', () => {
   test('1. request lifecycle: row + group + auto + col + ports + dim + note + 3 steps + interaction trace', () => {
     const dsl = `
-title "Request Lifecycle"
-variant draft
+@title "Request Lifecycle"
+@variant draft
 
 row gap=2 align=center {
   client: box "Client" href="https://example.com/client"
-  group edge "Edge Layer" badge="TLS" {
+  edge: group "Edge Layer" badge="TLS" {
     auto dir=tb gap=1 {
       waf: box "WAF"
       cdn: box "CDN"
@@ -120,12 +120,12 @@ client -> edge.waf "HTTPS"
 edge.auth -> api.in "JWT"
 api.db -> db "SQL"
 
-dim client.w .. api.e "request path"
+dim client::w .. api::e "request path"
 note api side=n "Primary handler" n=1
 
-step "Ingress" focus=[client, edge.waf] wires=[client->edge.waf] caption="Client hits edge WAF"
-step "Auth & Routing" focus=[edge.cdn, edge.auth, api] wires=[edge.waf->edge.cdn, edge.cdn->edge.auth, edge.auth->api.in]
-step "Persistence" focus=[api, db] wires=[api.db->db]
+@step "Ingress" focus=[client, edge.waf] wires=[client->edge.waf] caption="Client hits edge WAF"
+@step "Auth & Routing" focus=[edge.cdn, edge.auth, api] wires=[edge.waf->edge.cdn, edge.cdn->edge.auth, edge.auth->api.in]
+@step "Persistence" focus=[api, db] wires=[api.db->db]
 `
 
     const result = compileLineform(dsl, { idPrefix: 'req' })
@@ -209,7 +209,7 @@ step "Persistence" focus=[api, db] wires=[api.db->db]
     const dsl = `
 manual {
   host: box "Host" at=[0, 0]
-  group pool "Worker Pool" right_of=host {
+  pool: group "Worker Pool" right_of=host {
     auto dir=lr gap=1.5 {
       q: bus "Queue"
       w1: box "Worker 1"
@@ -250,16 +250,16 @@ mon -> host
 
   test('3. isometric stack with nested row inside plate + vertical risers', () => {
     const dsl = `
-projection iso
+@projection iso
 
 stack dz=3 {
-  plate bottom "Storage" {
+  bottom: plate "Storage" {
     row gap=1 {
       pg: store "PG"
       s3: store "S3"
     }
   }
-  plate top "Compute" {
+  top: plate "Compute" {
     row gap=1 {
       web: box "Web"
       jobs: box "Jobs"
@@ -364,7 +364,7 @@ lanes ticks=[0, 2, 4, 6, 8] {
 
   test('5. all 4 variants render distinct styles and sketch is byte-deterministic', () => {
     const dsl = `
-seed 42
+@seed 42
 row gap=2 {
   a: box "Alpha" fill=hatch
   b: chip "Beta" accent
@@ -460,7 +460,7 @@ api.dbb -> db
   test('7. full end-to-end 30-node DSL compilation finishes in under 15ms', () => {
     const lines: string[] = ['row gap=2 {']
     for (let g = 0; g < 3; g += 1) {
-      lines.push(`  group g${g} "Tier ${g}" {`)
+      lines.push(`  g${g}: group "Tier ${g}" {`)
       lines.push(`    auto dir=tb gap=1 {`)
       for (let n = 0; n < 10; n += 1) {
         const id = `n${g}_${n}`
@@ -518,5 +518,77 @@ api.dbb -> db
 
     const svgOnly = compileLineformSvg(spec, { inlineStyles: true })
     expect(svgOnly).toBe(result.svg)
+  })
+
+  test('8. compiles v0.2.0 ABCDE features end-to-end (@style, :: field sides, structured records/packets, fan-out, dashed arrows, scoped annotations)', () => {
+    const dsl = `
+@title "v0.2.0 Full Stack"
+@caption "REV 0.2"
+@style svc {
+  color=blue
+  badge="SVC"
+}
+
+col gap=2.5 align=center {
+  row gap=3 align=center {
+    users: record "Users" color=green {
+      id: "uuid" badge="PK" color=yellow
+      email: "text"
+    }
+    sessions: record "Sessions" color=cyan {
+      id: "uuid" badge="PK"
+      user_id: "uuid" color=yellow
+    }
+    note users "Primary key" side=w
+    dim users.id::e .. sessions.user_id::w "fk" offset=-1.5
+  }
+  row gap=2 {
+    entry: start
+    api: box "API" use=svc sub="REST"
+    w1: box "Worker 1" use=svc
+    w2: box "Worker 2" use=svc color=magenta
+    done: end
+  }
+  pkt: packet "Frame" color=accent {
+    ver: 4 color=blue badge="V2"
+    flags: 4 color=yellow
+    len: 16
+  }
+}
+
+users.id::e -> sessions.user_id::w "1:N"
+entry -> api "init" -> [w1, w2] "dispatch"
+[w1, w2] --> done "finish"
+`
+    const result = compileLineform(dsl)
+    expect(result.ok).toBe(true)
+    expect(
+      result.diagnostics.filter((d) => d.severity === 'error'),
+    ).toHaveLength(0)
+    expect(result.scene.caption).toBe('REV 0.2')
+    expect(result.svg).toContain('PK')
+    expect(result.svg).toContain('V2')
+    expect(result.svg).toContain('Primary key')
+    expect(result.svg).toContain('color-magenta')
+    expect(result.scene.wires.some((w) => w.style === 'dashed')).toBe(true)
+
+    // users.id::e and sessions.user_id::w attach to exact field-row sides on both wire and dim
+    const usersPart = find_part(result.scene.parts, 'users')
+    const sessionsPart = find_part(result.scene.parts, 'sessions')
+    const fkWire = result.scene.wires.find((w) => w.label === '1:N')!
+    expect(fkWire.points[0]![0]).toBeCloseTo(
+      usersPart.rect.x + usersPart.rect.w,
+      1,
+    )
+    expect(fkWire.points.at(-1)![0]).toBeCloseTo(sessionsPart.rect.x, 1)
+    expect(result.scene.dims[0]!.extensions[0]![0][0]).toBeCloseTo(
+      fkWire.points[0]![0],
+      1,
+    )
+    expect(result.scene.dims[0]!.extensions[0]![0][1]).toBeCloseTo(
+      fkWire.points[0]![1],
+      1,
+    )
+    expect(result.scene.notes[0]!.part).toBe('users')
   })
 })

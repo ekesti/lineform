@@ -74,7 +74,7 @@ function make_rich_scene(
       fill: 'none',
       accent: true,
       label: 'API Gateway',
-      note: 'HTTP/3',
+      sub: 'HTTP/3',
       href: 'https://ekesti.dev/docs',
       layer: 'edge',
       ports: [
@@ -110,7 +110,7 @@ function make_rich_scene(
       fill: 'solid',
       accent: false,
       label: 'Postgres',
-      note: 'Primary',
+      sub: 'Primary',
       ports: [],
     },
     {
@@ -701,7 +701,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
           fill: 'none',
           accent: false,
           label: 'Line One\nLine Two',
-          note: 'Sub',
+          sub: 'Sub',
           ports: [],
         },
         {
@@ -1751,14 +1751,24 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       /:is\(\.lf-label,\s*\.lf-note\)\s*\{[^}]*\bstroke:/,
     )
     const heroDsl = `
-title "Prophecy Workspace"
+@title "Prophecy Workspace"
 
 col gap=2.4 align=center {
   row gap=1.8 align=stretch {
-    spec: record "prophecy.toml" color=blue badge="SPEC v1" fields=["site: title, nav", "theme: accent, brand", "vars: version", "seo: llms, markdown"]
-    docs: record "content/" color=cyan badge="COMARK" fields=["index: landing", "guides: docs", "_partials: includes", "_theme: user CSS"]
+    spec: record "prophecy.toml" color=blue badge="SPEC v1" {
+      site: "title, nav"
+      theme: "accent, brand"
+      vars: "version"
+      seo: "llms, markdown"
+    }
+    docs: record "content/" color=cyan badge="COMARK" {
+      index: "landing"
+      guides: "docs"
+      _partials: "includes"
+      _theme: "user CSS"
+    }
   }
-  group out "Compiled Site" badge="ZERO TS" {
+  out: group "Compiled Site" badge="ZERO TS" {
     row gap=1.2 align=center {
       html: box "Static HTML" accent
       search: box "Search Chunks" color=yellow
@@ -1767,9 +1777,9 @@ col gap=2.4 align=center {
   }
 }
 
-spec.s -> out.html.n "shell"
-docs.s -> out.search.n "index"
-docs.s -> out.ai.n "mirrors"
+spec::s -> out.html::n "shell"
+docs::s -> out.search::n "index"
+docs::s -> out.ai::n "mirrors"
 `
     const { svg } = compileLineform(heroDsl)
     // Record headers and plain solid-surface boxes omit .lf-halo
@@ -1816,8 +1826,15 @@ docs.s -> out.ai.n "mirrors"
 
     const dsl = `
 row gap=1.5 {
-  rec: record "DSL / Spec" color=blue fields=["syntax: drafting DSL", "spec: LineformSpec"]
-  pkt: packet "Header" color=cyan fields=["ver:4", "flags:4", "len:8"]
+  rec: record "DSL / Spec" color=blue {
+    syntax: "drafting DSL"
+    spec: "LineformSpec"
+  }
+  pkt: packet "Header" color=cyan {
+    ver: 4
+    flags: 4
+    len: 8
+  }
   db: store "CSS Tokens" fill=hatch color=yellow
   box1: box "Patterned" fill=dots color=green
 }

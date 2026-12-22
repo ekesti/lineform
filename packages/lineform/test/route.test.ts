@@ -1447,14 +1447,24 @@ describe('Wave B smart routing intelligence — multi-side, straight snap, asymm
 
   test('Prophecy Workspace hero aligns vertical corridor pills clear of Compiled Site header, ZERO TS badge, and group borders with straight overlap snap', () => {
     const heroDsl = `
-title "Prophecy Workspace"
+@title "Prophecy Workspace"
 
 col gap=2.4 align=center {
   row gap=1.8 align=stretch {
-    spec: record "prophecy.toml" color=blue badge="SPEC v1" fields=["site: title, nav", "theme: accent, brand", "vars: version", "seo: llms, markdown"] detail="Single declarative spec for metadata, navigation, theming, and discovery"
-    docs: record "content/" color=cyan badge="COMARK" fields=["index: landing", "guides: docs", "_partials: includes", "_theme: user CSS"] detail="Flat single-locale Markdown with typed +++ props and underscore infrastructure"
+    spec: record "prophecy.toml" color=blue badge="SPEC v1" detail="Single declarative spec for metadata, navigation, theming, and discovery" {
+      site: "title, nav"
+      theme: "accent, brand"
+      vars: "version"
+      seo: "llms, markdown"
+    }
+    docs: record "content/" color=cyan badge="COMARK" detail="Flat single-locale Markdown with typed +++ props and underscore infrastructure" {
+      index: "landing"
+      guides: "docs"
+      _partials: "includes"
+      _theme: "user CSS"
+    }
   }
-  group out "Compiled Site" badge="ZERO TS" {
+  out: group "Compiled Site" badge="ZERO TS" {
     row gap=1.2 align=center {
       html: box "Static HTML" accent detail="Prerendered SvelteKit sheets, sidebar, ToC, Limn & Lineform SVG"
       search: box "Search Chunks" color=yellow detail="Lazy per-locale inverted index with typo tolerance"
@@ -1463,9 +1473,9 @@ col gap=2.4 align=center {
   }
 }
 
-spec.s -> out.html.n "shell"
-docs.s -> out.search.n "index"
-docs.s -> out.ai.n "mirrors"
+spec::s -> out.html::n "shell"
+docs::s -> out.search::n "index"
+docs::s -> out.ai::n "mirrors"
 `
     const { scene } = compileLineform(heroDsl)
     const outGroup = must(
@@ -1538,14 +1548,14 @@ describe('unified multi-pass collision solver', () => {
   test('separates collinear parallel trunks in multi-group pipelines with zero audit collisions', () => {
     const dsl = `
 row gap=2 align=center {
-  group inputs "Authoring Inputs" badge="DATA" {
+  inputs: group "Authoring Inputs" badge="DATA" {
     col gap=1 align=stretch {
       spec: box "prophecy.toml"
       docs: box "content/*.md"
       ext: box "Plugins & Brands"
     }
   }
-  group compiler "Build Pipeline" badge="CHECK" {
+  compiler: group "Build Pipeline" badge="CHECK" {
     auto dir=tb gap=1 {
       parse: box "Comark + Limn"
       lf: box "Lineform + Mermaid"
@@ -1554,7 +1564,7 @@ row gap=2 align=center {
       lf -> idx
     }
   }
-  group outputs "Generated Artifacts" badge="STATIC" {
+  outputs: group "Generated Artifacts" badge="STATIC" {
     col gap=1 align=stretch {
       html: store "Static HTML"
       md: store "Per-Page .md"
@@ -1584,11 +1594,11 @@ compiler.parse -> outputs.disco "index"
     const dsl = `
 col gap=2.4 align=center {
   top: box "Upstream Controller"
-  group target "Very Long Group Header Banner" badge="LIVE" {
+  target: group "Very Long Group Header Banner" badge="LIVE" {
     svc: box "Worker" badge="V2"
   }
 }
-top.s -> target.svc.n "dispatch"
+top::s -> target.svc::n "dispatch"
 `
     const { scene } = compileLineform(dsl)
     const grp = must(scene.groups[0], 'target group')

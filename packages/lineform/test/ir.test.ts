@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 
 import {
+  IR_SCHEMA_VERSION,
+  LINEFORM_VERSION,
   LineIndex,
   applyFix,
   formatDiagnostic,
   hasErrors,
   mergeSpans,
-} from '#src/ir'
+} from '#src'
 import type { LineformSpec, Diagnostic, ShapeNodeSpec } from '#src/ir'
 
 describe('LineIndex', () => {
@@ -141,12 +143,20 @@ describe('LineformSpec contract', () => {
 
     const spec: LineformSpec = {
       title: 'Compute Stack',
+      caption: 'FIG 1',
       variant: 'technical',
       projection: 'iso',
+      canvas: [20, 14],
+      styles: [{ name: 'card', color: 'blue', badge: 'TIER' }],
       nodes: [plate],
     }
 
+    expect(LINEFORM_VERSION).toBe('0.2.0')
+    expect(IR_SCHEMA_VERSION).toBe(2)
     expect(spec.nodes).toHaveLength(1)
     expect(spec.projection).toBe('iso')
+    expect(spec.caption).toBe('FIG 1')
+    expect(spec.canvas).toEqual([20, 14])
+    expect(spec.styles).toHaveLength(1)
   })
 })

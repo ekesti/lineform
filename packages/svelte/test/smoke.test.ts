@@ -4,6 +4,6 @@ import { LINEFORM_SVELTE_VERSION } from '#src'
 
 describe('@lineform/svelte', () => {
   test('re-exports version from core', () => {
-    expect(LINEFORM_SVELTE_VERSION).toBe('0.1.1')
+    expect(LINEFORM_SVELTE_VERSION).toBe('0.2.0')
   })
 })

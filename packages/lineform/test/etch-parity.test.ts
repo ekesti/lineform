@@ -10,9 +10,9 @@ import type { LineformScene, PlannedPart, Point, Rect } from '#src'
 import { segmentIntersectsRect } from '#src/route/geom'
 
 const ETCH_ISO_6TIER = `
-title "Etch 6-Tier Isometric Stack"
-projection iso
-origin [11, 17]
+@title "Etch 6-Tier Isometric Stack"
+@projection iso
+@origin [11, 17]
 
 manual {
   os: box "OS · sys/* · native/*" at=[0, 0] size=[9, 7] z=0 fill=solid
@@ -38,7 +38,7 @@ dim [1.5, 7] .. [1.5, 22] "imports only point down" offset=0
 `
 
 const ETCH_TIMELINE_120HZ = `
-title "Etch 120Hz 3-Frame Timeline"
+@title "Etch 120Hz 3-Frame Timeline"
 
 lanes ticks=[0, 8.3, 16.6, 25] {
   lane "Input" {
@@ -47,17 +47,17 @@ lanes ticks=[0, 8.3, 16.6, 25] {
     idle_in: region "settled" from=17.2 to=24.6
   }
   lane "Your Go code" {
-    ui1: bar "rebuild" note="one scope" from=2.8 to=6.8
+    ui1: bar "rebuild" sub="one scope" from=2.8 to=6.8
     ui2: region "asleep" from=10.0 to=16.2
   }
   lane "Compositor" {
-    c1: bar "springs" note="patch scene" from=5.2 to=8.0 accent
-    c2: bar "scroll, hover" note="hit-test, step" from=11.0 to=14.6 accent
+    c1: bar "springs" sub="patch scene" from=5.2 to=8.0 accent
+    c2: bar "scroll, hover" sub="hit-test, step" from=11.0 to=14.6 accent
   }
   lane "GPU" {
     g1: bar "draw" from=6.8 to=8.2 fill=solid
-    g2: bar "draw" note="damage only" from=13.6 to=16.4 fill=solid
-    g3: bar "frees spare memory" note="idle reclaim" from=19.4 to=24.6
+    g2: bar "draw" sub="damage only" from=13.6 to=16.4 fill=solid
+    g3: bar "frees spare memory" sub="idle reclaim" from=19.4 to=24.6
   }
 }
 
@@ -72,14 +72,14 @@ dim [11, 0.4] .. [26, 0.4] "8.3 ms at 120 Hz" offset=0 accent
 `
 
 const ETCH_SEQUENCE_FRAME = `
-title "Etch End-to-End Frame Lifecycle"
+@title "Etch End-to-End Frame Lifecycle"
 
 sequence {
-  os: participant "OS / VSync" color=blue
-  l1: participant "L1 Surface" color=accent
-  l2: participant "L2 ui.Root" color=green
-  rdg: participant "RDG Compiler" color=yellow
-  gpu: participant "GPU Backend"
+  os: box "OS / VSync" color=blue
+  l1: box "L1 Surface" color=accent
+  l2: box "L2 ui.Root" color=green
+  rdg: box "RDG Compiler" color=yellow
+  gpu: box "GPU Backend"
 
   os -> l1 "SurfaceEvent"
   alt "L1-only interaction" {
@@ -91,26 +91,26 @@ sequence {
     l2 -> l1 "CommitScene"
   }
   alt "Idle" {
-    l1 -> os "IdleSkip" style=dashed
+    l1 --> os "IdleSkip"
   } else "Dirty" {
     l1 -> rdg "Resolve damage & cull"
     rdg -> rdg "Compile plan"
     rdg -> gpu "Render"
-    gpu -> os "Present" style=dashed
+    gpu --> os "Present"
   }
 }
 `
 
 const ETCH_GPU_STATE_MACHINE = `
-title "Etch GPU Backend Fallback State Machine"
+@title "Etch GPU Backend Fallback State Machine"
 
 auto dir=lr gap=3 {
-  init: start "Start"
+  init: start
   startup: box "StartupGPU" color=blue
   active: box "ActiveGPU" color=green badge="HW"
   retry: box "SingleGPURetry" color=yellow
   sw: box "Software" color=red badge="SW"
-  done: end "Done"
+  done: end
 
   init -> startup curve=smooth
   startup -> active "Init OK" curve=smooth color=green
@@ -124,32 +124,32 @@ auto dir=lr gap=3 {
 `
 
 const ETCH_IMPORT_DAG = `
-title "Etch Tiered Package Import DAG"
+@title "Etch Tiered Package Import DAG"
 
 row gap=3 align=center {
-  cli: box "cmd/etch" note="dev · ctl · build"
-  group core "imports point down · TestSemanticTierImportDAG" {
+  cli: box "cmd/etch" sub="dev · ctl · build"
+  core: group "imports point down · TestSemanticTierImportDAG" {
     col gap=2 align=center {
-      kit: box "L3 · kit/*" note="control · edit · pane" fill=dots
+      kit: box "L3 · kit/*" sub="control · edit · pane" fill=dots
       row gap=2 {
-        etch: box "etch" note="App · Window · Flyout"
-        ui: box "L2 · ui" note="Scope · State · Layout" accent
+        etch: box "etch" sub="App · Window · Flyout"
+        ui: box "L2 · ui" sub="Scope · State · Layout" accent
       }
       row gap=2 {
-        sys: box "sys/* · i18n" note="menu · dialog · shell"
-        motion: box "L1 · motion" note="specs · scroll" fill=grid
-        native: box "native/*" note="OS stubs"
+        sys: box "sys/* · i18n" sub="menu · dialog · shell"
+        motion: box "L1 · motion" sub="specs · scroll" fill=grid
+        native: box "native/*" sub="OS stubs"
       }
       row gap=2 {
-        gfx: box "L0 · gfx/*" note="geom · gpu · svg · text" fill=hatch
-        gpu: box "GPU / OS" note="VK · DX · M · SW" fill=solid
+        gfx: box "L0 · gfx/*" sub="geom · gpu · svg · text" fill=hatch
+        gpu: box "GPU / OS" sub="VK · DX · M · SW" fill=solid
       }
     }
   }
-  uitest: box "ui/uitest" note="headless test" accent
+  uitest: box "ui/uitest" sub="headless test" accent
 }
 
-cli -> core.etch "runs" style=dashed
+cli --> core.etch "runs"
 uitest -> core.ui "drives" style=signal
 core.kit -> core.etch
 core.kit -> core.ui
@@ -157,20 +157,36 @@ core.etch -> core.sys
 core.ui -> core.motion
 core.sys -> core.gfx
 core.motion -> core.gfx
-core.motion -> core.sys style=dashed
-core.native -> core.gpu style=dashed
+core.motion --> core.sys
+core.native --> core.gpu
 
-dim core.w .. core.e "no internal/* imports from app or kit/*" offset=1.5 accent
+dim core::w .. core::e "no internal/* imports from app or kit/*" offset=1.5 accent
 `
 
 const ETCH_PACKET_AND_RECORDS = `
-title "Etch Wire Protocol & GPUScene Schema"
+@title "Etch Wire Protocol & GPUScene Schema"
 
 col gap=2.5 align=center {
-  hdr: packet "ETCHFRM2 Frame Header" fields=["magic:16", "ver:8", "flags:8", "len:32", "crc:32"] color=accent
+  hdr: packet "ETCHFRM2 Frame Header" color=accent {
+    magic: 16
+    ver: 8
+    flags: 8
+    len: 32
+    crc: 32
+  }
   row gap=4 align=start {
-    scene: record "GPUScene" color=blue badge="SoA" fields=["draws: u32", "instances: u32", "damage: rect[]", "blur_passes: u16"]
-    stats: record "FrameStats" color=green badge="120Hz" fields=["compile_ns: u64", "encode_ns: u64", "present_ns: u64", "uploaded: u64"]
+    scene: record "GPUScene" color=blue badge="SoA" {
+      draws: "u32"
+      instances: "u32"
+      damage: "rect[]"
+      blur_passes: "u16"
+    }
+    stats: record "FrameStats" color=green badge="120Hz" {
+      compile_ns: "u64"
+      encode_ns: "u64"
+      present_ns: "u64"
+      uploaded: "u64"
+    }
   }
 }
 

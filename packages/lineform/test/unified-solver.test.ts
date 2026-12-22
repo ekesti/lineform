@@ -82,7 +82,7 @@ row gap=2.5 align=center {
 }
 ingress -> worker "dispatch"
 worker -> store "commit"
-dim ingress.w .. store.e "end-to-end SLA (< 25ms)" offset=-1.5
+dim ingress::w .. store::e "end-to-end SLA (< 25ms)" offset=-1.5
 note worker side=n "Idempotent retry handler" n=1
 `
     const { scene } = compileLineform(dsl)
@@ -100,25 +100,25 @@ note worker side=n "Idempotent retry handler" n=1
 
   test('note clears parent group border & badge while unported wire dodges declared port pin', () => {
     const dsl = `
-port_labels true
-layer obs "Observability" visible=false
+@port_labels true
+@layer obs "Observability" visible=false
 row gap=2.4 align=center {
   client: box "Client" color=blue
-  group edge "Edge Layer" badge="TLS 1.3" {
+  edge: group "Edge Layer" badge="TLS 1.3" {
     auto dir=tb gap=1 {
       waf: box "WAF" color=yellow
       auth: box "Auth" color=cyan
       waf -> auth
     }
   }
-  group core "Core Services" badge="VPC" {
+  core: group "Core Services" badge="VPC" {
     col gap=1.2 align=stretch {
       api: box "API Gateway" accent ports=[in, sql, bus]
       events: bus "Event Bus" color=magenta
       worker: cards "Workers" color=cyan
     }
   }
-  group data "Persistence" badge="DURABLE" {
+  data: group "Persistence" badge="DURABLE" {
     col gap=1.2 align=stretch {
       pg: store "Postgres" fill=hatch color=green
       otel: chip "OTel Collector" color=yellow layer=obs
@@ -132,7 +132,7 @@ core.api.bus -> core.events "emit" color=magenta
 core.events -> core.worker "consume"
 core.worker -> data.pg "upsert" color=green
 core.api -> data.otel "traces" style=dashed color=yellow layer=obs
-dim client.w .. core.api.e "synchronous critical path" offset=-1.5
+dim client::w .. core.api::e "synchronous critical path" offset=-1.5
 note core.api side=n "Stateless & horizontally scaled" n=1
 `
     const { scene } = compileLineform(dsl)
@@ -159,8 +159,8 @@ row gap=2 {
 }
 note b side=n "First callout" n=1
 note b side=n "Second callout" n=2
-dim a.w .. b.e "phase 1" offset=-1
-dim a.w .. c.e "total pipeline" offset=-1
+dim a::w .. b::e "phase 1" offset=-1
+dim a::w .. c::e "total pipeline" offset=-1
 `
     const { scene } = compileLineform(dsl)
     const report = audit_full_scene(scene)
@@ -178,15 +178,15 @@ describe('lanes sizing & universal box-overflow typography fitting', () => {
   test('tightens left header gutter, expands track for bar labels, and places sliver labels externally', () => {
     const dsl = `
 lanes {
-  lane input "Input & State" {
+  input: lane "Input & State" {
     ev: bar "Events" from=0 to=2.5 color=blue
     reconcile: bar "Arena Diff" from=2.5 to=6 color=cyan
   }
-  lane layout "Layout & Paint" {
+  layout: lane "Layout & Paint" {
     measure: bar "Flex / Grid" from=5 to=9.5 accent
     encode: bar "Draw List" from=9.5 to=12.5 color=yellow
   }
-  lane gpu "GPU Present" {
+  gpu: lane "GPU Present" {
     submit: bar "Command Buffer" from=11.5 to=15 color=green
     vsync: region "VSync" from=15 to=16 color=magenta
   }
@@ -244,7 +244,7 @@ row gap=2 {
 describe('smart isometric vertical riser placement', () => {
   test('separates overlapping-Z multi-tier fanout and bidirectional risers cleanly along front-rim lanes', () => {
     const dsl = `
-projection iso
+@projection iso
 stack dz=3.2 {
   os: plate "OS · sys/*" size=[9, 7] fill=solid
   l0: plate "L0 · gfx/*" size=[9, 7] fill=hatch
@@ -272,7 +272,7 @@ l2 -> l1
 
   test('aligns sequential single-hop stack risers on the unoccluded front-right rim and centers labels on the visible shaft', () => {
     const dsl = `
-projection iso
+@projection iso
 stack dz=3.2 {
   gpu: plate "L0 · GPU" size=[9, 7] fill=hatch
   ui: plate "L1 · UI" size=[9, 7] accent
@@ -295,10 +295,10 @@ describe('overlap-aware facing and wide-face multi-wire projection', () => {
   test('projects multiple narrow bars directly up into a wide spanning bar with straight vertical wires', () => {
     const dsl = `
 lanes {
-  lane host "Host" {
+  host: lane "Host" {
     proc: bar "Host process" from=0 to=12 fill=solid
   }
-  lane app "Your app" {
+  app: lane "Your app" {
     v1: bar "Your app" from=0 to=5.4
     v2: bar "New build" from=6.6 to=12 accent
   }
@@ -342,7 +342,7 @@ row gap=2.5 align=center {
   }
   build: box "go build" fill=solid
   app: box "app" accent
-  group gpu "Picked at startup" {
+  gpu: group "Picked at startup" {
     col gap=1 align=stretch {
       metal: box "Metal 3"
       d3d: box "Direct3D 12"
@@ -351,13 +351,13 @@ row gap=2.5 align=center {
     }
   }
 }
-src.e -> build.w
-lib.e -> build.w
-build.e -> app.w "cross-compile" style=signal
-app.e -> gpu.metal.w style=signal
-app.e -> gpu.d3d.w style=signal
-app.e -> gpu.vk.w style=signal
-app.e -> gpu.sw.w style=dashed
+src::e -> build::w
+lib::e -> build::w
+build::e -> app::w "cross-compile" style=signal
+app::e -> gpu.metal::w style=signal
+app::e -> gpu.d3d::w style=signal
+app::e -> gpu.vk::w style=signal
+app::e --> gpu.sw::w
 `
     const { scene } = compileLineform(dsl)
     const fanIn = scene.wires.slice(0, 2)
@@ -395,22 +395,22 @@ lanes {
   phase "8.3 ms at 120 Hz" from=0 to=4 accent
   phase "the next frame" from=4 to=8
   phase "and after" from=8 to=12
-  lane input "Input" {
+  input: lane "Input" {
     click: bar "click" from=0.1 to=1.1
     scroll: bar "scroll" from=4.1 to=5.2
   }
-  lane go "Your Go code" {
-    rebuild: bar "rebuild" note="one scope" from=1.0 to=2.6
+  go: lane "Your Go code" {
+    rebuild: bar "rebuild" sub="one scope" from=1.0 to=2.6
     asleep: region "asleep" from=5.3 to=7.8
   }
-  lane comp "Compositor" {
-    springs: bar "springs" note="patch scene" from=2.1 to=3.4 accent
-    scrollStep: bar "scroll, hover" note="hit-test, step" from=5.1 to=6.8 accent
+  comp: lane "Compositor" {
+    springs: bar "springs" sub="patch scene" from=2.1 to=3.4 accent
+    scrollStep: bar "scroll, hover" sub="hit-test, step" from=5.1 to=6.8 accent
   }
-  lane gpu "GPU" {
+  gpu: lane "GPU" {
     draw1: bar "draw" from=3.0 to=3.9 fill=solid
-    draw2: bar "draw" note="damage only" from=6.6 to=7.9 fill=solid
-    trim: bar "frees spare memory" note="after idle" from=9.2 to=11.8 fill=hatch
+    draw2: bar "draw" sub="damage only" from=6.6 to=7.9 fill=solid
+    trim: bar "frees spare memory" sub="after idle" from=9.2 to=11.8 fill=hatch
   }
   idle: region "settled: nothing runs, nothing is drawn" from=8.15 to=11.9
 }
@@ -451,7 +451,7 @@ comp.scrollStep -> gpu.draw2 style=signal
   test('omits bottom axis mark when ticks=[] is explicitly empty', () => {
     const dsl = `
 lanes ticks=[] {
-  lane host "Host" {
+  host: lane "Host" {
     proc: bar "Host process" from=0 to=12 fill=solid
   }
 }
@@ -464,31 +464,31 @@ lanes ticks=[] {
 describe('sparse grid placement (row/col) and labeled column gutter expansion', () => {
   test('aligns sparse scope-tree columns horizontally so triggers route as zero-crossing straight wires', () => {
     const dsl = `
-grid cols=4 colGap=2.8 rowGap=1.1 align=stretch {
-  root: box "Window" note="root scope" col=1 row=1 rowSpan=5 align=center
-  side: box "Sidebar" note="memo, skipped" col=2 row=1
-  tool: box "Toolbar" note="reads the theme" col=2 row=2 accent
-  edit: box "Editor" note="left as it is" col=2 row=3 rowSpan=2 align=center
-  stat: box "Status bar" note="left as it is" col=2 row=5
+grid cols=4 col_gap=2.8 row_gap=1.1 align=stretch {
+  root: box "Window" sub="root scope" col=1 row=1 row_span=5 align=center
+  side: box "Sidebar" sub="memo, skipped" col=2 row=1
+  tool: box "Toolbar" sub="reads the theme" col=2 row=2 accent
+  edit: box "Editor" sub="left as it is" col=2 row=3 row_span=2 align=center
+  stat: box "Status bar" sub="left as it is" col=2 row=5
 
-  count: box "Counter" note="reads count" col=3 row=3 accent
-  rows: box "10,000 rows" note="keyed list, kept" col=3 row=4 fill=hatch
-  hover: box "Action button" note="L1 Interactive" col=3 row=5 fill=dots
+  count: box "Counter" sub="reads count" col=3 row=3 accent
+  rows: box "10,000 rows" sub="keyed list, kept" col=3 row=4 fill=hatch
+  hover: box "Action button" sub="L1 Interactive" col=3 row=5 fill=dots
 
-  env: box "Dark mode on" note="an environment change" col=4 row=2
-  set: box "count.Set(3)" note="a state change" col=4 row=3
-  leaf: box "Pointer hover" note="L1 GPU lease" col=4 row=5
+  env: box "Dark mode on" sub="an environment change" col=4 row=2
+  set: box "count.Set(3)" sub="a state change" col=4 row=3
+  leaf: box "Pointer hover" sub="L1 GPU lease" col=4 row=5
 }
-root.e -> side.w arrow=none
-root.e -> tool.w arrow=none
-root.e -> edit.w arrow=none
-root.e -> stat.w arrow=none
-edit.e -> count.w arrow=none
-edit.e -> rows.w arrow=none
-stat.e -> hover.w arrow=none
-env.w -> tool.e "re-runs the scopes that read it" style=signal
-set.w -> count.e "re-runs this scope" style=signal
-leaf.w -> hover.e "GPU spring, no rebuild" style=dashed
+root::e -> side::w arrow=none
+root::e -> tool::w arrow=none
+root::e -> edit::w arrow=none
+root::e -> stat::w arrow=none
+edit::e -> count::w arrow=none
+edit::e -> rows::w arrow=none
+stat::e -> hover::w arrow=none
+env::w -> tool::e "re-runs the scopes that read it" style=signal
+set::w -> count::e "re-runs this scope" style=signal
+leaf::w --> hover::e "GPU spring, no rebuild"
 `
     const { scene, diagnostics } = compileLineform(dsl)
     expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([])

@@ -110,7 +110,7 @@ function index_tree(
 
 interface _BuildOpts {
   readonly projection?: 'plan' | 'iso'
-  readonly grid?: Point
+  readonly canvas?: Point
   readonly origin?: Point
   readonly wires?: readonly ResolvedWire[]
   readonly dims?: readonly ResolvedDim[]
@@ -153,7 +153,7 @@ function make_analyzed(
       wireCount: full.wires.length,
     },
     diagnostics: [],
-    ...(full.grid ? { grid: full.grid } : {}),
+    ...(full.canvas ? { canvas: full.canvas } : {}),
     ...(full.origin ? { origin: full.origin } : {}),
   }
 }
@@ -205,7 +205,7 @@ describe('intrinsic measurement', () => {
     const wide = measureShapeSize(
       shape('b', 'box', {
         label: 'Authentication Gateway Service',
-        note: 'v2',
+        sub: 'v2',
       }),
     )
     expect(wide[0]).toBeGreaterThan(narrow[0])
@@ -650,7 +650,9 @@ describe('manual layout, relative anchors, nudge, and auto-fit', () => {
       shape('a', 'box', { size: [4, 2], nudge: [-3, -2] }),
       shape('b', 'box', { size: [4, 2], nudge: [1, 0] }),
     ])
-    const scene = layoutLineform(make_analyzed([root], { grid: [30, 12] }))
+    const scene = layoutLineform(
+      make_analyzed([root], { canvas: [30, 12] }),
+    )
     const a = find_part(scene, 'a')
     expect(a.rect.x).toBeGreaterThanOrEqual(MARGIN)
     expect(a.rect.y).toBeGreaterThanOrEqual(MARGIN)
@@ -803,7 +805,7 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
     ).toEqual([1, 1])
 
     const barNoted = measureShapeSize(
-      shape('bn', 'bar', { from: 0, to: 5, label: 'Draw', note: '4.2ms' }),
+      shape('bn', 'bar', { from: 0, to: 5, label: 'Draw', sub: '4.2ms' }),
     )
     expect(barNoted[1]).toBeCloseTo(2.25, 3)
 
@@ -970,7 +972,7 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
               from: 0,
               to: 10,
               label: 'Work',
-              note: '4ms',
+              sub: '4ms',
             }),
             shape('idle', 'region', {
               from: 10,
@@ -1057,15 +1059,12 @@ describe('Wave B smart layout upgrades — new shapes, Sugiyama alignment, group
             id: 'f1',
             kind: 'alt',
             label: 'dirty',
-            wireIds: ['w3', 'w4'],
+            wireIds: ['w3', 'w4', 'w5'],
             frames: [],
-          },
-          {
-            id: 'f2',
-            kind: 'else',
-            label: 'cached',
-            wireIds: ['w5'],
-            frames: [],
+            branches: [
+              { label: 'dirty', wireIds: ['w3', 'w4'], frames: [] },
+              { label: 'cached', wireIds: ['w5'], frames: [] },
+            ],
           },
         ],
       },

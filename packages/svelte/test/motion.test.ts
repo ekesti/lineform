@@ -450,13 +450,13 @@ describe('FullscreenModal solid morph card & ControlsBar editorial markup', () =
   test('FullscreenModal renders solid non-blurred card with FLIP morph, portrait rotate, and wheel zoom', () => {
     const compiled = resolveLineformInput({
       source: `
-title "Sync Pipeline"
+@title "Sync Pipeline"
 row gap=2 {
   a: box "Client"
   b: store "DB"
 }
 a -> b
-step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
+@step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
 `,
     })
     const state = goToStep(createInteractionState(compiled.scene), 0)
@@ -529,14 +529,14 @@ step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
   test('ControlsBar renders stepper & layers while InspectorBar owns integrated trace controls', () => {
     const compiled = resolveLineformInput({
       source: `
-layer data "Data"
-layer obs "Obs" visible=false
+@layer data "Data"
+@layer obs "Obs" visible=false
 row gap=2 {
   a: box "API" layer=data
   b: box "Metrics" layer=obs
 }
 a -> b
-step "Ingress" focus=[a] caption="Receive traffic"
+@step "Ingress" focus=[a] caption="Receive traffic"
 `,
     })
     const state = goToStep(createInteractionState(compiled.scene), 0)

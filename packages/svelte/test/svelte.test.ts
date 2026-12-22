@@ -83,12 +83,12 @@ function make_target(
 describe('Lineform SSR — DSL source rendering', () => {
   test('renders nested auto-in-group-in-row DSL with unique defs prefixes', () => {
     const source = `
-title "Request Pipeline"
-variant draft
+@title "Request Pipeline"
+@variant draft
 
 row gap=2 align=center {
   client: box "Client"
-  group edge "Edge" badge="TLS" {
+  edge: group "Edge" badge="TLS" {
     auto dir=tb gap=1 {
       waf: box "WAF"
       auth: box "Auth"
@@ -129,15 +129,15 @@ edge.auth -> api "SQL"
 
   test('renders isometric stack, timeline lanes, and sketch variant via SSR', () => {
     const isoDsl = `
-projection iso
+@projection iso
 stack dz=3 {
-  plate base "Data" {
+  base: plate "Data" {
     row gap=1 {
       pg: store "PG"
       s3: store "S3"
     }
   }
-  plate app "Compute" {
+  app: plate "Compute" {
     web: box "Web"
   }
 }
@@ -149,8 +149,8 @@ app.web -> base.pg
     expect(isoOut.body).toContain('data-lf-id="base.pg"')
 
     const lanesDsl = `
-variant sketch
-seed 7
+@variant sketch
+@seed 7
 lanes ticks=[0, 2, 4] {
   lane "Client" {
     dns: bar "DNS" from=0 to=1.5
@@ -172,14 +172,14 @@ lanes ticks=[0, 2, 4] {
       props: {
         source: `
 sequence {
-  app: participant "App" color=blue
-  gpu: participant "GPU" color=green badge="v2"
+  app: box "App" color=blue
+  gpu: box "GPU" color=green badge="v2"
   app -> gpu "submit"
   gpu -> gpu "compile"
   alt "cache hit" {
-    gpu -> app "frame" style=dashed
+    gpu --> app "frame"
   } else "miss" {
-    gpu -> app "fallback" color=yellow style=dashed
+    gpu --> app "fallback" color=yellow
   }
 }
 `,
@@ -196,8 +196,15 @@ sequence {
       props: {
         source: `
 row gap=2 {
-  user: record "User" fields=["id: uuid", "role: enum"] color=blue
-  hdr: packet "Frame" fields=["magic:16", "ver:8", "len:32"] color=accent
+  user: record "User" color=blue {
+    id: "uuid"
+    role: "enum"
+  }
+  hdr: packet "Frame" color=accent {
+    magic: 16
+    ver: 8
+    len: 32
+  }
 }
 user.id -> hdr
 `,
@@ -292,8 +299,8 @@ row gap=2 {
 a -> b
 b -> c
 
-step "Receive" focus=[a, b] wires=[a->b] caption="Request enters ingress"
-step "Persist" focus=[b, c] wires=[b->c] caption="Worker commits to DB"
+@step "Receive" focus=[a, b] wires=[a->b] caption="Request enters ingress"
+@step "Persist" focus=[b, c] wires=[b->c] caption="Worker commits to DB"
 `
     const out = render(Lineform, { props: { source, initialStep: 0 } })
 
@@ -308,8 +315,8 @@ step "Persist" focus=[b, c] wires=[b->c] caption="Worker commits to DB"
 
   test('renders layer toggle chips with initial visibility states', () => {
     const source = `
-layer data "Data Plane" visible=true
-layer obs "Observability" visible=false
+@layer data "Data Plane" visible=true
+@layer obs "Observability" visible=false
 
 row gap=2 {
   api: box "API" layer=data
@@ -407,7 +414,7 @@ describe('DOM & interaction helper utilities', () => {
   test('syncSvgClasses toggles lit, pinned, dim, and hidden-layer classes', () => {
     const compiled = resolveLineformInput({
       source: `
-layer ops "Ops"
+@layer ops "Ops"
 row gap=2 {
   a: box "A"
   b: box "B"
@@ -448,12 +455,12 @@ a -> b
   test('syncSvgClasses dims unfocused groups and syncs sequence lifelines & frames', () => {
     const compiled = resolveLineformInput({
       source: `
-layer aux "Aux"
+@layer aux "Aux"
 row gap=2 {
-  group edge "Edge" {
+  edge: group "Edge" {
     waf: box "WAF"
   }
-  group db "DB" layer=aux {
+  db: group "DB" layer=aux {
     pg: store "PG"
   }
 }
@@ -508,8 +515,14 @@ edge.waf -> db.pg
     const compiled = resolveLineformInput({
       source: `
 row gap=2 {
-  user: record "User" color=green badge="v2" fields=["id: uuid", "role: enum"]
-  pkt: packet "Header" color="#e06c75" fields=["magic:16", "len:32"]
+  user: record "User" color=green badge="v2" {
+    id: "uuid" badge="PK"
+    role: "enum"
+  }
+  pkt: packet "Header" color="#e06c75" {
+    magic: 16 badge="HDR"
+    len: 32
+  }
 }
 `,
     })
@@ -544,6 +557,7 @@ row gap=2 {
     expect(userOut.body).not.toContain('>Clear pin<')
     expect(userOut.body).toContain('v2')
     expect(userOut.body).toContain('Fields')
+    expect(userOut.body).toContain('PK')
     expect(userOut.body).toContain('uuid')
     expect(userOut.body).toContain('enum')
 
