@@ -35,7 +35,11 @@ const FRAME_HEADER_H = 1.6
 const FRAME_HEADER_LABELED_H = 2.35
 const FRAME_DIVIDER_H = 1.6
 const FRAME_DIVIDER_LABELED_H = 2.35
-const FRAME_BOTTOM_PAD = 0.75
+const FRAME_INNER_BOTTOM_PAD = 1.05
+const FRAME_NESTED_BOTTOM_PAD = 0.65
+const FRAME_POST_LABELED_GAP = 1.65
+const FRAME_POST_WIRE_GAP = 1.15
+const FRAME_POST_FRAME_GAP = 0.85
 const FRAME_PAD_X = 1.2
 const LIFELINE_TAIL = 1
 
@@ -372,20 +376,72 @@ function apply_dividers_at(
   return y
 }
 
-function close_frames_at(
+function wire_starts_frame_or_divider(
   wireIdx: number,
   frames: readonly _FrameLayoutBounds[],
-  cursorY: number,
-): number {
-  let y = cursorY
-  for (let i = frames.length - 1; i >= 0; i -= 1) {
-    const fb = frames[i]
-    if (fb?.lastWire === wireIdx) {
-      y += FRAME_BOTTOM_PAD
-      fb.botY = y
+): boolean {
+  for (const fb of frames) {
+    if (
+      fb.firstWire === wireIdx ||
+      fb.dividerWireIndices.includes(wireIdx)
+    ) {
+      return true
     }
   }
+  return false
+}
+
+function post_close_gap(
+  nextIdx: number,
+  wires: readonly ResolvedWire[],
+  frames: readonly _FrameLayoutBounds[],
+): number {
+  const nextWire = wires[nextIdx]
+  if (!nextWire) return 0
+  if (wire_starts_frame_or_divider(nextIdx, frames)) {
+    return FRAME_POST_FRAME_GAP
+  }
+  return is_labeled_horizontal_wire(nextWire)
+    ? FRAME_POST_LABELED_GAP
+    : FRAME_POST_WIRE_GAP
+}
+
+function collect_closing_frames(
+  wireIdx: number,
+  frames: readonly _FrameLayoutBounds[],
+): _FrameLayoutBounds[] {
+  const out: _FrameLayoutBounds[] = []
+  for (let i = frames.length - 1; i >= 0; i -= 1) {
+    const fb = frames[i]
+    if (fb?.lastWire === wireIdx) out.push(fb)
+  }
+  return out
+}
+
+function apply_frame_closes(
+  wireIdx: number,
+  wireBottomY: number,
+  frames: readonly _FrameLayoutBounds[],
+): number | undefined {
+  const closing = collect_closing_frames(wireIdx, frames)
+  if (closing.length === 0) return undefined
+  let y = wireBottomY
+  for (let i = 0; i < closing.length; i += 1) {
+    y += i === 0 ? FRAME_INNER_BOTTOM_PAD : FRAME_NESTED_BOTTOM_PAD
+    closing[i]!.botY = y
+  }
   return y
+}
+
+function close_frames_at(
+  wireIdx: number,
+  wireBottomY: number,
+  wires: readonly ResolvedWire[],
+  frames: readonly _FrameLayoutBounds[],
+): number | undefined {
+  const closedBotY = apply_frame_closes(wireIdx, wireBottomY, frames)
+  if (closedBotY === undefined) return undefined
+  return closedBotY + post_close_gap(wireIdx + 1, wires, frames)
 }
 
 function build_row_spec(
@@ -406,9 +462,22 @@ function build_row_spec(
   }
 }
 
+function advance_after_row(
+  index: number,
+  y: number,
+  isSelf: boolean,
+  wires: readonly ResolvedWire[],
+  frames: readonly _FrameLayoutBounds[],
+): number {
+  const wireBottomY = y + (isSelf ? SELF_LOOP_H : 0)
+  const afterClose = close_frames_at(index, wireBottomY, wires, frames)
+  return afterClose ?? y + (isSelf ? SELF_ROW_STEP : MSG_ROW_STEP)
+}
+
 function step_message_row(
   wire: ResolvedWire,
   index: number,
+  wires: readonly ResolvedWire[],
   participants: readonly _ParticipantInfo[],
   partIndex: ReadonlyMap<string, number>,
   frames: readonly _FrameLayoutBounds[],
@@ -424,8 +493,7 @@ function step_message_row(
   )
   const row = build_row_spec(wire, participants, partIndex, y)
   if (row) rows.push(row)
-  const nextY = y + (row?.isSelf ? SELF_ROW_STEP : MSG_ROW_STEP)
-  return close_frames_at(index, frames, nextY)
+  return advance_after_row(index, y, Boolean(row?.isSelf), wires, frames)
 }
 
 function assign_message_rows(
@@ -443,6 +511,7 @@ function assign_message_rows(
       cursorY = step_message_row(
         wire,
         i,
+        wires,
         participants,
         partIndex,
         frames,

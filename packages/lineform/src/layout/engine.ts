@@ -132,28 +132,53 @@ function is_upright_plane(node: ResolvedShapeNode): boolean {
   return node.plane === 'xz' || node.plane === 'yz'
 }
 
-function has_box_extrusion(node: ResolvedShapeNode): boolean {
+function is_raised_box_volume(node: ResolvedShapeNode): boolean {
   return (
-    node.z !== undefined ||
-    node.depth !== undefined ||
-    node.wall !== undefined
+    node.shape === 'box' &&
+    (node.depth !== undefined || node.wall !== undefined)
   )
 }
 
-function has_iso_slab(node: ResolvedShapeNode): boolean {
+function is_raised_iso_volume(node: ResolvedShapeNode): boolean {
   if (is_upright_plane(node)) return false
-  if (node.shape === 'plate') return true
-  return node.shape === 'box' && has_box_extrusion(node)
+  return node.shape === 'store' || is_raised_box_volume(node)
 }
 
-function iso_slab_drop_px(node: ResolvedShapeNode): number | undefined {
-  if (!has_iso_slab(node)) return undefined
-  return (node.depth ?? SLAB_DROP) * UNIT
+function iso_shape_lift_px(node: ResolvedShapeNode): number | undefined {
+  if (!is_raised_iso_volume(node)) return undefined
+  return (node.depth ?? ISO_STORE_LIFT) * UNIT
+}
+
+function is_thin_box_slab(
+  node: ResolvedShapeNode,
+  inStack: boolean,
+): boolean {
+  return (
+    node.shape === 'box' &&
+    !is_raised_box_volume(node) &&
+    (inStack || node.z !== undefined)
+  )
+}
+
+function iso_slab_drop_px(
+  node: ResolvedShapeNode,
+  inStack: boolean,
+): number | undefined {
+  if (is_upright_plane(node)) return undefined
+  if (node.shape === 'plate') return (node.depth ?? SLAB_DROP) * UNIT
+  return is_thin_box_slab(node, inStack) ? SLAB_DROP * UNIT : undefined
+}
+
+function is_elevated_box(node: ResolvedShapeNode): boolean {
+  return (
+    node.shape === 'box' &&
+    (node.z !== undefined || is_raised_box_volume(node))
+  )
 }
 
 function is_iso_elevated_node(node: ResolvedNode): boolean {
-  if (node.nodeType !== 'shape') return false
-  return has_iso_slab(node)
+  if (node.nodeType !== 'shape' || is_upright_plane(node)) return false
+  return node.shape === 'plate' || is_elevated_box(node)
 }
 
 function infer_root_layout(
@@ -214,6 +239,7 @@ function record_iso_shape_bound(
   x: number,
   y: number,
   z: number,
+  inStack: boolean,
   acc: _IsoBounds,
 ): void {
   if (measured.node.nodeType !== 'shape') return
@@ -223,8 +249,8 @@ function record_iso_shape_bound(
     w: measured.w * UNIT,
     h: measured.h * UNIT,
   }
-  const drop = iso_slab_drop_px(measured.node) ?? 0
-  const lift = measured.node.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
+  const drop = iso_slab_drop_px(measured.node, inStack) ?? 0
+  const lift = iso_shape_lift_px(measured.node) ?? 0
   const depthPx = (measured.node.depth ?? 0) * UNIT
   const screen = isoScreenRectForPlane(
     rectPx,
@@ -244,17 +270,20 @@ function scan_iso_bounds(
   wx: number,
   wy: number,
   planeZ: number | undefined,
+  inStack: boolean,
   acc: _IsoBounds,
 ): void {
   const [x, y] = apply_nudge(wx, wy, measured.node.nudge)
   const z = resolve_node_z(measured.node, planeZ)
-  record_iso_shape_bound(measured, x, y, z, acc)
+  record_iso_shape_bound(measured, x, y, z, inStack, acc)
+  const childInStack = Boolean(measured.meta?.isoStack)
   for (const child of measured.children) {
     scan_iso_bounds(
       child.measured,
       x + child.x,
       y + child.y,
       child.z ?? z,
+      childInStack,
       acc,
     )
   }
@@ -276,7 +305,7 @@ function compute_iso_origin(
   if (analyzed.origin) return analyzed.origin
   if (!iso || !root) return [0, 0]
   const acc: _IsoBounds = { minX: Infinity, minY: Infinity }
-  scan_iso_bounds(root, 0, 0, undefined, acc)
+  scan_iso_bounds(root, 0, 0, undefined, false, acc)
   if (!Number.isFinite(acc.minX)) return [10, 2]
   const ox = Math.ceil((MARGIN - acc.minX) / UNIT)
   const oy = Math.ceil((MARGIN - acc.minY) / UNIT)
@@ -303,6 +332,7 @@ interface _PlaceFrame {
   readonly h?: number
   readonly z?: number
   readonly inIso: boolean
+  readonly inStack: boolean
   readonly ancestorIds: readonly string[]
 }
 
@@ -326,8 +356,6 @@ function common_part_fields(
   | 'border'
   | 'badge'
   | 'portLabels'
-  | 'shadow'
-  | 'chrome'
   | 'radius'
   | 'icon'
   | 'art'
@@ -350,8 +378,6 @@ function common_part_fields(
     ...optional('border', node.border),
     ...optional('badge', node.badge),
     ...optional('portLabels', node.portLabels),
-    ...optional('shadow', node.shadow),
-    ...optional('chrome', node.chrome),
     ...optional('radius', node.radius),
     ...optional('icon', node.icon),
     ...optional('art', node.art),
@@ -396,6 +422,7 @@ function build_shape_part(
   w: number,
   h: number,
   inIso: boolean,
+  inStack: boolean,
   z: number,
   origin: Point,
 ): PlannedPart {
@@ -406,7 +433,8 @@ function build_shape_part(
       w: w * UNIT,
       h: h * UNIT,
     }
-    const drop = iso_slab_drop_px(node)
+    const drop = iso_slab_drop_px(node, inStack)
+    const lift = iso_shape_lift_px(node)
     return {
       ...common_part_fields(node),
       ...shape_extra_fields(node),
@@ -417,6 +445,7 @@ function build_shape_part(
       plane: isoPlaneTransformFor(node.plane, rect, z, origin),
       z,
       ...optional('drop', drop),
+      ...optional('lift', lift),
     }
   }
   const rect: Rect = { x: px(x), y: px(y), w: w * UNIT, h: h * UNIT }
@@ -690,13 +719,14 @@ function emit_node_self(
   w: number,
   h: number,
   inIso: boolean,
+  inStack: boolean,
   z: number,
   ctx: _PlaceContext,
 ): void {
   const { node } = measured
   if (node.nodeType === 'shape') {
     ctx.parts.push(
-      build_shape_part(node, wx, wy, w, h, inIso, z, ctx.origin),
+      build_shape_part(node, wx, wy, w, h, inIso, inStack, z, ctx.origin),
     )
     return
   }
@@ -715,6 +745,7 @@ function place_children(
   childAnc: readonly string[],
   ctx: _PlaceContext,
 ): void {
+  const childInStack = Boolean(measured.meta?.isoStack)
   for (const child of measured.children) {
     place_node(
       child.measured,
@@ -725,6 +756,7 @@ function place_children(
         ...optional('h', child.h),
         z: child.z ?? z,
         inIso,
+        inStack: childInStack,
         ancestorIds: childAnc,
       },
       ctx,
@@ -745,7 +777,7 @@ function place_node(
   const z = resolve_node_z(node, frame.z)
 
   record_ancestors(node.scopedId, frame.ancestorIds, ctx)
-  emit_node_self(measured, wx, wy, w, h, inIso, z, ctx)
+  emit_node_self(measured, wx, wy, w, h, inIso, frame.inStack, z, ctx)
   const childAnc = next_ancestors(node, frame.ancestorIds)
   place_children(measured, wx, wy, z, inIso, childAnc, ctx)
 }
@@ -843,7 +875,11 @@ function place_scene_parts(
     ancestors: new Map(),
   }
   if (root) {
-    place_node(root, { x: 0, y: 0, inIso: iso, ancestorIds: [] }, ctx)
+    place_node(
+      root,
+      { x: 0, y: 0, inIso: iso, inStack: false, ancestorIds: [] },
+      ctx,
+    )
   }
   return ctx
 }

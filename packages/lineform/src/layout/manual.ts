@@ -11,20 +11,31 @@ import type {
   RelativeAnchor,
   ResolvedContainerNode,
   ResolvedNode,
+  ResolvedShapeNode,
 } from '#src/ir'
-import { optional, rectsOverlap } from '#src/route'
+import {
+  UNIT,
+  axisRailGeometry,
+  distance,
+  optional,
+  rectsOverlap,
+  resolveAxisKeyAlong,
+} from '#src/route'
 
 import { resolveAxisLocalAnchor } from './axis'
+import { snapHalf } from './measure'
 import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
 
 const DEFAULT_GAP = 2
+const AXIS_CARD_GAP = 1.5
+const MAX_AUTO_AXIS_LEN = 46
 
 interface _PlacedBox {
   readonly index: number
   readonly measured: MeasuredNode
-  readonly x: number
-  readonly y: number
+  x: number
+  y: number
 }
 
 function build_sibling_lookup(
@@ -354,10 +365,6 @@ function compute_child_position(
   return { x: 0, y: 0 }
 }
 
-function is_group_container(node: ResolvedNode): boolean {
-  return node.nodeType === 'container' && node.layout === 'group'
-}
-
 function nudged_rect(box: _PlacedBox): Rect {
   const dx = box.measured.node.nudge?.[0] ?? 0
   const dy = box.measured.node.nudge?.[1] ?? 0
@@ -376,7 +383,6 @@ function check_pair_overlap(
 ): void {
   const nodeA = a.measured.node
   const nodeB = b.measured.node
-  if (is_group_container(nodeA) || is_group_container(nodeB)) return
   if (!rectsOverlap(nudged_rect(a), nudged_rect(b), 0.01)) return
   diagnostics.push({
     code: 'LF3004',
@@ -475,21 +481,366 @@ function finalize_manual_node(
   }
 }
 
+interface _AxisAnchorEntry {
+  readonly childIdx: number
+  readonly side: string
+  readonly t: number
+  readonly span: number
+}
+
+function is_axis_node(node: ResolvedNode): node is ResolvedShapeNode {
+  return node.nodeType === 'shape' && node.shape === 'axis'
+}
+
+function vertical_side_target(
+  anchor: RelativeAnchor,
+): readonly [string, string] | undefined {
+  if (anchor.rightOf) return ['rightOf', anchor.rightOf]
+  return anchor.leftOf ? ['leftOf', anchor.leftOf] : undefined
+}
+
+function horizontal_side_target(
+  anchor: RelativeAnchor,
+): readonly [string, string] | undefined {
+  if (anchor.below) return ['below', anchor.below]
+  return anchor.above ? ['above', anchor.above] : undefined
+}
+
+function axis_anchor_side_target(
+  anchor: RelativeAnchor | undefined,
+  isVertical: boolean,
+): readonly [string, string] | undefined {
+  if (!anchor) return undefined
+  return isVertical
+    ? vertical_side_target(anchor)
+    : horizontal_side_target(anchor)
+}
+
+function child_matches_anchor_base(
+  node: ResolvedNode,
+  targetIdx: number,
+  lookup: ReadonlyMap<string, number>,
+  isVertical: boolean,
+): boolean {
+  const hit = axis_anchor_side_target(node.anchor, isVertical)
+  if (!hit) return false
+  return lookup.get(split_anchor_target(hit[1]).baseId) === targetIdx
+}
+
+function node_main_span(m: MeasuredNode, isVertical: boolean): number {
+  return isVertical ? m.h : m.w
+}
+
+function transitive_column_span(
+  cardIdx: number,
+  measured: readonly MeasuredNode[],
+  lookup: ReadonlyMap<string, number>,
+  isVertical: boolean,
+): number {
+  const card = measured[cardIdx]
+  if (!card) return 0
+  let maxSpan = node_main_span(card, isVertical)
+  for (const child of measured) {
+    if (
+      child_matches_anchor_base(child.node, cardIdx, lookup, isVertical)
+    ) {
+      maxSpan = Math.max(maxSpan, node_main_span(child, isVertical))
+    }
+  }
+  return maxSpan
+}
+
+function resolve_axis_anchor_key(
+  node: ResolvedNode,
+  axisIdx: number,
+  lookup: ReadonlyMap<string, number>,
+  isVertical: boolean,
+): readonly [string, string] | undefined {
+  const hit = axis_anchor_side_target(node.anchor, isVertical)
+  if (!hit) return undefined
+  const { baseId, key } = split_anchor_target(hit[1])
+  if (!key || lookup.get(baseId) !== axisIdx) return undefined
+  return [hit[0], key]
+}
+
+function resolve_entry_for_child(
+  childIdx: number,
+  axisIdx: number,
+  axisNode: ResolvedShapeNode,
+  measured: readonly MeasuredNode[],
+  lookup: ReadonlyMap<string, number>,
+  isVertical: boolean,
+): _AxisAnchorEntry | undefined {
+  const m = measured[childIdx]
+  if (!m || childIdx === axisIdx) return undefined
+  const matched = resolve_axis_anchor_key(
+    m.node,
+    axisIdx,
+    lookup,
+    isVertical,
+  )
+  if (!matched) return undefined
+  const t = resolveAxisKeyAlong(axisNode, matched[1])
+  if (t === undefined) return undefined
+  return {
+    childIdx,
+    side: matched[0],
+    t,
+    span: transitive_column_span(childIdx, measured, lookup, isVertical),
+  }
+}
+
+function group_entries_by_side(
+  axisIdx: number,
+  axisNode: ResolvedShapeNode,
+  measured: readonly MeasuredNode[],
+  lookup: ReadonlyMap<string, number>,
+  isVertical: boolean,
+): Map<string, _AxisAnchorEntry[]> {
+  const sides = new Map<string, _AxisAnchorEntry[]>()
+  for (let i = 0; i < measured.length; i += 1) {
+    const entry = resolve_entry_for_child(
+      i,
+      axisIdx,
+      axisNode,
+      measured,
+      lookup,
+      isVertical,
+    )
+    if (!entry) continue
+    const list = sides.get(entry.side) ?? []
+    list.push(entry)
+    sides.set(entry.side, list)
+  }
+  return sides
+}
+
+function pair_required_span(
+  a: _AxisAnchorEntry,
+  b: _AxisAnchorEntry,
+): number {
+  const dt = b.t - a.t
+  if (dt <= 1e-4) return 0
+  return ((a.span + b.span) / 2 + AXIS_CARD_GAP) / dt
+}
+
+function required_span_for_side(
+  entries: readonly _AxisAnchorEntry[],
+): number {
+  if (entries.length < 2) return 0
+  const sorted = [...entries].sort((a, b) => a.t - b.t)
+  let maxSpan = 0
+  for (let i = 0; i < sorted.length - 1; i += 1) {
+    maxSpan = Math.max(
+      maxSpan,
+      pair_required_span(sorted[i]!, sorted[i + 1]!),
+    )
+  }
+  return maxSpan
+}
+
+function axis_rail_overhead_u(
+  axisNode: ResolvedShapeNode,
+  measured: MeasuredNode,
+  isVertical: boolean,
+): number {
+  const geom = axisRailGeometry(axisNode, {
+    x: 0,
+    y: 0,
+    w: measured.w * UNIT,
+    h: measured.h * UNIT,
+  })
+  const tickSpanU = distance(geom.tickStart, geom.tickEnd) / UNIT
+  const currLen = node_main_span(measured, isVertical)
+  return Math.max(0, currLen - tickSpanU)
+}
+
+function required_axis_length(
+  axisIdx: number,
+  axisNode: ResolvedShapeNode,
+  measured: readonly MeasuredNode[],
+  lookup: ReadonlyMap<string, number>,
+): number {
+  const isVertical = axisNode.dir === 'tb'
+  const sides = group_entries_by_side(
+    axisIdx,
+    axisNode,
+    measured,
+    lookup,
+    isVertical,
+  )
+  let maxTickSpan = 0
+  for (const list of sides.values()) {
+    maxTickSpan = Math.max(maxTickSpan, required_span_for_side(list))
+  }
+  if (maxTickSpan <= 0) return 0
+  const overhead = axis_rail_overhead_u(
+    axisNode,
+    measured[axisIdx]!,
+    isVertical,
+  )
+  return Math.min(MAX_AUTO_AXIS_LEN, snapHalf(maxTickSpan + overhead))
+}
+
+function resize_axis_measured(
+  m: MeasuredNode,
+  nextLen: number,
+  isVertical: boolean,
+): MeasuredNode {
+  if (nextLen <= node_main_span(m, isVertical)) return m
+  return isVertical ? { ...m, h: nextLen } : { ...m, w: nextLen }
+}
+
+function expand_axes_for_anchors(
+  measured: readonly MeasuredNode[],
+  lookup: ReadonlyMap<string, number>,
+): MeasuredNode[] {
+  return measured.map((m, idx) => {
+    if (!is_axis_node(m.node) || m.node.size) return m
+    const req = required_axis_length(idx, m.node, measured, lookup)
+    return resize_axis_measured(m, req, m.node.dir === 'tb')
+  })
+}
+
+function nudge_box_axis(
+  box: _PlacedBox,
+  delta: number,
+  isVertical: boolean,
+): void {
+  if (isVertical) box.y += delta
+  else box.x += delta
+}
+
+function nudge_dependent_box(
+  box: _PlacedBox,
+  targetIdx: number,
+  delta: number,
+  isVertical: boolean,
+  lookup: ReadonlyMap<string, number>,
+): void {
+  if (box.index === targetIdx) return
+  if (
+    child_matches_anchor_base(
+      box.measured.node,
+      targetIdx,
+      lookup,
+      isVertical,
+    )
+  ) {
+    nudge_box_axis(box, delta, isVertical)
+  }
+}
+
+function shift_box_and_dependents(
+  targetIdx: number,
+  delta: number,
+  isVertical: boolean,
+  boxes: readonly _PlacedBox[],
+  lookup: ReadonlyMap<string, number>,
+): void {
+  const target = boxes[targetIdx]
+  if (!target || Math.abs(delta) < 1e-4) return
+  nudge_box_axis(target, delta, isVertical)
+  for (const box of boxes) {
+    nudge_dependent_box(box, targetIdx, delta, isVertical, lookup)
+  }
+}
+
+function box_foot_start(
+  boxes: readonly _PlacedBox[],
+  entry: _AxisAnchorEntry,
+  isVertical: boolean,
+): number {
+  const box = boxes[entry.childIdx]!
+  const base = isVertical ? box.y : box.x
+  const own = node_main_span(box.measured, isVertical)
+  return base + (own - entry.span) / 2
+}
+
+function compute_relax_deltas(
+  sorted: readonly _AxisAnchorEntry[],
+  isVertical: boolean,
+  boxes: readonly _PlacedBox[],
+): { readonly deltas: Map<number, number>; readonly endCoord: number } {
+  const deltas = new Map<number, number>()
+  let prevEnd =
+    box_foot_start(boxes, sorted[0]!, isVertical) + sorted[0]!.span
+  for (let i = 1; i < sorted.length; i += 1) {
+    const curr = sorted[i]!
+    const currStart = box_foot_start(boxes, curr, isVertical)
+    const push = Math.max(0, prevEnd + AXIS_CARD_GAP - currStart)
+    if (push > 0) deltas.set(curr.childIdx, push)
+    prevEnd = currStart + push + curr.span
+  }
+  return { deltas, endCoord: prevEnd }
+}
+
+function relax_side_bucket(
+  entries: readonly _AxisAnchorEntry[],
+  isVertical: boolean,
+  boxes: readonly _PlacedBox[],
+  lookup: ReadonlyMap<string, number>,
+): void {
+  if (entries.length < 2) return
+  const sorted = [...entries].sort((a, b) => a.t - b.t)
+  const firstStart = box_foot_start(boxes, sorted[0]!, isVertical)
+  const last = sorted.at(-1)!
+  const origCenter =
+    (firstStart + box_foot_start(boxes, last, isVertical) + last.span) / 2
+  const { deltas, endCoord } = compute_relax_deltas(
+    sorted,
+    isVertical,
+    boxes,
+  )
+  if (deltas.size === 0) return
+  const recenter = origCenter - (firstStart + endCoord) / 2
+  for (const e of sorted) {
+    const total = (deltas.get(e.childIdx) ?? 0) + recenter
+    shift_box_and_dependents(e.childIdx, total, isVertical, boxes, lookup)
+  }
+}
+
+function relax_axis_anchored_siblings(
+  measured: readonly MeasuredNode[],
+  boxes: readonly _PlacedBox[],
+  lookup: ReadonlyMap<string, number>,
+): void {
+  for (let i = 0; i < measured.length; i += 1) {
+    const m = measured[i]
+    if (!m || !is_axis_node(m.node)) continue
+    const isVertical = m.node.dir === 'tb'
+    const sides = group_entries_by_side(
+      i,
+      m.node,
+      measured,
+      lookup,
+      isVertical,
+    )
+    for (const list of sides.values()) {
+      relax_side_bucket(list, isVertical, boxes, lookup)
+    }
+  }
+}
+
 /**
  * Measures a `manual` container, resolving explicit `at` positions and
- * topological relative anchors, normalizing local coordinates when nested,
- * and emitting `LF3004` warnings when non-group siblings overlap.
+ * topological relative anchors, auto-expanding calibrated axes to clear
+ * anchored cards, normalizing local coordinates when nested, and emitting
+ * `LF3004` warnings when siblings overlap.
  */
 export function measureManual(
   node: ResolvedContainerNode,
   ctx: MeasureContext,
   isRoot = false,
 ): MeasuredNode {
-  const measured = node.children.map((child) => ctx.measure(child, false))
-  if (measured.length === 0) {
+  const rawMeasured = node.children.map((child) =>
+    ctx.measure(child, false),
+  )
+  if (rawMeasured.length === 0) {
     return { node, w: 0, h: 0, children: [] }
   }
   const lookup = build_sibling_lookup(node.children)
+  const measured = expand_axes_for_anchors(rawMeasured, lookup)
   const order = topo_sort_children(node.children, lookup)
   const gaps: _AnchorGaps = {
     horiz: buildLabeledPairGaps(node.children, ctx.wires, true),
@@ -502,6 +853,7 @@ export function measureManual(
     lookup,
     gaps,
   )
+  relax_axis_anchored_siblings(measured, boxes, lookup)
   detect_manual_overlaps(boxes, ctx.diagnostics)
   return finalize_manual_node(node, boxes, isRoot)
 }

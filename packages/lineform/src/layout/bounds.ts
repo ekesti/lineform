@@ -103,27 +103,6 @@ function include_rect(bounds: _BoxBounds, rect: Rect): void {
 }
 
 const GROUP_BADGE_OVERHANG = 8
-const PLAN_SHADOW_PAD = 10
-const ISO_SHADOW_PAD = 12
-
-function include_part_shadow(
-  bounds: _BoxBounds,
-  part: PlannedPart,
-  rect: Rect,
-): void {
-  if (part.shadow !== 'dots' && part.shadow !== 'soft') return
-  if (part.plane) {
-    include_point(bounds, [
-      rect.x + rect.w,
-      rect.y + rect.h + ISO_SHADOW_PAD,
-    ])
-    return
-  }
-  include_point(bounds, [
-    rect.x + rect.w + PLAN_SHADOW_PAD,
-    rect.y + rect.h + PLAN_SHADOW_PAD,
-  ])
-}
 
 function include_part_axis(bounds: _BoxBounds, part: PlannedPart): void {
   if (!part.axis || part.plane) return
@@ -146,7 +125,6 @@ function include_part_extras(
   if (part.textFit?.external) {
     include_rect(bounds, part.textFit.external.rect)
   }
-  include_part_shadow(bounds, part, rect)
   include_part_axis(bounds, part)
 }
 

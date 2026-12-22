@@ -28,6 +28,7 @@ import {
   segmentIntersectsRect,
 } from '#src/route'
 import type { SceneObstacles } from '#src/route'
+import { isIsoSlabLabelPart } from '#src/route/riser'
 
 const DEFAULT_FONT_SIZE = 13.5
 const COMPACT_SINGLE_SIZES: readonly number[] = [12, 11.5, 11, 10.5]
@@ -49,7 +50,7 @@ function is_small_state_circle(part: PlannedPart): boolean {
 }
 
 function should_fit_part(part: PlannedPart): boolean {
-  if (!part.label || part.plane || part.isGroup) return false
+  if (!part.label || part.isGroup) return false
   if (SKIP_SHAPES.has(part.shape)) return false
   return !is_small_state_circle(part)
 }
@@ -77,19 +78,31 @@ const SHAPE_INNER_SIZERS: Readonly<
   }),
 }
 
-function inner_box_for_part(part: PlannedPart): _InnerSize {
+function base_inner_size(part: PlannedPart, isoSlab: boolean): _InnerSize {
+  if (isoSlab) {
+    return {
+      w: Math.max(12, part.rect.w - 22),
+      h: Math.max(14, part.sub ? 30 : 18),
+    }
+  }
   const fn = SHAPE_INNER_SIZERS[part.shape]
-  const base = fn
+  return fn
     ? fn(part.rect)
     : {
-        w: Math.max(8, part.rect.w - 10),
-        h: Math.max(10, part.rect.h - 4),
+        w: Math.max(8, part.rect.w - 12),
+        h: Math.max(10, part.rect.h - 6),
       }
-  const iconPad = part.icon ? 22 : 0
-  const chromePad = part.chrome === 'window' ? 22 : 0
+}
+
+function inner_box_for_part(
+  part: PlannedPart,
+  isoSlab: boolean,
+): _InnerSize {
+  const base = base_inner_size(part, isoSlab)
+  const iconPad = part.icon ? (isoSlab ? 20 : 24) : 0
   return {
     w: Math.max(8, base.w - iconPad),
-    h: Math.max(10, base.h - chromePad),
+    h: base.h,
   }
 }
 
@@ -132,10 +145,11 @@ function step_greedy_word(
   word: string,
   fontSize: number,
   innerW: number,
+  mono: boolean,
 ): string {
   if (!curr) return word
   const joined = `${curr} ${word}`
-  if (text_line_px(joined, fontSize) <= innerW) return joined
+  if (text_line_px(joined, fontSize, mono) <= innerW) return joined
   lines.push(curr)
   return word
 }
@@ -144,12 +158,13 @@ function greedy_wrap_words(
   words: readonly string[],
   fontSize: number,
   innerW: number,
+  mono: boolean,
 ): string[] | undefined {
   const lines: string[] = []
   let curr = ''
   for (const word of words) {
-    if (text_line_px(word, fontSize) > innerW) return undefined
-    curr = step_greedy_word(lines, curr, word, fontSize, innerW)
+    if (text_line_px(word, fontSize, mono) > innerW) return undefined
+    curr = step_greedy_word(lines, curr, word, fontSize, innerW, mono)
   }
   if (curr) lines.push(curr)
   return lines
@@ -159,13 +174,17 @@ function balanced_two_line_split(
   words: readonly string[],
   fontSize: number,
   innerW: number,
+  mono: boolean,
 ): readonly string[] | undefined {
   let bestPair: readonly [string, string] | undefined
   let bestMax = Infinity
   for (let i = 1; i < words.length; i += 1) {
     const a = words.slice(0, i).join(' ')
     const b = words.slice(i).join(' ')
-    const w = Math.max(text_line_px(a, fontSize), text_line_px(b, fontSize))
+    const w = Math.max(
+      text_line_px(a, fontSize, mono),
+      text_line_px(b, fontSize, mono),
+    )
     if (w <= innerW && w < bestMax) {
       bestMax = w
       bestPair = [a, b]
@@ -179,11 +198,12 @@ function wrap_at_font_size(
   fontSize: number,
   innerW: number,
   maxLines: number,
+  mono: boolean,
 ): readonly string[] | undefined {
-  const pair = balanced_two_line_split(words, fontSize, innerW)
+  const pair = balanced_two_line_split(words, fontSize, innerW, mono)
   if (pair) return pair
   if (maxLines < 3) return undefined
-  const wrapped = greedy_wrap_words(words, fontSize, innerW)
+  const wrapped = greedy_wrap_words(words, fontSize, innerW, mono)
   return wrapped && wrapped.length <= maxLines ? wrapped : undefined
 }
 
@@ -192,11 +212,12 @@ function try_wrap_at_size(
   fontSize: number,
   innerW: number,
   availH: number,
+  mono: boolean,
 ): PlannedPartTextFit | undefined {
   const lineHeight = Math.round(fontSize * 1.15)
   const maxLines = Math.floor((availH + 2) / lineHeight)
   if (maxLines < 2) return undefined
-  const lines = wrap_at_font_size(words, fontSize, innerW, maxLines)
+  const lines = wrap_at_font_size(words, fontSize, innerW, maxLines, mono)
   return lines ? { labelLines: lines, fontSize, lineHeight } : undefined
 }
 
@@ -205,12 +226,13 @@ function try_word_wrap(
   hasNote: boolean,
   innerW: number,
   innerH: number,
+  mono: boolean,
 ): PlannedPartTextFit | undefined {
   const words = label.trim().split(/\s+/)
   if (words.length < 2) return undefined
   const availH = hasNote ? innerH - 13 : innerH
   for (const fontSize of WRAP_FONT_SIZES) {
-    const fit = try_wrap_at_size(words, fontSize, innerW, availH)
+    const fit = try_wrap_at_size(words, fontSize, innerW, availH, mono)
     if (fit) return fit
   }
   return undefined
@@ -326,6 +348,24 @@ function collect_external_box_obstacles(
   return out
 }
 
+function try_inline_fit(
+  part: PlannedPart,
+  inner: _InnerSize,
+  isoSlab: boolean,
+): PlannedPartTextFit | undefined {
+  const label = part.label ?? ''
+  const mono = Boolean(part.mono)
+  const compact = try_compact_single_line(label.split('\n'), inner.w, mono)
+  if (compact) return compact
+  return isoSlab
+    ? undefined
+    : try_word_wrap(label, Boolean(part.sub), inner.w, inner.h, mono)
+}
+
+function can_place_external(part: PlannedPart): boolean {
+  return !part.plane && is_timeline_span_shape(part.shape)
+}
+
 function fit_overflowing_part(
   part: PlannedPart,
   partIndex: number,
@@ -333,14 +373,11 @@ function fit_overflowing_part(
   inner: _InnerSize,
   obs: SceneObstacles,
   placedExternals: Rect[],
+  isoSlab: boolean,
 ): PlannedPartTextFit {
-  const label = part.label ?? ''
-  const mono = Boolean(part.mono)
-  const compact = try_compact_single_line(label.split('\n'), inner.w, mono)
-  if (compact) return compact
-  const wrapped = try_word_wrap(label, Boolean(part.sub), inner.w, inner.h)
-  if (wrapped) return wrapped
-  if (is_timeline_span_shape(part.shape)) {
+  const inline = try_inline_fit(part, inner, isoSlab)
+  if (inline) return inline
+  if (can_place_external(part)) {
     const boxObs = collect_external_box_obstacles(
       partIndex,
       parts,
@@ -362,7 +399,8 @@ function compute_part_text_fit(
   placedExternals: Rect[],
 ): PlannedPartTextFit | undefined {
   if (!should_fit_part(part) || !part.label) return undefined
-  const inner = inner_box_for_part(part)
+  const isoSlab = isIsoSlabLabelPart(part, parts)
+  const inner = inner_box_for_part(part, isoSlab)
   if (
     widest_line_px(
       part.label.split('\n'),
@@ -379,6 +417,7 @@ function compute_part_text_fit(
     inner,
     obs,
     placedExternals,
+    isoSlab,
   )
 }
 

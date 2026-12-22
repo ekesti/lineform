@@ -10,7 +10,7 @@ import type {
   ResolvedShapeNode,
   ShapeKind,
 } from '#src/ir'
-import { MARGIN, UNIT, badgeWidthPx } from '#src/route'
+import { MARGIN, UNIT, badgeWidthPx, estimateTextWidthPx } from '#src/route'
 
 import { measureAxisSize } from './axis'
 import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
@@ -21,8 +21,8 @@ const NOTE_CHAR_WIDTH = 0.34
 const FIELD_CHAR_WIDTH = 0.42
 const PORT_SPACING = 0.8
 const HREF_EXTRA_W = 0.6
-const ICON_EXTRA_W = 1.2
-const WINDOW_CHROME_H = 1.1
+const ICON_EXTRA_W = 1.4
+const ISO_EXTRA_PAD_W = 0.5
 const DIVIDER_EXTRA_H = 0.35
 const CARDS_STACK_PAD = 0.4
 
@@ -122,19 +122,47 @@ function icon_extra_width(node: ResolvedShapeNode): number {
   return node.icon && node.label ? ICON_EXTRA_W : 0
 }
 
-function chrome_extra_height(node: ResolvedShapeNode): number {
-  return node.chrome === 'window' ? WINDOW_CHROME_H : 0
-}
-
 function divider_extra_height(node: ResolvedShapeNode): number {
   return node.divider && node.label && node.sub ? DIVIDER_EXTRA_H : 0
 }
 
-function text_width_for_node(node: ResolvedShapeNode): number {
+function max_line_px_u(
+  text: string | undefined,
+  fontSize: number,
+  mono: boolean,
+  scale: number,
+): number {
+  if (!text) return 0
+  let maxPx = 0
+  for (const line of text.split('\n')) {
+    maxPx = Math.max(
+      maxPx,
+      estimateTextWidthPx(line, fontSize, mono) * scale,
+    )
+  }
+  return maxPx / UNIT
+}
+
+function label_width_u(node: ResolvedShapeNode): number {
   const charW = node.mono ? MONO_CHAR_WIDTH : CHAR_WIDTH
-  const labelW = estimateTextWidth(node.label, charW)
-  const noteW = estimateTextWidth(node.sub, NOTE_CHAR_WIDTH)
-  return Math.max(labelW, noteW) + icon_extra_width(node)
+  return Math.max(
+    estimateTextWidth(node.label, charW),
+    max_line_px_u(node.label, 13.5, Boolean(node.mono), 1.1),
+  )
+}
+
+function note_width_u(node: ResolvedShapeNode): number {
+  return Math.max(
+    estimateTextWidth(node.sub, NOTE_CHAR_WIDTH),
+    max_line_px_u(node.sub, 11, false, 1.08),
+  )
+}
+
+function text_width_for_node(node: ResolvedShapeNode): number {
+  return Math.max(
+    label_width_u(node) + icon_extra_width(node),
+    note_width_u(node),
+  )
 }
 
 function is_compact_state_circle(node: ResolvedShapeNode): boolean {
@@ -240,17 +268,25 @@ function measure_packet_size(node: ResolvedShapeNode): Point {
   return [w, baseH]
 }
 
+function iso_face_pad(node: ResolvedShapeNode): number {
+  const hasIsoMeta =
+    node.plane !== undefined ||
+    node.depth !== undefined ||
+    node.wall !== undefined
+  return hasIsoMeta ? ISO_EXTRA_PAD_W : 0
+}
+
 function measure_standard_shape(node: ResolvedShapeNode): Point {
   const metric = SHAPE_METRICS[node.shape]
   const textW = text_width_for_node(node) + href_pad(node)
   const [portW, portH] = port_min_size(node.ports)
-  const lines = line_count(node.label)
-  const extraLinesH = Math.max(0, lines - 1) * 0.75
+  const extraLinesH = Math.max(0, line_count(node.label) - 1) * 0.75
   const noteH = node.sub ? metric.noteExtraH : 0
-  const decoH = chrome_extra_height(node) + divider_extra_height(node)
+  const decoH = divider_extra_height(node)
   const cardsPad = node.shape === 'cards' ? CARDS_STACK_PAD : 0
   const w = snapHalf(
-    Math.max(metric.minW, textW + metric.padX, portW) + cardsPad,
+    Math.max(metric.minW, textW + metric.padX + iso_face_pad(node), portW) +
+      cardsPad,
   )
   const h = snapHalf(
     Math.max(metric.minH + extraLinesH + noteH + decoH, portH) + cardsPad,
@@ -315,19 +351,22 @@ function measure_composite_plate(
 ): MeasuredNode {
   const pad = 1
   const titleRoom = (node.label ? 1.25 : 0) + (node.sub ? 0.5 : 0)
-  const padTop = pad + chrome_extra_height(node)
+  const padTop = pad
   const padBottom = pad + titleRoom
   const { children, contentW, contentH } = measure_plate_children(node, ctx)
-  const minW = Math.max(6, estimateTextWidth(node.label) + 2)
-  const autoW = snapHalf(Math.max(minW, contentW + pad * 2))
-  const autoH = snapHalf(Math.max(6, contentH + padTop + padBottom))
-  const w = node.size ? node.size[0] : autoW
-  const h = node.size ? node.size[1] : autoH
+  const fitW = snapHalf(contentW + pad * 2)
+  const fitH = snapHalf(contentH + padTop + padBottom)
+  const minW = Math.max(6, label_width_u(node) + icon_extra_width(node) + 2)
+  const autoW = snapHalf(Math.max(minW, fitW))
+  const autoH = snapHalf(Math.max(6, fitH))
+  const w = node.size ? Math.max(node.size[0], fitW) : autoW
+  const h = node.size ? Math.max(node.size[1], fitH) : autoH
+  const offsetX = Math.max(pad, (w - contentW) / 2)
   return {
     node,
     w,
     h,
-    children: offset_plate_children(children, pad, padTop),
+    children: offset_plate_children(children, offsetX, padTop),
   }
 }
 
