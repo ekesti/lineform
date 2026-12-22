@@ -3,6 +3,7 @@
  * compiler and direct TypeScript / JSON / TOML consumers.
  */
 
+import type { SymbolDef } from './assets'
 import type { ColorValue } from './color'
 import type { Span } from './span'
 
@@ -14,13 +15,49 @@ export type Variant = 'draft' | 'sketch' | 'technical' | 'minimal'
 
 export type Projection = 'plan' | 'iso'
 
-export type Fill = 'none' | 'hatch' | 'dots' | 'grid' | 'solid' | 'accent'
+export type Fill =
+  | 'none'
+  | 'hatch'
+  | 'dots'
+  | 'grid'
+  | 'solid'
+  | 'accent'
+  | 'lines'
 
 export type WireCurve = 'ortho' | 'smooth'
 
 export type StateKind = 'initial' | 'terminal'
 
 export type SequenceFrameKind = 'alt' | 'loop' | 'opt'
+
+export type GridMode = 'plan' | 'iso' | 'none'
+
+/**
+ * Top-level background paper grid directive (`@grid plan | iso | none
+ * [dashed]`).
+ */
+export interface GridSpec {
+  readonly mode: GridMode
+  readonly dashed?: boolean
+}
+
+export type IsoPlane = 'xy' | 'xz' | 'yz'
+
+export type WallStyle = 'solid' | 'dots' | 'layered'
+
+export type ShadowStyle = 'none' | 'dots' | 'soft'
+
+export type ChromeStyle = 'none' | 'window'
+
+export type RadiusStyle = 'default' | 'sharp' | 'pill' | number
+
+export type AxisDir = 'lr' | 'tb'
+
+export type AxisTickValue = number | string
+
+export type WireMidMarker = 'dot' | 'chevron'
+
+export type WireEndMarker = 'none' | 'arrow' | 'dot'
 
 export type ShapeKind =
   | 'box'
@@ -36,6 +73,7 @@ export type ShapeKind =
   | 'cards'
   | 'record'
   | 'packet'
+  | 'axis'
 
 export type LayoutKind =
   | 'row'
@@ -55,7 +93,7 @@ export type Justify = 'start' | 'center' | 'end' | 'between'
 
 export type AutoDir = 'lr' | 'tb' | 'rl' | 'bt'
 
-export type WireStyle = 'line' | 'dashed' | 'signal'
+export type WireStyle = 'line' | 'dashed' | 'dotted' | 'signal'
 
 export type ArrowKind = 'end' | 'start' | 'both' | 'none'
 
@@ -129,6 +167,16 @@ export interface StylePresetSpec {
   readonly padding?: number
   readonly layer?: string
   readonly portLabels?: boolean
+  readonly depth?: number
+  readonly wall?: WallStyle
+  readonly shadow?: ShadowStyle
+  readonly chrome?: ChromeStyle
+  readonly mono?: boolean
+  readonly radius?: RadiusStyle
+  readonly divider?: boolean
+  readonly mid?: WireMidMarker
+  readonly start?: WireEndMarker
+  readonly end?: WireEndMarker
   readonly span?: Span
 }
 
@@ -206,6 +254,11 @@ export interface NodeCommonSpec {
   readonly border?: GroupBorder
   readonly portLabels?: boolean
   readonly ports?: readonly PortSpec[]
+  readonly shadow?: ShadowStyle
+  readonly chrome?: ChromeStyle
+  readonly radius?: RadiusStyle
+  readonly icon?: string
+  readonly art?: string
   readonly span?: Span
 }
 
@@ -223,13 +276,71 @@ export interface ShapeNodeSpec extends NodeCommonSpec {
    */
   readonly z?: number
   /**
-   * Start coordinate along a timeline lane (`bar` or `region` shape).
+   * Isometric orientation plane (`xy` floor, `xz` front-left wall, or `yz`
+   * front-right wall) on `plate` and `box` shapes.
+   */
+  readonly plane?: IsoPlane
+  /**
+   * Custom extrusion height in grid units on isometric `plate` and `box`
+   * shapes.
+   */
+  readonly depth?: number
+  /**
+   * Extrusion side-wall finish (`solid`, `dots`, or `layered`) on isometric
+   * `plate` and `box` shapes.
+   */
+  readonly wall?: WallStyle
+  /**
+   * Renders the primary label in a monospace font family.
+   */
+  readonly mono?: boolean
+  /**
+   * Renders a hairline rule separating `label` and `sub` on `box`, `plate`,
+   * and `cards` shapes.
+   */
+  readonly divider?: boolean
+  /**
+   * Start coordinate along a timeline lane (`bar` or `region`) or
+   * calibrated `axis`.
    */
   readonly from?: number
   /**
-   * End coordinate along a timeline lane (`bar` or `region` shape).
+   * End coordinate along a timeline lane (`bar` or `region`) or calibrated
+   * `axis`.
    */
   readonly to?: number
+  /**
+   * Tick increment on a calibrated `axis` shape.
+   */
+  readonly step?: number
+  /**
+   * Explicit tick values on a calibrated `axis` shape.
+   */
+  readonly ticks?: readonly AxisTickValue[]
+  /**
+   * Explicit tick labels on a calibrated `axis` shape.
+   */
+  readonly labels?: readonly string[]
+  /**
+   * Discrete labeled stops on an `axis` shape.
+   */
+  readonly stops?: readonly string[]
+  /**
+   * Optional unit caption on a calibrated `axis` shape (e.g. `"UTC"`).
+   */
+  readonly unit?: string
+  /**
+   * Orientation direction (`lr` or `tb`) on an `axis` shape.
+   */
+  readonly dir?: AxisDir
+  /**
+   * Arrowhead style (`none`, `end`, `start`, or `both`) on an `axis` shape.
+   */
+  readonly arrow?: ArrowKind
+  /**
+   * Explicit rail length in grid units on an `axis` shape.
+   */
+  readonly length?: number
   /**
    * Optional subset of lane IDs spanned by a `region` inside a `lanes`
    * container.
@@ -333,6 +444,9 @@ export interface WireSpec {
   readonly style?: WireStyle
   readonly curve?: WireCurve
   readonly arrow?: ArrowKind
+  readonly mid?: WireMidMarker
+  readonly start?: WireEndMarker
+  readonly end?: WireEndMarker
   readonly label?: string
   readonly via?: readonly Point[]
   /**
@@ -427,10 +541,12 @@ export interface LineformSpec {
   readonly theme?: string
   readonly accent?: ColorValue
   readonly projection?: Projection
+  readonly grid?: GridSpec
   readonly canvas?: Point
   readonly origin?: Point
   readonly seed?: number
   readonly portLabels?: boolean
+  readonly symbols?: Readonly<Record<string, SymbolDef>>
   readonly styles?: readonly StylePresetSpec[]
   readonly nodes: readonly NodeSpec[]
   readonly wires?: readonly WireSpec[]

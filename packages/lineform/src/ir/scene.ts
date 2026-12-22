@@ -3,6 +3,7 @@
  * (`LineformAnalysis`), and laid-out/routed scene (`LineformScene`).
  */
 
+import type { SymbolDef } from './assets'
 import type { ColorValue } from './color'
 import type { Diagnostic } from './diagnostics'
 import type { Span } from './span'
@@ -10,23 +11,33 @@ import type {
   Align,
   ArrowKind,
   AutoDir,
-  LineformSpec,
+  AxisDir,
+  AxisTickValue,
+  ChromeStyle,
   FieldEntry,
   Fill,
+  GridSpec,
   GroupBorder,
+  IsoPlane,
   Justify,
   LayoutKind,
+  LineformSpec,
   MarkKind,
   NoteSide,
   Point,
   Projection,
+  RadiusStyle,
   RelativeAnchor,
   SequenceFrameKind,
+  ShadowStyle,
   ShapeKind,
   Side,
   StateKind,
   Variant,
+  WallStyle,
   WireCurve,
+  WireEndMarker,
+  WireMidMarker,
   WireStyle,
 } from './spec'
 
@@ -61,6 +72,8 @@ export interface LineformAnalysis {
   readonly usedMarkers: readonly MarkerKind[]
   readonly usedShapes: readonly ShapeKind[]
   readonly usedColors: readonly ColorValue[]
+  readonly usedIcons?: readonly string[]
+  readonly usedArt?: readonly string[]
   readonly hasSequence: boolean
   readonly hasSmoothCurves: boolean
   readonly nodeCount: number
@@ -119,6 +132,11 @@ export interface ResolvedNodeCommon {
   readonly border?: GroupBorder
   readonly portLabels?: boolean
   readonly ports: readonly ResolvedPortSpec[]
+  readonly shadow?: ShadowStyle
+  readonly chrome?: ChromeStyle
+  readonly radius?: RadiusStyle
+  readonly icon?: string
+  readonly art?: string
   readonly span?: Span
 }
 
@@ -129,8 +147,21 @@ export interface ResolvedShapeNode extends ResolvedNodeCommon {
   readonly nodeType: 'shape'
   readonly shape: ShapeKind
   readonly z?: number
+  readonly plane?: IsoPlane
+  readonly depth?: number
+  readonly wall?: WallStyle
+  readonly mono?: boolean
+  readonly divider?: boolean
   readonly from?: number
   readonly to?: number
+  readonly step?: number
+  readonly ticks?: readonly AxisTickValue[]
+  readonly labels?: readonly string[]
+  readonly stops?: readonly string[]
+  readonly unit?: string
+  readonly dir?: AxisDir
+  readonly arrow?: ArrowKind
+  readonly length?: number
   readonly lanes?: readonly string[]
   readonly state?: StateKind
   readonly parsedFields?: readonly FieldEntry[]
@@ -213,6 +244,9 @@ export interface ResolvedWire {
   readonly style: WireStyle
   readonly curve?: WireCurve
   readonly arrow: ArrowKind
+  readonly mid?: WireMidMarker
+  readonly start?: WireEndMarker
+  readonly end?: WireEndMarker
   readonly label?: string
   readonly via?: readonly Point[]
   readonly at?: Point
@@ -303,12 +337,14 @@ export interface AnalyzedLineform {
   readonly theme?: string
   readonly accent?: ColorValue
   readonly projection: Projection
+  readonly grid?: GridSpec
   readonly seed: number
   readonly title?: string
   readonly caption?: string
   readonly canvas?: Point
   readonly origin?: Point
   readonly portLabels?: boolean
+  readonly symbols?: Readonly<Record<string, SymbolDef>>
   readonly nodes: readonly ResolvedNode[]
   readonly nodeIndex: ReadonlyMap<string, ResolvedNode>
   readonly shortIdIndex: ReadonlyMap<string, readonly string[]>
@@ -356,6 +392,30 @@ export interface PlannedPartTextFit {
 }
 
 /**
+ * A single calibrated tick or discrete stop along a laid-out `axis` part.
+ */
+export interface PlannedAxisTick {
+  readonly key: string
+  readonly at: Point
+  readonly along: number
+  readonly value?: number
+  readonly label?: string
+}
+
+/**
+ * Planned geometry and calibration metadata for a laid-out `axis` shape.
+ */
+export interface PlannedAxis {
+  readonly dir: AxisDir
+  readonly start: Point
+  readonly end: Point
+  readonly arrow: ArrowKind
+  readonly ticks: readonly PlannedAxisTick[]
+  readonly unit?: string
+  readonly discrete?: boolean
+}
+
+/**
  * Laid-out visual part or group frame ready for rendering.
  */
 export interface PlannedPart {
@@ -384,6 +444,52 @@ export interface PlannedPart {
    */
   readonly plane?: string
   /**
+   * Isometric only: semantic orientation of the part (`xy`, `xz`, or `yz`).
+   */
+  readonly planeOrientation?: IsoPlane
+  /**
+   * Isometric only: custom extrusion height in grid units.
+   */
+  readonly depth?: number
+  /**
+   * Isometric only: extrusion wall finish (`solid`, `dots`, or `layered`).
+   */
+  readonly wall?: WallStyle
+  /**
+   * Elevation drop shadow style (`none`, `dots`, or `soft`).
+   */
+  readonly shadow?: ShadowStyle
+  /**
+   * Container/shape titlebar chrome (`none` or `window`).
+   */
+  readonly chrome?: ChromeStyle
+  /**
+   * Renders the primary label in a monospace font family.
+   */
+  readonly mono?: boolean
+  /**
+   * Corner radius preset (`default`, `sharp`, `pill`) or explicit px value.
+   */
+  readonly radius?: RadiusStyle
+  /**
+   * Renders a hairline rule separating `label` and `sub`.
+   */
+  readonly divider?: boolean
+  /**
+   * Pluggable compact glyph key resolved via host `icons` or `@symbol`.
+   */
+  readonly icon?: string
+  /**
+   * Pluggable full-interior SVG artwork key resolved via host `art` or
+   * `@symbol`.
+   */
+  readonly art?: string
+  /**
+   * Calibrated 1D axis rail, ticks/stops, arrow, and unit metadata for
+   * `axis` shapes.
+   */
+  readonly axis?: PlannedAxis
+  /**
    * Isometric only: slab thickness beneath the top face, in SVG pixels.
    */
   readonly drop?: number
@@ -407,6 +513,11 @@ export interface PlannedWire {
   readonly style: WireStyle
   readonly curve?: WireCurve
   readonly arrow: ArrowKind
+  readonly mid?: WireMidMarker
+  readonly start?: WireEndMarker
+  readonly end?: WireEndMarker
+  readonly midAt?: Point
+  readonly midAngle?: number
   readonly ends: readonly [string, string]
   readonly label?: string
   readonly labelAt?: Point
@@ -533,6 +644,8 @@ export interface LineformScene {
   readonly theme?: string
   readonly accent?: ColorValue
   readonly iso: boolean
+  readonly grid?: GridSpec
+  readonly symbols?: Readonly<Record<string, SymbolDef>>
   readonly seed: number
   readonly title?: string
   readonly caption?: string
