@@ -158,7 +158,7 @@ describe('LineformSpec contract', () => {
       nodes: [plate],
     }
 
-    expect(VERSION).toBe('0.3.1')
+    expect(VERSION).toBe('0.4.0')
     expect(IR_SCHEMA_VERSION).toBe(2)
     expect(spec.nodes).toHaveLength(1)
     expect(spec.projection).toBe('iso')
