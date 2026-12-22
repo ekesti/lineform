@@ -1,12 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 
-import {
-  LINEFORM_THEMES,
-  colorClass,
-  compileLineform,
-  resolveColor,
-} from '#src'
-import type { LineformScene, PlannedPart, Point, Rect } from '#src'
+import { THEMES, compile } from '#src'
+import type { PlannedPart, Point, Rect, Scene } from '#src'
+import { colorClass, resolveColor } from '#src/ir'
 import { segmentIntersectsRect } from '#src/route/geom'
 
 const ETCH_ISO_6TIER = `
@@ -218,7 +214,7 @@ const FIXTURES: readonly _ParityFixture[] = [
   },
 ]
 
-function point_inside_canvas(pt: Point, scene: LineformScene): boolean {
+function point_inside_canvas(pt: Point, scene: Scene): boolean {
   return (
     pt[0] >= -0.5 &&
     pt[0] <= scene.width + 0.5 &&
@@ -227,7 +223,7 @@ function point_inside_canvas(pt: Point, scene: LineformScene): boolean {
   )
 }
 
-function rect_inside_canvas(rect: Rect, scene: LineformScene): boolean {
+function rect_inside_canvas(rect: Rect, scene: Scene): boolean {
   return (
     rect.x >= -0.5 &&
     rect.y >= -0.5 &&
@@ -257,9 +253,7 @@ function wire_intersects_other_part(
   return undefined
 }
 
-function collect_non_iso_wire_intersections(
-  scene: LineformScene,
-): string[] {
+function collect_non_iso_wire_intersections(scene: Scene): string[] {
   if (scene.iso) return []
   const hits: string[] = []
   for (const wire of scene.wires) {
@@ -274,13 +268,13 @@ function collect_non_iso_wire_intersections(
   return hits
 }
 
-function collect_part_clips(scene: LineformScene): string[] {
+function collect_part_clips(scene: Scene): string[] {
   return scene.parts
     .filter((part) => !part.plane && !rect_inside_canvas(part.rect, scene))
     .map((part) => `part:${part.scopedId}`)
 }
 
-function collect_wire_clips(scene: LineformScene): string[] {
+function collect_wire_clips(scene: Scene): string[] {
   return scene.wires
     .filter((wire) =>
       wire.points.some((pt) => !point_inside_canvas(pt, scene)),
@@ -288,13 +282,13 @@ function collect_wire_clips(scene: LineformScene): string[] {
     .map((wire) => `wire:${wire.id}`)
 }
 
-function collect_frame_clips(scene: LineformScene): string[] {
+function collect_frame_clips(scene: Scene): string[] {
   return (scene.frames ?? [])
     .filter((frame) => !rect_inside_canvas(frame.rect, scene))
     .map((frame) => `frame:${frame.key}`)
 }
 
-function collect_canvas_clips(scene: LineformScene): string[] {
+function collect_canvas_clips(scene: Scene): string[] {
   return [
     ...collect_part_clips(scene),
     ...collect_wire_clips(scene),
@@ -307,17 +301,17 @@ describe('Etch parity & geometric regression suite', () => {
     expect(resolveColor('green', false)).toBe('green')
     expect(resolveColor(undefined, true)).toBe('accent')
     expect(colorClass('yellow')).toBe('color-yellow')
-    expect(LINEFORM_THEMES.cosmofi.dark.magenta).toBe('#C88DA5')
+    expect(THEMES.cosmofi.dark.magenta).toBe('#C88DA5')
   })
 
   for (const fixture of FIXTURES) {
     test(`${fixture.name} compiles cleanly, obstacle-free, unclipped, and in < 10ms`, () => {
       // Warmup single compile to eliminate JIT first-run noise
-      const warmup = compileLineform(fixture.source)
+      const warmup = compile(fixture.source)
       expect(warmup.ok).toBe(true)
 
       const t0 = performance.now()
-      const res = compileLineform(fixture.source)
+      const res = compile(fixture.source)
       const elapsedMs = performance.now() - t0
 
       const errors = res.diagnostics.filter((d) => d.severity === 'error')
@@ -332,7 +326,7 @@ describe('Etch parity & geometric regression suite', () => {
   }
 
   test('verifies fixture-specific structural semantics across all 6 Etch archetypes', () => {
-    const iso = compileLineform(ETCH_ISO_6TIER)
+    const iso = compile(ETCH_ISO_6TIER)
     expect(iso.scene.iso).toBe(true)
     expect(iso.scene.parts).toHaveLength(6)
     expect(iso.scene.notes).toHaveLength(6)
@@ -341,19 +335,19 @@ describe('Etch parity & geometric regression suite', () => {
     )
     expect(noteXs.size).toBe(1)
 
-    const seq = compileLineform(ETCH_SEQUENCE_FRAME)
+    const seq = compile(ETCH_SEQUENCE_FRAME)
     expect(seq.scene.lifelines).toHaveLength(5)
     expect(seq.scene.frames).toHaveLength(2)
     expect(seq.svg).toContain('L1-only interaction')
     expect(seq.svg).toContain('State or structure change')
 
-    const sm = compileLineform(ETCH_GPU_STATE_MACHINE)
+    const sm = compile(ETCH_GPU_STATE_MACHINE)
     expect(sm.scene.analysis.hasSmoothCurves).toBe(true)
     expect(sm.svg).toContain('color-green')
     expect(sm.svg).toContain('color-yellow')
     expect(sm.svg).toContain('color-red')
 
-    const pkt = compileLineform(ETCH_PACKET_AND_RECORDS)
+    const pkt = compile(ETCH_PACKET_AND_RECORDS)
     expect(pkt.svg).toContain('is-packet')
     expect(pkt.svg).toContain('is-record')
     expect(pkt.svg).toContain('ETCHFRM2 Frame Header')

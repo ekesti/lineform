@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { compileLineform } from '#src/compile'
+import { compile } from '#src/compile'
 import {
-  createInteractionState,
-  getInteractionSnapshot,
-  pinPart,
-  setLayerVisible,
+  createState,
+  pin,
+  setLayer,
   setViewport,
-  zoomAt,
+  snapshot,
+  zoom,
 } from '#src/interact'
 import type {
   LineformAnalysis,
@@ -26,7 +26,7 @@ import {
   hashSeed,
   mulberry32,
   parsePlaneTransform,
-  renderSvg,
+  renderScene,
   resolveTheme,
   sanitizeHref,
   sketchCircle,
@@ -320,27 +320,27 @@ describe('style variants', () => {
   test('renders draft, sketch, technical, and minimal with distinct visuals', () => {
     const scene = make_rich_scene()
 
-    const draft = renderSvg(scene, { variant: 'draft' })
+    const draft = renderScene(scene, { variant: 'draft' })
     expect(draft).toContain('lf-variant-draft')
     expect(draft).toContain('class="lf-paper"')
     expect(draft).not.toContain('lf-margin-ticks')
 
-    const sketchA = renderSvg(scene, { variant: 'sketch' })
-    const sketchB = renderSvg(scene, { variant: 'sketch' })
-    const sketchOtherSeed = renderSvg(make_rich_scene({ seed: 9999 }), {
+    const sketchA = renderScene(scene, { variant: 'sketch' })
+    const sketchB = renderScene(scene, { variant: 'sketch' })
+    const sketchOtherSeed = renderScene(make_rich_scene({ seed: 9999 }), {
       variant: 'sketch',
     })
     expect(sketchA).toBe(sketchB)
     expect(sketchA).not.toBe(sketchOtherSeed)
     expect(sketchA).toContain('lf-variant-sketch')
 
-    const technical = renderSvg(scene, { variant: 'technical' })
+    const technical = renderScene(scene, { variant: 'technical' })
     expect(technical).toContain('lf-variant-technical')
     expect(technical).toContain('lf-margin-ticks')
     expect(technical).toContain('lf-ruler-label')
     expect(technical).toContain('rx="0"')
 
-    const minimal = renderSvg(scene, { variant: 'minimal' })
+    const minimal = renderScene(scene, { variant: 'minimal' })
     expect(minimal).toContain('lf-variant-minimal')
     expect(minimal).not.toContain('class="lf-paper"')
     expect(minimal).not.toContain('lf-minor')
@@ -367,7 +367,7 @@ describe('IR-driven defs pruning and prefix isolation', () => {
       }),
     })
 
-    const svg = renderSvg(scene, { idPrefix: 'diag-1' })
+    const svg = renderScene(scene, { prefix: 'diag-1' })
     expect(svg).toContain('id="diag-1-dots"')
     expect(svg).toContain('id="diag-1-arrow"')
     expect(svg).not.toContain('id="diag-1-hatch"')
@@ -383,15 +383,15 @@ describe('IR-driven defs pruning and prefix isolation', () => {
       analysis: make_analysis({ usedPatterns: [], usedMarkers: [] }),
     })
 
-    const svg = renderSvg(scene)
+    const svg = renderScene(scene)
     expect(svg).not.toContain('<defs>')
   })
 })
 
 describe('shapes, iso Z-order, annotations, and standalone styles', () => {
   test('renders all 8 shapes, ports, href cue, marks, dims, notes, and groups', () => {
-    const svg = renderSvg(make_rich_scene(), {
-      inlineStyles: true,
+    const svg = renderScene(make_rich_scene(), {
+      inline: true,
       live: true,
     })
 
@@ -477,7 +477,7 @@ describe('shapes, iso Z-order, annotations, and standalone styles', () => {
       ],
     })
 
-    const svg = renderSvg(isoScene)
+    const svg = renderScene(isoScene)
     const botIdx = svg.indexOf('data-lf-id="bottom"')
     const wireIdx = svg.indexOf('data-lf-wire="riser"')
     const topIdx = svg.indexOf('data-lf-id="top"')
@@ -490,13 +490,13 @@ describe('shapes, iso Z-order, annotations, and standalone styles', () => {
 
   test('reflects activeState highlights, dimming, hidden layers, and viewport transform', () => {
     const scene = make_rich_scene()
-    let state = createInteractionState(scene)
-    state = pinPart(state, 'api')
-    state = setLayerVisible(state, 'infra', false)
-    state = setViewport(state, zoomAt(state.viewport, 1.5, 100, 50))
-    const snap = getInteractionSnapshot(state)
+    let state = createState(scene)
+    state = pin(state, 'api')
+    state = setLayer(state, 'infra', false)
+    state = setViewport(state, zoom(state.viewport, 1.5, 100, 50))
+    const snap = snapshot(state)
 
-    const svg = renderSvg(scene, { activeState: snap })
+    const svg = renderScene(scene, { state: snap })
     expect(svg).toContain('has-focus')
     expect(svg).toContain('is-pinned')
     expect(svg).toContain('is-dim')
@@ -539,7 +539,7 @@ describe('XSS safety and XML escaping', () => {
       marks: [],
     })
 
-    const svg = renderSvg(xssScene)
+    const svg = renderScene(xssScene)
     expect(svg).not.toContain('<img onerror')
     expect(svg).not.toContain('javascript:')
     expect(svg).toContain('&lt;img onerror=alert(1)&gt;')
@@ -549,7 +549,7 @@ describe('XSS safety and XML escaping', () => {
 
 describe('visual quality regressions — wire pill overlay, sketch clipPath, contrast, and hidden-layer CSS', () => {
   test('renders wire label pills in top overlay layer after parts and before dims/notes', () => {
-    const svg = renderSvg(make_rich_scene(), { idPrefix: 'ov' })
+    const svg = renderScene(make_rich_scene(), { prefix: 'ov' })
     const lastPartIdx = svg.lastIndexOf('data-lf-id=')
     const extIdx = svg.indexOf('class="lf-dim-extensions"')
     const firstPartIdx = svg.indexOf('data-lf-id=')
@@ -595,7 +595,7 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(scene, { variant: 'sketch', idPrefix: 'sk' })
+    const svg = renderScene(scene, { variant: 'sketch', prefix: 'sk' })
     expect(svg).toContain('<clipPath id="sk-clip-disk">')
     expect(svg).toContain('clip-path="url(#sk-clip-disk)"')
     expect(svg).toContain('<clipPath id="sk-clip-node-hub">')
@@ -648,7 +648,7 @@ describe('visual quality regressions — wire pill overlay, sketch clipPath, con
         },
       ],
     })
-    const svg = renderSvg(isoScene)
+    const svg = renderScene(isoScene)
     expect(svg).toContain('class="lf-riser-pin"')
   })
 
@@ -742,7 +742,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(scene)
+    const svg = renderScene(scene)
     expect(svg).toContain('<tspan x="80" dy="0">Line One</tspan>')
     expect(svg).toContain('<tspan x="80" dy="16">Line Two</tspan>')
     expect(svg).toContain('text-anchor="start">Left Title</text>')
@@ -757,7 +757,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
   })
 
   test('omits all borderless rect text masks, unifies glyph-boundary .lf-halo, and softens pattern ink', () => {
-    const svg = renderSvg(make_rich_scene())
+    const svg = renderScene(make_rich_scene())
     for (const staleMask of [
       'lf-text-plate',
       'lf-group-label-bg',
@@ -801,7 +801,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
   })
 
   test('emits --lf-w/--lf-h inline scale vars, caps default display scale, and keeps fullscreen unconstrained', () => {
-    const svg = renderSvg(make_rich_scene({ width: 412, height: 412 }))
+    const svg = renderScene(make_rich_scene({ width: 412, height: 412 }))
     expect(svg).toContain('style="--lf-w:412px;--lf-h:412px"')
     expect(LINEFORM_CSS).toContain(
       'max-width: min(100%, calc(var(--lf-w, 720px) * 1.15));',
@@ -828,7 +828,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
         { id: 'err', side: 's', at: [150, 120], along: 0.5 },
       ],
     }
-    const visibleSvg = renderSvg(
+    const visibleSvg = renderScene(
       make_rich_scene({
         parts: [basePart],
         groups: [],
@@ -849,7 +849,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
       'x="155" y="127" text-anchor="start">err</text>',
     )
 
-    const hiddenGlobal = renderSvg(
+    const hiddenGlobal = renderScene(
       make_rich_scene({
         portLabels: false,
         parts: [basePart],
@@ -863,7 +863,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
     expect(hiddenGlobal).toContain('data-lf-port="in"')
     expect(hiddenGlobal).not.toContain('lf-port-label')
 
-    const hiddenPart = renderSvg(
+    const hiddenPart = renderScene(
       make_rich_scene({
         parts: [{ ...basePart, portLabels: false }],
         groups: [],
@@ -932,7 +932,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
         },
       ],
     })
-    const svg = renderSvg(scene)
+    const svg = renderScene(scene)
     expect(svg).not.toContain('lf-bus-stripe')
     expect(svg).toContain(
       'class="lf-lane lf-halo" x="100" y="50" text-anchor="end">Browser</text>',
@@ -955,7 +955,7 @@ describe('Wave B: typography, knockout plates, ports, bars, axes & CAD ruler', (
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(shortScene, { variant: 'technical' })
+    const svg = renderScene(shortScene, { variant: 'technical' })
     expect(svg).toContain('class="lf-ruler-frame"')
     expect(svg).toContain('class="lf-ruler-minor"')
     // Y axis has both start (0) and end (2.5) even when h < 80
@@ -1012,7 +1012,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(isoScene)
+    const svg = renderScene(isoScene)
     expect(svg).toContain('class="lf-slab"')
     expect(svg).toContain('rx="6"')
     expect(svg).toContain('class="lf-slab-wall"')
@@ -1072,7 +1072,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(isoScene)
+    const svg = renderScene(isoScene)
     expect(svg).toContain('d="M 200 100 L 200 196.5"')
     expect(svg).toContain(
       '<circle class="lf-riser-pin" cx="200" cy="200" r="2.5" />',
@@ -1128,7 +1128,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       notes: [],
       marks: [],
     })
-    const isoSvg = renderSvg(isoScene)
+    const isoSvg = renderScene(isoScene)
     const s3Start = isoSvg.indexOf('data-lf-id="s3"')
     const lblStart = isoSvg.indexOf('data-lf-id="lbl"')
     const s3Chunk = isoSvg.slice(s3Start, lblStart)
@@ -1182,7 +1182,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       notes: [],
       marks: [],
     })
-    const planSvg = renderSvg(planScene)
+    const planSvg = renderScene(planScene)
     expect(planSvg).toContain('class="lf-store-cap"')
     expect(planSvg).not.toContain('lf-iso-band')
     expect(planSvg).not.toContain('matrix(0.866')
@@ -1280,7 +1280,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(scene)
+    const svg = renderScene(scene)
     expect(svg).toContain('is-region')
     expect(svg).toContain('is-diamond')
     expect(svg).toContain('lf-node-badge')
@@ -1302,7 +1302,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
     expect(svg).toContain('>64</text>')
     expect(svg).toContain('lf-packet-bits')
 
-    const sketchSvg = renderSvg(scene, { variant: 'sketch' })
+    const sketchSvg = renderScene(scene, { variant: 'sketch' })
     expect(sketchSvg).toContain('lf-variant-sketch')
     expect(sketchSvg).toContain('is-diamond')
     expect(sketchSvg).toContain('is-cards')
@@ -1368,7 +1368,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(seqScene)
+    const svg = renderScene(seqScene)
     expect(svg).toContain('class="lf-lifelines"')
     expect(svg).toContain('data-lf-lifeline="a"')
     expect(svg).toContain('lf-lifeline-rail')
@@ -1385,9 +1385,9 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       svg.indexOf('class="lf-seq-frames"'),
     )
 
-    const state = pinPart(createInteractionState(seqScene), 'a')
-    const focused = renderSvg(seqScene, {
-      activeState: getInteractionSnapshot(state),
+    const state = pin(createState(seqScene), 'a')
+    const focused = renderScene(seqScene, {
+      state: snapshot(state),
     })
     expect(focused).toContain('lf-lifeline has-color color-blue is-lit')
   })
@@ -1443,7 +1443,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
         usedColors: ['green', '#e06c75'],
       }),
     })
-    const svg = renderSvg(colorScene, { idPrefix: 'tn' })
+    const svg = renderScene(colorScene, { prefix: 'tn' })
     expect(svg).toContain('has-color color-green')
     expect(svg).toContain('--_color:#e06c75')
     expect(svg).toContain('id="tn-arrow-green"')
@@ -1571,7 +1571,7 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       notes: [],
       marks: [],
     })
-    const svg = renderSvg(scene)
+    const svg = renderScene(scene)
     // Group label has zero background rect, only unified .lf-halo text
     expect(svg).not.toContain('lf-group-label-bg')
     expect(svg).toContain('class="lf-group-label lf-halo"')
@@ -1650,10 +1650,10 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
       LINEFORM_THEMES.nord.dark.red,
     )
 
-    const themedSvg = renderSvg(
+    const themedSvg = renderScene(
       make_rich_scene({ theme: 'brand', accent: 'cyan' }),
       {
-        customThemes: { brand: customTheme },
+        themes: { brand: customTheme },
       },
     )
     expect(themedSvg).toContain('data-lf-theme="brand"')
@@ -1730,12 +1730,10 @@ describe('Wave B: 3D iso cylinders/slabs, new shapes, sequence & ANSI colors', (
         usedColors: ['green', 'blue'],
       }),
     })
-    const pinnedSnap = getInteractionSnapshot(
-      pinPart(createInteractionState(scene), 'a'),
-    )
-    const svg = renderSvg(scene, {
-      activeState: pinnedSnap,
-      idPrefix: 'hp',
+    const pinnedSnap = snapshot(pin(createState(scene), 'a'))
+    const svg = renderScene(scene, {
+      state: pinnedSnap,
+      prefix: 'hp',
     })
     expect(svg).toContain('color-green is-lit is-pinned is-target')
     expect(svg).toContain('color-blue is-lit')
@@ -1781,7 +1779,7 @@ spec#s -> out.html#n "shell"
 docs#s -> out.search#n "index"
 docs#s -> out.ai#n "mirrors"
 `
-    const { svg } = compileLineform(heroDsl)
+    const { svg } = compile(heroDsl)
     // Record headers and plain solid-surface boxes omit .lf-halo
     expect(svg).toMatch(
       /<text class="lf-label lf-record-title is-center"[^>]*>prophecy\.toml<\/text>/,
@@ -1839,7 +1837,7 @@ row gap=1.5 {
   box1: box "Patterned" fill=dots color=green
 }
 `
-    const { svg } = compileLineform(dsl)
+    const { svg } = compile(dsl)
 
     expect_order(extract_part(svg, 'rec'), [
       'class="lf-face is-surface"',
@@ -1868,7 +1866,7 @@ row gap=1.5 {
     ])
 
     // Tinted packet cells clip to the rounded outer rect and sit strictly under .lf-face.is-frame
-    const tintedPktSvg = renderSvg(
+    const tintedPktSvg = renderScene(
       make_rich_scene({
         parts: [
           {
@@ -1903,7 +1901,7 @@ row gap=1.5 {
       'class="lf-packet-name"',
     ])
 
-    const { svg: sketchSvg } = compileLineform(dsl, { variant: 'sketch' })
+    const { svg: sketchSvg } = compile(dsl, { variant: 'sketch' })
     expect(sketchSvg).toContain('class="lf-face is-surface"')
     expect(sketchSvg).toContain('class="lf-face is-frame"')
     expect(sketchSvg).not.toContain('class="lf-face" stroke="none"')

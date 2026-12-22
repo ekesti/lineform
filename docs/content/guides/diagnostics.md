@@ -1,6 +1,6 @@
 +++
 title = "Diagnostics & Agent Loop"
-description = "Actionable LF1xxx–LF3xxx compiler diagnostics, caret snippets, Levenshtein hints, machine-applicable applyFix patches, and IR analysis metadata."
+description = "Actionable LF1xxx–LF3xxx compiler diagnostics, caret snippets, Levenshtein hints, machine-applicable fix patches, and IR analysis metadata."
 +++
 
 # Diagnostics & Agent Loop
@@ -11,9 +11,9 @@ Every error and warning includes:
 
 - A stable diagnostic code (`LF1xxx`, `LF2xxx`, or `LF3xxx`)
 - Exact 1-based line/column `Span` computed in $O(\log N)$ via `LineIndex`
-- A Rust/Oxc-style caret-underlined snippet via `formatDiagnostic`
+- A Rust/Oxc-style caret-underlined snippet via `report`
 - Bounded Levenshtein / alias hints (`did you mean 'technical'?`)
-- Optional machine-applicable `FixSuggestion` byte-range edits runnable via `applyFix`
+- Optional machine-applicable `FixSuggestion` byte-range edits runnable via `fix`
 
 ## Diagnostic Code Reference
 
@@ -64,7 +64,7 @@ Non-fatal warnings emitted to help keep large schematics clean and fast:
 Because every auto-fixable diagnostic carries exact `{ start, end, replacement }` spans in `FixSuggestion`, an editor or AI agent can apply fixes deterministically in a single pass:
 
 ```ts [self-heal.ts]
-import { applyFix, compileLineform, formatDiagnostic } from 'lineform'
+import { fix, compile, report } from 'lineform'
 
 let source = `
 @variant technicl
@@ -75,16 +75,16 @@ row gap=2 {
 api.sq -> postgre "query"
 `
 
-let result = compileLineform(source)
+let result = compile(source)
 
 if (!result.ok) {
   for (const diag of result.diagnostics) {
-    console.error(formatDiagnostic(diag, source))
+    console.error(report(diag, source))
     if (diag.fix) {
-      source = applyFix(source, diag.fix)
+      source = fix(source, diag.fix)
     }
   }
-  result = compileLineform(source) // heals typo variant, port, and target
+  result = compile(source) // heals typo variant, port, and target
 }
 ```
 
@@ -103,7 +103,7 @@ error[LF1012]: invalid variant 'technicl'
 
 ## Semantic IR Analysis Metadata
 
-Even before layout runs, `analyzeLineform` computes a structured `LineformAnalysis` summary on every diagram so hosts and bundlers can optimize CSS, hydration, and routing:
+Even before layout runs, `analyze` computes a structured `LineformAnalysis` summary on every diagram so hosts and bundlers can optimize CSS, hydration, and routing:
 
 ```lineform
 @title "IR Analysis Flow"
@@ -130,5 +130,5 @@ ir.usedPatterns#e -> svg#w "prune defs" color=cyan
 type = "info"
 title = "Strict build validation in Prophecy"
 +++
-Running `prophecy check --strict` compiles every fenced ` ```lineform ` block in your documentation site and fails CI immediately with `formatDiagnostic` caret output if any diagram contains an error.
+Running `prophecy check --strict` compiles every fenced ` ```lineform ` block in your documentation site and fails CI immediately with `report` caret output if any diagram contains an error.
 ::

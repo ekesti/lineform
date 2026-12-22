@@ -58,17 +58,17 @@ import { resolveVariant } from './variants'
 import type { StyleVariantConfig } from './variants'
 
 /**
- * Options configuring {@link renderSvg}.
+ * Options configuring {@link render} and {@link compile}.
  */
-export interface RenderSvgOptions {
-  readonly idPrefix?: string
+export interface RenderOptions {
+  readonly prefix?: string
   readonly variant?: Variant | StyleVariantConfig
   readonly theme?: string
   readonly accent?: ColorValue
-  readonly customThemes?: Readonly<Record<string, LineformTheme>>
-  readonly inlineStyles?: boolean
-  readonly activeState?: InteractionSnapshot
-  readonly className?: string
+  readonly themes?: Readonly<Record<string, LineformTheme>>
+  readonly inline?: boolean
+  readonly state?: InteractionSnapshot
+  readonly class?: string
   readonly armed?: boolean
   readonly live?: boolean
 }
@@ -1117,15 +1117,15 @@ function render_note(
 function root_classes(
   scene: LineformScene,
   variant: StyleVariantConfig,
-  options: RenderSvgOptions,
+  options: RenderOptions,
 ): string {
   const base = ['lf-svg', `lf-variant-${variant.name}`]
-  if (options.className) base.push(options.className)
+  if (options.class) base.push(options.class)
   return classNames(base, [
     ['is-iso', scene.iso],
     ['is-armed', Boolean(options.armed)],
     ['is-live', Boolean(options.live)],
-    ['has-focus', Boolean(options.activeState?.dimmed)],
+    ['has-focus', Boolean(options.state?.dimmed)],
   ])
 }
 
@@ -1182,7 +1182,7 @@ function build_root_attrs(
   variant: StyleVariantConfig,
   theme: LineformTheme,
   titleText: string,
-  options: RenderSvgOptions,
+  options: RenderOptions,
 ): string {
   const rootStyle = joinStyleDecls(
     `--lf-w:${fmt(scene.width)}px`,
@@ -1207,26 +1207,23 @@ function build_root_attrs(
  * Serializes a laid-out {@link LineformScene} into a complete, accessible,
  * framework-agnostic SVG string.
  */
-export function renderSvg(
+export function renderScene(
   scene: LineformScene,
-  options: RenderSvgOptions = {},
+  options: RenderOptions = {},
 ): string {
-  const prefix = sanitizeIdPrefix(options.idPrefix)
+  const prefix = sanitizeIdPrefix(options.prefix)
   const variant = resolveVariant(options.variant, scene.variant)
-  const theme = resolveTheme(
-    options.theme ?? scene.theme,
-    options.customThemes,
-  )
+  const theme = resolveTheme(options.theme ?? scene.theme, options.themes)
   const env: _RenderEnv = {
     scene,
     prefix,
     variant,
-    active: options.activeState,
+    active: options.state,
     plateTurns: compute_plate_turns(scene.parts),
   }
 
   const titleText = scene.title ?? scene.caption ?? 'Lineform diagram'
-  const styles = render_inline_style_tag(options.inlineStyles, theme)
+  const styles = render_inline_style_tag(options.inline, theme)
   const rootAttrs = build_root_attrs(
     scene,
     variant,

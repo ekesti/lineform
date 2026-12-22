@@ -79,12 +79,12 @@ proc.enrich -> wh "Parquet"
 ::
 
 ::step{title="Compile to standalone SVG in TypeScript or Node"}
-Call `compileLineform` for one-shot compilation, or `renderSvg(result.scene, { inlineStyles: true })` when embedding the SVG in an HTML email, static page, or image pipeline:
+Call `compile` for one-shot compilation, or `render(result.scene, { inline: true })` when embedding the SVG in an HTML email, static page, or image pipeline:
 
 ```ts [render.ts]
-import { compileLineform, renderSvg } from 'lineform'
+import { compile, render } from 'lineform'
 
-const result = compileLineform(source, {
+const result = compile(source, {
   variant: 'draft',
   theme: 'cosmofi',
 })
@@ -95,16 +95,16 @@ if (!result.ok) {
   }
 }
 
-const standalone = renderSvg(result.scene, {
-  idPrefix: 'ingest',
-  inlineStyles: true,
+const standalone = render(result.scene, {
+  prefix: 'ingest',
+  inline: true,
 })
 ```
 
 ::
 
 ::step{title="Mount interactively in Svelte 5"}
-Pass the same DSL string (or a typed `LineformSpec`) to `<Lineform>` from `@lineform/svelte`. SSR outputs the full SVG immediately with zero layout shift; client hydration attaches hover tracing, click-to-pin, steppers, layer filters, and fullscreen pan/zoom:
+Pass the same DSL string (or a typed `Spec`) to `<Lineform>` from `@lineform/svelte`. SSR outputs the full SVG immediately with zero layout shift; client hydration attaches hover tracing, click-to-pin, steppers, layer filters, and fullscreen pan/zoom:
 
 ```svelte [IngestionDiagram.svelte]
 <script lang="ts">
@@ -112,7 +112,7 @@ Pass the same DSL string (or a typed `LineformSpec`) to `<Lineform>` from `@line
   import source from './pipeline.lf?raw'
 </script>
 
-<Lineform {source} variant="draft" showInspector />
+<Lineform {source} variant="draft" inspector />
 ```
 
 ::
@@ -162,20 +162,14 @@ title = "Live visual development in a monorepo"
 This documentation site itself runs on `@ekesti/prophecy` with root workspace overrides (`"lineform": "workspace:*"` and `"@lineform/svelte": "workspace:*"`). Running `tsdown --watch` alongside `prophecy dev` hot-reloads every diagram immediately after any engine edit.
 ::
 
-## Package Subpaths
+## Package Entrypoints
 
-If you only need a single compiler phase (for example, parsing + formatting in a linter, or pure interaction state in a custom renderer), import directly from `lineform`'s tree-shakable subpaths:
+`lineform` exposes two clean, tree-shakable entrypoints:
 
-| Entrypoint          | Purpose                                                                                       |
-| :------------------ | :-------------------------------------------------------------------------------------------- |
-| `lineform`          | Full pipeline (`compileLineform`, `compileLineformSvg`, themes, CSS, all exports)             |
-| `lineform/dsl`      | `lexLineform`, `parseLineform`, `formatLineform`                                              |
-| `lineform/ir`       | `LineformSpec`, `LineformScene`, color utilities, `LineIndex`, `formatDiagnostic`, `applyFix` |
-| `lineform/analyze`  | `analyzeLineform` — scoping, endpoint resolution, cycle detection, IR hints                   |
-| `lineform/layout`   | `layoutLineform`, `UNIT`, `MARGIN`                                                            |
-| `lineform/route`    | Obstacle-aware A\* router, corridor pill alignment, curve synthesis                           |
-| `lineform/svg`      | `renderSvg`, `LINEFORM_CSS`, `LINEFORM_THEMES`, `createTheme`, `createVariant`                |
-| `lineform/interact` | Pure state machine (`createInteractionState`, `hoverPart`, `pinPart`, `goToStep`, `zoomAt`)   |
+| Entrypoint          | Purpose                                                                                                                         |
+| :------------------ | :------------------------------------------------------------------------------------------------------------------------------ |
+| `lineform`          | Core pipeline (`compile`, `render`, `parse`, `format`, `analyze`, `layout`, `lex`), diagnostics (`report`, `fix`), themes & CSS |
+| `lineform/interact` | Headless interaction & viewport state machine (`createState`, `snapshot`, `inspect`, `hoverPart`, `pin`, `goStep`, `zoom`)      |
 
 ## FAQ
 
@@ -185,7 +179,7 @@ No. Text metrics, container layout, obstacle routing, isometric projection, and 
 ::
 
 ::accordion-item{title="Can I construct diagrams programmatically without the DSL?"}
-Yes. Every `compileLineform` call and `<Lineform spec={...} />` prop accepts a structured `LineformSpec` object directly — and `formatLineform(spec)` converts any typed `LineformSpec` back into canonical, round-trippable DSL source.
+Yes. Every `compile` call and `<Lineform spec={...} />` prop accepts a structured `Spec` object directly — and `format(spec)` converts any typed `Spec` back into canonical, round-trippable DSL source.
 ::
 
 ::accordion-item{title="How do I keep diagrams legible in both light and dark mode?"}

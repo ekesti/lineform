@@ -1,14 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 
+import { VERSION, fix, report } from '#src'
 import {
   IR_SCHEMA_VERSION,
-  LINEFORM_VERSION,
   LineIndex,
-  applyFix,
-  formatDiagnostic,
   hasErrors,
   mergeSpans,
-} from '#src'
+} from '#src/ir'
 import type { LineformSpec, Diagnostic, ShapeNodeSpec } from '#src/ir'
 
 describe('LineIndex', () => {
@@ -77,7 +75,7 @@ describe('formatDiagnostic', () => {
       },
     }
 
-    const formatted = formatDiagnostic(diag, source)
+    const formatted = report(diag, source)
     expect(formatted).toContain(
       "error[BP001]: unknown node reference 'api'",
     )
@@ -88,7 +86,7 @@ describe('formatDiagnostic', () => {
     expect(formatted).toContain("  = fix: replace 'api' with 'app'")
     expect(formatted).toContain('3 |   client -> app')
 
-    expect(applyFix(source, diag.fix!)).toBe(
+    expect(fix(source, diag.fix!)).toBe(
       ['row {', '  box app', '  client -> app', '}'].join('\n'),
     )
     expect(hasErrors([diag])).toBe(true)
@@ -109,12 +107,12 @@ describe('formatDiagnostic', () => {
       related: [{ message: 'first defined here', span: first }],
     }
 
-    const withSource = formatDiagnostic(diag, source)
+    const withSource = report(diag, source)
     expect(withSource).toContain('2 | box dup')
     expect(withSource).toContain('1 | box dup')
     expect(withSource).toContain('--- first defined here')
 
-    const withoutSource = formatDiagnostic(diag)
+    const withoutSource = report(diag)
     expect(withoutSource).toContain(' --> dup.lf:2:5')
     expect(withoutSource).toContain(' = note: first defined here')
   })
@@ -151,7 +149,7 @@ describe('LineformSpec contract', () => {
       nodes: [plate],
     }
 
-    expect(LINEFORM_VERSION).toBe('0.2.0')
+    expect(VERSION).toBe('0.3.0')
     expect(IR_SCHEMA_VERSION).toBe(2)
     expect(spec.nodes).toHaveLength(1)
     expect(spec.projection).toBe('iso')

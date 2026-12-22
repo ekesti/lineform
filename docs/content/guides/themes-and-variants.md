@@ -261,18 +261,18 @@ b --> d "fault" color=yellow
 
 ## Custom Themes & CSS Tokens
 
-Extend any built-in theme using `createTheme` and `renderThemeCss`, or override `--lf-*` CSS custom properties directly in your host stylesheet:
+Extend any built-in theme using `theme` and `themeCss`, or override `--lf-*` CSS custom properties directly in your host stylesheet:
 
 ```ts [custom-theme.ts]
-import { createTheme, renderThemeCss } from 'lineform/svg'
+import { theme, themeCss } from 'lineform'
 
-export const harbor = createTheme('harbor', 'cosmofi', {
+export const harbor = theme('harbor', 'cosmofi', {
   accent: 'cyan',
   dark: { cyan: '#79C4B4', blue: '#8CA8E8' },
   light: { cyan: '#2F6F63', blue: '#3D5A99' },
 })
 
-export const harborCss = renderThemeCss(harbor)
+export const harborCss = themeCss(harbor)
 ```
 
 ```css [theme-override.css]

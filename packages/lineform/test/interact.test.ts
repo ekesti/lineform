@@ -1,35 +1,37 @@
 import { describe, expect, test } from 'bun:test'
 
 import {
-  buildAdjacencyGraph,
   clearHover,
   clearPin,
   clearStep,
-  createInteractionState,
+  createState,
   createViewport,
-  fitToBox,
-  getInspectorInfo,
-  getInteractionSnapshot,
-  goToStep,
+  fit,
+  goStep,
   hoverPart,
   hoverWire,
+  inspect,
   nextStep,
-  panBy,
-  pinPart,
+  pan,
+  pin,
   prevStep,
   resetLayers,
   resetViewport,
-  setLayerVisible,
-  setTraceMode,
+  setLayer,
+  snapshot,
   toggleLayer,
-  togglePinPart,
-  traceFromPart,
-  traceFromWire,
-  viewportTransform,
-  zoomAt,
+  togglePin,
+  trace,
+  transform,
+  zoom,
   zoomIn,
   zoomOut,
 } from '#src/interact'
+import {
+  buildAdjacencyGraph,
+  traceFromPart,
+  traceFromWire,
+} from '#src/interact/graph'
 import type { LineformScene } from '#src/ir'
 
 function make_graph_scene(): LineformScene {
@@ -239,44 +241,44 @@ describe('graph BFS tracing', () => {
 
 describe('hover vs pin precedence and inspector', () => {
   test('pin takes precedence over hover and respects traceMode', () => {
-    let state = createInteractionState(make_graph_scene())
+    let state = createState(make_graph_scene())
 
     state = hoverPart(state, 'a')
-    let snap = getInteractionSnapshot(state)
+    let snap = snapshot(state)
     expect(snap.dimmed).toBe(true)
     expect([...snap.activeParts].sort()).toEqual(['a', 'b'])
     expect(snap.inspectedPart?.label).toBe('Client')
 
-    state = pinPart(state, 'c')
+    state = pin(state, 'c')
     state = hoverPart(state, 'a')
-    snap = getInteractionSnapshot(state)
+    snap = snapshot(state)
     expect(snap.pinnedPart).toBe('c')
     expect(snap.hoveredPart).toBe('a')
     expect(snap.inspectedPart?.id).toBe('c')
     expect(snap.activeParts.has('d')).toBe(true)
 
-    state = setTraceMode(state, 'downstream')
-    snap = getInteractionSnapshot(state)
+    state = trace(state, 'downstream')
+    snap = snapshot(state)
     expect([...snap.activeParts].sort()).toEqual(['b', 'c', 'd'])
 
-    state = togglePinPart(state, 'c')
-    snap = getInteractionSnapshot(state)
+    state = togglePin(state, 'c')
+    snap = snapshot(state)
     expect(snap.pinnedPart).toBeUndefined()
     expect(snap.hoveredPart).toBe('a')
 
     state = hoverWire(state, 'w3')
-    snap = getInteractionSnapshot(state)
+    snap = snapshot(state)
     expect([...snap.activeParts].sort()).toEqual(['c', 'd'])
     expect([...snap.activeWires]).toEqual(['w3'])
 
     state = clearHover(clearPin(state))
-    snap = getInteractionSnapshot(state)
+    snap = snapshot(state)
     expect(snap.dimmed).toBe(false)
     expect(snap.inspectedPart).toBeUndefined()
   })
 
   test('getInspectorInfo resolves part metadata and neighbor labels', () => {
-    const info = getInspectorInfo(make_graph_scene(), 'b')
+    const info = inspect(make_graph_scene(), 'b')
     expect(info).toBeDefined()
     expect(info?.label).toBe('Gateway')
     expect(info?.shape).toBe('box')
@@ -292,7 +294,7 @@ describe('hover vs pin precedence and inspector', () => {
     expect(info?.outgoing).toEqual([
       { partId: 'c', label: 'Service', wireId: 'w2', wireLabel: 'RPC' },
     ])
-    expect(getInspectorInfo(make_graph_scene(), 'nope')).toBeUndefined()
+    expect(inspect(make_graph_scene(), 'nope')).toBeUndefined()
   })
 
   test('getInspectorInfo surfaces color, badge, state, and parsedFields', () => {
@@ -331,7 +333,7 @@ describe('hover vs pin precedence and inspector', () => {
       ],
     }
 
-    const userInfo = getInspectorInfo(enriched, 'user')
+    const userInfo = inspect(enriched, 'user')
     expect(userInfo).toMatchObject({
       color: 'blue',
       badge: 'PK',
@@ -341,7 +343,7 @@ describe('hover vs pin precedence and inspector', () => {
       ],
     })
 
-    const endInfo = getInspectorInfo(enriched, 'endState')
+    const endInfo = inspect(enriched, 'endState')
     expect(endInfo).toMatchObject({ color: 'green', state: 'terminal' })
   })
 
@@ -415,11 +417,11 @@ describe('hover vs pin precedence and inspector', () => {
 
 describe('walkthrough steps and layers', () => {
   test('navigates and wraps steps while applying focus, wires, and step layers', () => {
-    let state = createInteractionState(make_graph_scene())
+    let state = createState(make_graph_scene())
     expect(state.hiddenLayers.has('obs')).toBe(true)
 
     state = nextStep(state)
-    let snap = getInteractionSnapshot(state)
+    let snap = snapshot(state)
     expect(snap.activeStepIndex).toBe(0)
     expect(snap.activeStep?.caption).toBe('Requests enter through Gateway')
     expect([...snap.activeParts].sort()).toEqual(['a', 'b'])
@@ -428,7 +430,7 @@ describe('walkthrough steps and layers', () => {
     expect(snap.hiddenLayers.has('core')).toBe(true)
 
     state = nextStep(state)
-    snap = getInteractionSnapshot(state)
+    snap = snapshot(state)
     expect(snap.activeStepIndex).toBe(1)
     expect(snap.hiddenLayers.has('obs')).toBe(false)
     expect(snap.hiddenLayers.has('edge')).toBe(true)
@@ -439,7 +441,7 @@ describe('walkthrough steps and layers', () => {
     state = prevStep(state)
     expect(state.activeStepIndex).toBe(1)
 
-    state = goToStep(state, 99)
+    state = goStep(state, 99)
     expect(state.activeStepIndex).toBe(1)
 
     state = clearStep(state)
@@ -447,13 +449,13 @@ describe('walkthrough steps and layers', () => {
   })
 
   test('toggles, sets, and resets layers cleanly', () => {
-    let state = createInteractionState(make_graph_scene())
+    let state = createState(make_graph_scene())
     expect(state.hiddenLayers.has('obs')).toBe(true)
 
     state = toggleLayer(state, 'obs')
     expect(state.hiddenLayers.has('obs')).toBe(false)
 
-    state = setLayerVisible(state, 'core', false)
+    state = setLayer(state, 'core', false)
     expect(state.hiddenLayers.has('core')).toBe(true)
 
     state = resetLayers(state)
@@ -465,9 +467,9 @@ describe('walkthrough steps and layers', () => {
 describe('viewport pan and zoom', () => {
   test('clamps zoom bounds, anchors zoomAt, fits box, and formats transform', () => {
     let vp = createViewport({ minScale: 0.5, maxScale: 2 })
-    expect(viewportTransform(vp)).toBe('translate(0 0) scale(1)')
+    expect(transform(vp)).toBe('translate(0 0) scale(1)')
 
-    vp = zoomAt(vp, 2, 100, 50)
+    vp = zoom(vp, 2, 100, 50)
     expect(vp.scale).toBe(2)
     expect(vp.tx).toBe(-100)
     expect(vp.ty).toBe(-50)
@@ -480,11 +482,11 @@ describe('viewport pan and zoom', () => {
     expect(vp.tx).toBe(-25)
     expect(vp.ty).toBe(-12.5)
 
-    vp = panBy(vp, 25, -15)
+    vp = pan(vp, 25, -15)
     expect(vp.tx).toBe(0)
     expect(vp.ty).toBe(-27.5)
 
-    vp = fitToBox(
+    vp = fit(
       vp,
       { width: 600, height: 300 },
       { width: 332, height: 232 },

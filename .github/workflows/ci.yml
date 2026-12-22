@@ -91,14 +91,14 @@ jobs:
           EOF
           bun install
           node --input-type=module -e '
-            import { compileLineform, renderSvg } from "lineform";
-            const res = compileLineform("row { a: box \"A\" b: box \"B\" }\na -> b");
+            import { compile, render } from "lineform";
+            const res = compile("row { a: box \"A\" b: box \"B\" }\na -> b");
             if (!res.ok || !res.svg.includes("<svg")) {
               throw new Error("lineform compile failed");
             }
-            const svg = renderSvg(res.scene, { inlineStyles: true });
+            const svg = render(res.scene, { inline: true });
             if (!svg.includes("<style>")) {
-              throw new Error("lineform renderSvg failed");
+              throw new Error("lineform render failed");
             }
           '
           node --input-type=module -e '

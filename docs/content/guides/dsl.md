@@ -5,7 +5,7 @@ description = "Complete syntax guide for the Lineform v0.2 drafting language: @ 
 
 # DSL & Authoring
 
-The Lineform DSL is designed to stay concise for humans, unambiguous for parsers, and easy for coding agents to generate and self-heal. Every statement is line-oriented (no semicolons required), comments start with `//`, attributes use bare space-separated `snake_case` `key=value` pairs (and bare boolean flags like `accent`, `wrap`, `visible`, `port_labels`), and any `LineformSpec` round-trips idempotently through `formatLineform`.
+The Lineform DSL is designed to stay concise for humans, unambiguous for parsers, and easy for coding agents to generate and self-heal. Every statement is line-oriented (no semicolons required), comments start with `//`, attributes use bare space-separated `snake_case` `key=value` pairs (and bare boolean flags like `accent`, `wrap`, `visible`, `port_labels`), and any `Spec` round-trips idempotently through `format`.
 
 ## Top-Level `@` Directives
 
@@ -230,5 +230,5 @@ ingress -> worker "dispatch" -> ledger "commit"
 type = "note"
 title = "Canonical formatting"
 +++
-Call `formatLineform(parseLineform(src).spec)` to normalize indentation, `@` directive ordering, canonical `id: kind` declarations, and bare `snake_case` attributes. The formatter is guaranteed idempotent: `formatLineform(parseLineform(out).spec) === out`.
+Call `format(parse(src).spec)` to normalize indentation, `@` directive ordering, canonical `id: kind` declarations, and bare `snake_case` attributes. The formatter is guaranteed idempotent: `format(parse(out).spec) === out`.
 ::

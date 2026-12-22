@@ -1,7 +1,5 @@
 import type {
-  LineformSpec,
-  LineformTheme,
-  ColorValue,
+  Color,
   DimSpec,
   LayerSpec,
   MarkSpec,
@@ -9,10 +7,12 @@ import type {
   NoteSpec,
   Point,
   Projection,
+  Spec,
   StepSpec,
   StylePresetSpec,
-  StyleVariantConfig,
+  Theme,
   Variant,
+  VariantConfig,
   WireSpec,
 } from 'lineform'
 
@@ -73,13 +73,13 @@ export interface ResolvedLineformLabels {
  */
 export interface LineformProps {
   readonly source?: string
-  readonly spec?: LineformSpec
+  readonly spec?: Spec
   readonly title?: string
   readonly caption?: string
-  readonly variant?: Variant | StyleVariantConfig
+  readonly variant?: Variant | VariantConfig
   readonly theme?: string
-  readonly accent?: ColorValue
-  readonly customThemes?: Readonly<Record<string, LineformTheme>>
+  readonly accent?: Color
+  readonly themes?: Readonly<Record<string, Theme>>
   readonly projection?: Projection
   readonly canvas?: Point
   readonly origin?: Point
@@ -93,17 +93,17 @@ export interface LineformProps {
   readonly steps?: readonly StepSpec[]
   readonly layers?: readonly LayerSpec[]
   readonly interactive?: boolean
-  readonly showControls?: boolean
+  readonly controls?: boolean
   /**
    * Enables clicking or keyboard-activating parts to pin them and reveal
    * the detail/trace inspector bar below the diagram. Defaults to `false`.
    */
-  readonly showInspector?: boolean
-  readonly initialStep?: number
+  readonly inspector?: boolean
+  readonly step?: number
   readonly labels?: LineformLabels
   readonly class?: string
-  readonly onSelect?: (partId: string | undefined) => void
-  readonly onStepChange?: (stepIndex: number | undefined) => void
+  readonly onselect?: (partId: string | undefined) => void
+  readonly onstep?: (stepIndex: number | undefined) => void
 }
 
 /**

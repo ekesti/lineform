@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatDiagnostic } from 'lineform'
+  import { report } from 'lineform'
   import type { Diagnostic } from 'lineform'
 
   interface _Props {
@@ -34,8 +34,7 @@
             <span class="lf-diag-code">{diag.code}</span>
             <span class="lf-diag-msg">{diag.message}</span>
           </div>
-          <pre class="lf-diag-snippet"><code
-              >{formatDiagnostic(diag, source)}</code
+          <pre class="lf-diag-snippet"><code>{report(diag, source)}</code
             ></pre>
           {#if diag.hint}
             <p class="lf-diag-meta">

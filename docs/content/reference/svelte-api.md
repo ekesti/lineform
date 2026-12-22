@@ -1,6 +1,6 @@
 +++
 title = "Svelte 5 API"
-description = "Complete component, prop, i18n label, CSS token, and helper reference for @lineform/svelte."
+description = "Complete component, prop, i18n label, and CSS token reference for @lineform/svelte."
 +++
 
 # Svelte 5 API (`@lineform/svelte`)
@@ -9,40 +9,40 @@ description = "Complete component, prop, i18n label, CSS token, and helper refer
 
 ## Exports
 
-- `@lineform/svelte` — `Lineform`, `Shot`, `LINEFORM_SVELTE_VERSION`, DOM/hover/motion/scrollFade helpers, plus re-exported core helpers and IR types (`compileLineform`, `renderSvg`, `LINEFORM_CSS`, `LineformSpec`, `StylePresetSpec`, `FieldEntry`, etc.).
+- `@lineform/svelte` — `Lineform`, `Shot`, `VERSION`, plus TypeScript prop & IR types (`LineformProps`, `LineformLabels`, `ShotProps`, `ShotNote`, `Spec`, `Scene`, `Options`, `Result`, `Diagnostic`, `Theme`, `Variant`, `VariantConfig`, etc.).
 - `@lineform/svelte/lineform` — direct `<Lineform>` Svelte component entrypoint.
 - `@lineform/svelte/shot` — direct `<Shot>` Svelte component entrypoint.
 
 ## `<Lineform>` Props
 
-Provide diagram content via `source` (Lineform DSL), `spec` (structured `LineformSpec`), or inline top-level spec props (`nodes`, `wires`, `styles`, `steps`, `layers`, `dims`, `notes`, `marks`).
+Provide diagram content via `source` (Lineform DSL), `spec` (structured `Spec`), or inline top-level spec props (`nodes`, `wires`, `styles`, `steps`, `layers`, `dims`, `notes`, `marks`).
 
 ::param-field{name="source" type="string"}
 Lineform DSL source string to compile and render.
 ::
 
-::param-field{name="spec" type="LineformSpec"}
-Structured TypeScript `LineformSpec` alternative to `source`.
+::param-field{name="spec" type="Spec"}
+Structured TypeScript `Spec` alternative to `source`.
 ::
 
 ::param-field{name="title / caption" type="string"}
 Optional accessible title and diagram caption (mirrors `@title` / `@caption`).
 ::
 
-::param-field{name="variant" type="Variant | StyleVariantConfig"}
+::param-field{name="variant" type="Variant | VariantConfig"}
 Overrides the diagram's style variant (`'draft' | 'sketch' | 'technical' | 'minimal'` or custom config).
 ::
 
 ::param-field{name="theme" type="string"}
-Overrides the diagram's dual-scheme ANSI color theme (defaults to `'cosmofi'`). Register custom themes via `customThemes`.
+Overrides the diagram's dual-scheme ANSI color theme (defaults to `'cosmofi'`). Register custom themes via `themes`.
 ::
 
-::param-field{name="accent" type="ColorValue"}
+::param-field{name="accent" type="Color"}
 Overrides the diagram's `--lf-accent` color (ANSI name or safe CSS color literal).
 ::
 
-::param-field{name="customThemes" type="Readonly<Record<string, LineformTheme>>"}
-Optional map of custom themes created with `createTheme`, keyed by theme name.
+::param-field{name="themes" type="Readonly<Record<string, Theme>>"}
+Optional map of custom themes created with `theme(...)`, keyed by theme name.
 ::
 
 ::param-field{name="projection / canvas / origin / seed / styles" type="Projection | Point | number | StylePresetSpec[]"}
@@ -53,15 +53,15 @@ Inline spec overrides when composing a diagram via props instead of `source` or 
 Enables pointer hover tracing, click-to-pin, keyboard walkthrough navigation, and fullscreen inspection.
 ::
 
-::param-field{name="showControls" type="boolean" default="true"}
+::param-field{name="controls" type="boolean" default="true"}
 Displays interactive toolbar controls (fullscreen expand button, layer chips, and walkthrough stepper bar).
 ::
 
-::param-field{name="showInspector" type="boolean" default="false"}
+::param-field{name="inspector" type="boolean" default="false"}
 Enables the integrated Trace & Part Inspector card (showing `sub`, `detail`, `ports`, `fields` with badges, and `href`) when a part is pinned or keyboard-focused.
 ::
 
-::param-field{name="initialStep" type="number"}
+::param-field{name="step" type="number"}
 Zero-based index of the active walkthrough step on mount (when `@step` directives are declared).
 ::
 
@@ -69,7 +69,7 @@ Zero-based index of the active walkthrough step on mount (when `@step` directive
 Optional i18n overrides for accessible dialog titles, toolbar buttons, trace mode names, and copy confirmations.
 ::
 
-::param-field{name="onSelect / onStepChange" type="(value: string | number | undefined) => void"}
+::param-field{name="onselect / onstep" type="(value: string | number | undefined) => void"}
 Optional callbacks fired when the pinned part ID or active walkthrough step index changes.
 ::
 

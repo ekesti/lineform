@@ -22,7 +22,7 @@ col gap=2.4 align=center {
   row gap=1.8 align=stretch {
     dsl: record "DSL / Spec" color=blue badge="INPUT" detail="Human- and agent-friendly plain-text grammar or typed IR input" {
       syntax: "drafting DSL" color=blue
-      spec: "LineformSpec"
+      spec: "Spec"
       theme: "8 dual palettes"
       variant: "4 styles"
     }
@@ -63,7 +63,7 @@ row gap=2 align=center {
   front: group "Frontend" badge="PARSE" {
     col gap=1 align=stretch {
       lex: box "Lexer" color=blue detail="charCodeAt single-pass scanner with O(log N) line spans"
-      parse: box "Parser" color=cyan detail="Error-recovering recursive descent into canonical LineformSpec"
+      parse: box "Parser" color=cyan detail="Error-recovering recursive descent into canonical Spec"
       analyze: box "Analyzer" color=magenta detail="Scoped IDs, cycle detection, Levenshtein fixes, and IR hints"
       lex -> parse -> analyze
     }
@@ -79,7 +79,7 @@ row gap=2 align=center {
     col gap=1 align=stretch {
       svg: store "SVG Emitter" fill=hatch color=green detail="4 variants, 8 dual-scheme ANSI themes, unified 2.5D iso"
       view: box "Svelte 5 Viewer" color=blue detail="Zero-reserialization DOM class sync, trace, and fullscreen zoom"
-      diag: box "Diagnostics" color=red detail="Caret-underlined errors and machine-applicable applyFix patches"
+      diag: box "Diagnostics" color=red detail="Caret-underlined errors and machine-applicable fix patches"
     }
   }
 }
@@ -111,7 +111,7 @@ items = [
 { title = "Multi-Pass Wire Router", tag = "ROUTE", icon = "git-branch", to = "/showcase", text = "Obstacle-aware A* routing, horizontal & vertical corridor alignment, port pins, self-loops, and smooth curves." },
 { title = "2.5D Isometric Stacks", tag = "ISO", icon = "layers", to = "/showcase", text = "Unified isometric projection for stacked planes, nested 2D layouts, rounded slab walls, and z-ordered risers." },
 { title = "4 Variants & 8 Themes", tag = "STYLE", icon = "palette", to = "/guides/themes-and-variants", text = "Switch between draft, sketch, technical, and minimal styles with Cosmofi and 7 curated dual-scheme ANSI themes." },
-{ title = "Self-Healing Diagnostics", tag = "AGENT", icon = "wrench", to = "/guides/diagnostics", text = "Rust/Oxc-style LF1xxx–LF3xxx diagnostics with caret snippets, hints, and machine-applicable applyFix patches." },
+{ title = "Self-Healing Diagnostics", tag = "AGENT", icon = "wrench", to = "/guides/diagnostics", text = "Rust/Oxc-style LF1xxx–LF3xxx diagnostics with caret snippets, hints, and machine-applicable fix patches." },
 ]
 +++
 ::
@@ -152,17 +152,17 @@ compute.jobs -> storage.obj
 ```
 
 ```ts [headless.ts]
-import { compileLineform, renderSvg } from 'lineform'
+import { compile, render } from 'lineform'
 
-const result = compileLineform(source, {
+const result = compile(source, {
   variant: 'draft',
   theme: 'cosmofi',
 })
 
 if (result.ok) {
-  const standalone = renderSvg(result.scene, {
-    idPrefix: 'arch',
-    inlineStyles: true,
+  const standalone = render(result.scene, {
+    prefix: 'arch',
+    inline: true,
   })
 }
 ```
@@ -173,7 +173,7 @@ if (result.ok) {
   import source from './stack.lf?raw'
 </script>
 
-<Lineform {source} variant="draft" showInspector />
+<Lineform {source} variant="draft" inspector />
 ```
 
 :::

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { compileLineform } from '#src/compile'
+import { compile } from '#src/compile'
 import type {
   AnalyzedLineform,
   LineformAnalysis,
@@ -1477,7 +1477,7 @@ spec#s -> out.html#n "shell"
 docs#s -> out.search#n "index"
 docs#s -> out.ai#n "mirrors"
 `
-    const { scene } = compileLineform(heroDsl)
+    const { scene } = compile(heroDsl)
     const outGroup = must(
       scene.groups.find((g) => g.scopedId === 'out'),
       'out group',
@@ -1580,7 +1580,7 @@ compiler.idx -> outputs.html "chunk"
 compiler.parse -> outputs.md "mirror"
 compiler.parse -> outputs.disco "index"
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const report = auditSceneCollisions(
       scene.wires,
       scene.parts,
@@ -1600,7 +1600,7 @@ col gap=2.4 align=center {
 }
 top#s -> target.svc#n "dispatch"
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const grp = must(scene.groups[0], 'target group')
     const svc = must(
       scene.parts.find((p) => p.scopedId === 'target.svc'),

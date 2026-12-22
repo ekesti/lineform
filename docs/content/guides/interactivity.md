@@ -65,12 +65,12 @@ api --> metrics "metrics" use=telemetry
 
 ## Opt-In Part Inspector
 
-By default (`showInspector={false}`), clicking a node pins its trace path cleanly without adding extra vertical chrome below compact figures. Opt in to the full metadata inspector card when your diagram carries `detail`, `ports`, `fields`, or `href` metadata:
+By default (`inspector={false}`), clicking a node pins its trace path cleanly without adding extra vertical chrome below compact figures. Opt in to the full metadata inspector card when your diagram carries `detail`, `ports`, `fields`, or `href` metadata:
 
 :::code-group
 
 ```svelte [Component Prop]
-<Lineform source={diagram} showInspector />
+<Lineform source={diagram} inspector />
 ```
 
 ````md [Prophecy Fenced Block]
@@ -109,21 +109,21 @@ api -> db "SQL"
 Building a React, Vue, Solid, or custom Web Component wrapper? Import the pure, framework-agnostic state machine from `lineform/interact` — zero Svelte or DOM dependency:
 
 ```ts [custom-viewer.ts]
+import { compile } from 'lineform'
 import {
-  compileLineform,
-  createInteractionState,
-  getInspectorInfo,
-  getInteractionSnapshot,
-  pinPart,
-  setTraceMode,
-} from 'lineform'
+  createState,
+  inspect,
+  pin,
+  snapshot,
+  trace,
+} from 'lineform/interact'
 
-const { scene } = compileLineform(source)
-let state = createInteractionState(scene)
+const { scene } = compile(source)
+let state = createState(scene)
 
-state = pinPart(state, 'edge.waf')
-state = setTraceMode(state, 'downstream')
+state = pin(state, 'edge.waf')
+state = trace(state, 'downstream')
 
-const snapshot = getInteractionSnapshot(state)
-const info = getInspectorInfo(scene, state)
+const view = snapshot(state)
+const info = inspect(scene, 'edge.waf')
 ```

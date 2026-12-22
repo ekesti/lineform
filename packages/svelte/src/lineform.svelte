@@ -5,24 +5,24 @@
   structured `LineformSpec` (`spec`), or inline spec props.
 -->
 <script lang="ts">
+  import { render } from 'lineform'
   import {
     clearHover,
     clearPin,
     clearStep,
-    getInspectorInfo,
-    getInteractionSnapshot,
-    goToStep,
+    goStep,
     hoverPart,
     hoverWire,
+    inspect,
     nextStep,
-    pinPart,
+    pin,
     prevStep,
-    renderSvg,
-    setTraceMode,
+    snapshot as get_snapshot,
     toggleLayer,
-    togglePinPart,
-  } from 'lineform'
-  import type { TraceMode } from 'lineform'
+    togglePin,
+    trace,
+  } from 'lineform/interact'
+  import type { TraceMode } from 'lineform/interact'
   import type { Attachment } from 'svelte/attachments'
 
   import ControlsBar from './controls-bar.svelte'
@@ -54,7 +54,7 @@
     variant,
     theme,
     accent,
-    customThemes,
+    themes,
     projection,
     canvas,
     origin,
@@ -68,13 +68,13 @@
     steps,
     layers,
     interactive = true,
-    showControls = true,
-    showInspector = false,
-    initialStep,
+    controls = true,
+    inspector = false,
+    step,
     labels,
     class: className = '',
-    onSelect,
-    onStepChange,
+    onselect,
+    onstep,
   }: LineformProps = $props()
 
   const uid = $props.id()
@@ -91,7 +91,7 @@
         variant,
         theme,
         accent,
-        customThemes,
+        themes,
         projection,
         canvas,
         origin,
@@ -105,35 +105,31 @@
         steps,
         layers,
       },
-      { idPrefix: prefix, inlineStyles: true },
+      { prefix, inline: true },
     ),
   )
 
   const initialSnapshot = $derived(
-    initialStep !== undefined && initialStep >= 0
-      ? getInteractionSnapshot(
-          createInitialInteraction(compiled, initialStep),
-        )
+    step !== undefined && step >= 0
+      ? get_snapshot(createInitialInteraction(compiled, step))
       : undefined,
   )
 
   const svgHtml = $derived(
     initialSnapshot
-      ? renderSvg(compiled.scene, {
-          idPrefix: prefix,
+      ? render(compiled.scene, {
+          prefix,
           variant,
           theme,
           accent,
-          customThemes,
-          inlineStyles: true,
-          activeState: initialSnapshot,
+          themes,
+          inline: true,
+          state: initialSnapshot,
         })
       : compiled.svg,
   )
 
-  let interaction = $derived(
-    createInitialInteraction(compiled, initialStep),
-  )
+  let interaction = $derived(createInitialInteraction(compiled, step))
   let keyboardFocusId = $state<string | undefined>()
   let expanded = $state(false)
   let morphHidden = $state(false)
@@ -149,7 +145,7 @@
   let triggerBtn = $state<HTMLButtonElement | undefined>()
   let previouslyFocused: HTMLElement | null = null
 
-  const snapshot = $derived(getInteractionSnapshot(interaction))
+  const snapshot = $derived(get_snapshot(interaction))
   const accessibleTitle = $derived(
     compiled.scene.title ??
       compiled.scene.caption ??
@@ -170,12 +166,12 @@
   const inspectorInfo = $derived(
     inspectorId === undefined
       ? undefined
-      : getInspectorInfo(compiled.scene, inspectorId),
+      : inspect(compiled.scene, inspectorId),
   )
   const inspectorVisible = $derived(
     interactive &&
-      showControls &&
-      showInspector &&
+      controls &&
+      inspector &&
       inspectorInfo !== undefined &&
       (snapshot.pinnedPart !== undefined ||
         hasInspectorContent(inspectorInfo)),
@@ -184,18 +180,18 @@
     resolveFigureThemeStyle(
       theme ?? compiled.scene.theme,
       accent ?? compiled.scene.accent,
-      customThemes,
+      themes,
     ),
   )
   const fullscreenSvgHtml = $derived(
     expanded
-      ? renderSvg(compiled.scene, {
-          idPrefix: `${prefix}-fs`,
+      ? render(compiled.scene, {
+          prefix: `${prefix}-fs`,
           variant,
           theme,
           accent,
-          customThemes,
-          inlineStyles: true,
+          themes,
+          inline: true,
           live: true,
         })
       : '',
@@ -220,7 +216,7 @@
   })
 
   function emit_step(nextIndex: number): void {
-    onStepChange?.(nextIndex >= 0 ? nextIndex : undefined)
+    onstep?.(nextIndex >= 0 ? nextIndex : undefined)
   }
 
   function handle_hover_part(partId: string | undefined): void {
@@ -242,29 +238,29 @@
   function handle_toggle_pin(partId: string): void {
     hoverScheduler.cancel()
     const wasPinned = interaction.pinnedPart === partId
-    interaction = togglePinPart(interaction, partId)
+    interaction = togglePin(interaction, partId)
     if (wasPinned) {
       interaction = clearHover(interaction)
       hoverScheduler.reset()
     }
-    onSelect?.(interaction.pinnedPart)
+    onselect?.(interaction.pinnedPart)
   }
 
   function handle_jump_part(partId: string): void {
     hoverScheduler.cancel()
-    interaction = pinPart(interaction, partId)
-    onSelect?.(interaction.pinnedPart)
+    interaction = pin(interaction, partId)
+    onselect?.(interaction.pinnedPart)
   }
 
   function handle_clear_pin(): void {
     hoverScheduler.reset()
     interaction = clearHover(clearPin(interaction))
     keyboardFocusId = undefined
-    onSelect?.(undefined)
+    onselect?.(undefined)
   }
 
   function handle_trace_mode(mode: TraceMode): void {
-    interaction = setTraceMode(interaction, mode)
+    interaction = trace(interaction, mode)
   }
 
   function handle_prev_step(): void {
@@ -278,7 +274,7 @@
   }
 
   function handle_go_to_step(index: number): void {
-    interaction = goToStep(interaction, index)
+    interaction = goStep(interaction, index)
     emit_step(interaction.activeStepIndex)
   }
 
@@ -297,7 +293,7 @@
   }
 
   function handle_stage_click(event: MouseEvent): void {
-    if (!interactive || !showInspector) return
+    if (!interactive || !inspector) return
     const partId = findClickablePartId(event.target)
     if (partId !== undefined) {
       handle_toggle_pin(partId)
@@ -329,7 +325,7 @@
   }
 
   function handle_part_key_activation(event: KeyboardEvent): void {
-    if (!showInspector || (event.key !== 'Enter' && event.key !== ' ')) {
+    if (!inspector || (event.key !== 'Enter' && event.key !== ' ')) {
       return
     }
     const partId = findClickablePartId(event.target)
@@ -454,7 +450,7 @@
     {
       'is-iso': compiled.scene.iso,
       'has-focus': snapshot.dimmed,
-      'is-inspectable': interactive && showInspector,
+      'is-inspectable': interactive && inspector,
     },
   ]}
   style={figureThemeStyle}
@@ -482,7 +478,7 @@
         {@html svgHtml}
       </div>
 
-      {#if interactive && showControls}
+      {#if interactive && controls}
         <button
           bind:this={triggerBtn}
           type="button"
@@ -515,7 +511,7 @@
     </div>
   {/if}
 
-  {#if interactive && showControls && hasControlsContent}
+  {#if interactive && controls && hasControlsContent}
     <ControlsBar
       steps={compiled.scene.steps}
       layers={compiled.scene.layers}
@@ -552,11 +548,11 @@
     {variant}
     {theme}
     {accent}
-    {customThemes}
+    {themes}
     themeStyle={figureThemeStyle}
     {snapshot}
     {interactive}
-    inspectable={showInspector}
+    inspectable={inspector}
     labels={uiLabels}
     rotateDeg={expandViewport.rotateDeg}
     initialWidth={expandViewport.width}

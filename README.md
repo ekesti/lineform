@@ -20,9 +20,9 @@ npm install @lineform/svelte
 Headless TypeScript / Node / browser (`lineform`):
 
 ```ts
-import { compileLineform, renderSvg } from 'lineform'
+import { compile, render } from 'lineform'
 
-const result = compileLineform(`
+const result = compile(`
   row gap=2 {
     a: box "Ingest"
     b: store "Warehouse" fill=hatch
@@ -31,9 +31,9 @@ const result = compileLineform(`
 `)
 
 if (result.ok) {
-  const svg = renderSvg(result.scene, {
-    idPrefix: 'arch',
-    inlineStyles: true,
+  const svg = render(result.scene, {
+    prefix: 'arch',
+    inline: true,
   })
 }
 ```

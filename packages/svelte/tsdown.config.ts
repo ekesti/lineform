@@ -14,7 +14,7 @@ export default defineConfig({
   dts: false,
   clean: true,
   deps: {
-    neverBundle: ['lineform', 'svelte', /^svelte\//, /\.svelte$/],
+    neverBundle: [/^lineform(\/|$)/, 'svelte', /^svelte\//, /\.svelte$/],
   },
   copy: [{ from: 'src/**/*.svelte', to: 'dist', flatten: false }],
   async onSuccess() {

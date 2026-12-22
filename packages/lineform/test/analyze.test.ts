@@ -6,7 +6,7 @@ import {
   findClosest,
   parseEndpointRaw,
 } from '#src/analyze'
-import { compileLineform } from '#src/compile'
+import { compile } from '#src/compile'
 import { parseLineform } from '#src/dsl'
 import { applyFix, hasErrors } from '#src/ir'
 import type {
@@ -529,7 +529,7 @@ pipeline: sequence {
   }
 }
 `
-    const result = compileLineform(src)
+    const result = compile(src)
     expect(result.ok).toBe(true)
     expect(result.scene.portLabels).toBe(true)
     expect(result.svg).toContain('<svg')
@@ -776,7 +776,7 @@ p1: plate "Compute" z=2 {
       ],
     }
 
-    const compiled = compileLineform(spec)
+    const compiled = compile(spec)
     expect(compiled.ok).toBe(true)
     expect(compiled.scene.wires.map((w) => w.label)).toEqual([
       'first',
@@ -804,7 +804,7 @@ lanes ticks=[0, 5, 10] {
   sync: region "GPU+CPU Sync" from=3 to=5 lanes=[cpu, gpu] color=cyan
 }
 `
-    const okRes = compileLineform(okSrc)
+    const okRes = compile(okSrc)
     expect(okRes.ok).toBe(true)
     const syncGroup = okRes.scene.groups.find((g) => g.shortId === 'sync')!
     const gpuPart = okRes.scene.parts.find((p) => p.shortId === 'draw')!

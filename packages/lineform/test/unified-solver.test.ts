@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { compileLineform } from '#src/compile'
+import { compile } from '#src/compile'
 import type { LineformScene, Rect } from '#src/ir'
 import {
   auditSceneCollisions,
@@ -65,7 +65,7 @@ sequence gap=2.6 {
   }
 }
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const report = audit_full_scene(scene)
     expect(report.totalSeverity).toBe(0)
     expect(report.sequenceCollisions).toEqual([])
@@ -85,7 +85,7 @@ worker -> store "commit"
 dim ingress#w .. store#e "end-to-end SLA (< 25ms)" offset=-1.5
 note worker side=n "Idempotent retry handler" n=1
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const report = audit_full_scene(scene)
     expect(report.totalSeverity).toBe(0)
     expect(report.annotationCollisions).toEqual([])
@@ -135,7 +135,7 @@ core.api -> data.otel "traces" style=dashed color=yellow layer=obs
 dim client#w .. core.api#e "synchronous critical path" offset=-1.5
 note core.api side=n "Stateless & horizontally scaled" n=1
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const report = audit_full_scene(scene)
     expect(report.totalSeverity).toBe(0)
     expect(report.collidingWires).toEqual([])
@@ -162,7 +162,7 @@ note b side=n "Second callout" n=2
 dim a#w .. b#e "phase 1" offset=-1
 dim a#w .. c#e "total pipeline" offset=-1
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const report = audit_full_scene(scene)
     expect(report.totalSeverity).toBe(0)
     const n1 = plannedNoteRect(must(scene.notes[0], 'n1'))
@@ -194,7 +194,7 @@ lanes {
 input.reconcile -> layout.measure
 layout.encode -> gpu.submit
 `
-    const { scene, svg } = compileLineform(dsl)
+    const { scene, svg } = compile(dsl)
     const report = audit_full_scene(scene)
     expect(report.totalSeverity).toBe(0)
     const header = must(
@@ -225,7 +225,7 @@ row gap=2 {
   tight: box "Supercalifragilistic" size=[3, 2]
 }
 `
-    const { scene, svg } = compileLineform(dsl)
+    const { scene, svg } = compile(dsl)
     const wrapped = must(
       scene.parts.find((p) => p.scopedId === 'wrapped'),
       'wrapped box',
@@ -259,7 +259,7 @@ l3 -> l0
 l3 -> os
 l2 -> l1
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const fanout = scene.wires.slice(1)
     expect(fanout).toHaveLength(4)
     const xs = fanout.map((w) => must(w.points[0], 'p0')[0])
@@ -281,7 +281,7 @@ stack dz=3.2 {
 app -> ui "IPC"
 ui -> gpu
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const w0 = must(scene.wires[0], 'w0')
     const w1 = must(scene.wires[1], 'w1')
     expect(w0.points[0]![0]).toBeCloseTo(w1.points[0]![0], 1)
@@ -306,7 +306,7 @@ lanes {
 app.v1 -> host.proc "frames" style=signal
 app.v2 -> host.proc "frames" style=signal
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const w1 = must(scene.wires[0], 'v1 -> host')
     const w2 = must(scene.wires[1], 'v2 -> host')
     expect(w1.points).toHaveLength(2)
@@ -359,7 +359,7 @@ app#e -> gpu.d3d#w style=signal
 app#e -> gpu.vk#w style=signal
 app#e --> gpu.sw#w
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     const fanIn = scene.wires.slice(0, 2)
     expect(fanIn[0]!.points.at(-1)![1]).toBeCloseTo(
       fanIn[1]!.points.at(-1)![1],
@@ -420,7 +420,7 @@ comp.springs -> gpu.draw1 style=signal
 input.scroll -> comp.scrollStep style=signal
 comp.scrollStep -> gpu.draw2 style=signal
 `
-    const { scene, diagnostics } = compileLineform(dsl)
+    const { scene, diagnostics } = compile(dsl)
     expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([])
     expect(scene.dims).toHaveLength(3)
     expect(scene.dims[0]!.accent).toBe(true)
@@ -456,7 +456,7 @@ lanes ticks=[] {
   }
 }
 `
-    const { scene } = compileLineform(dsl)
+    const { scene } = compile(dsl)
     expect(scene.marks.filter((m) => m.kind === 'axis')).toHaveLength(0)
   })
 })
@@ -490,7 +490,7 @@ env#w -> tool#e "re-runs the scopes that read it" style=signal
 set#w -> count#e "re-runs this scope" style=signal
 leaf#w --> hover#e "GPU spring, no rebuild"
 `
-    const { scene, diagnostics } = compileLineform(dsl)
+    const { scene, diagnostics } = compile(dsl)
     expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([])
     const triggerWires = scene.wires.slice(-3)
     for (const w of triggerWires) {

@@ -1,6 +1,6 @@
 {
   "name": "lineform",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A schematic engine and DSL for composable 2D and isometric technical diagrams.",
   "keywords": [
     "diagram",
@@ -39,33 +39,9 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./analyze": {
-      "types": "./dist/analyze.d.ts",
-      "default": "./dist/analyze.js"
-    },
-    "./dsl": {
-      "types": "./dist/dsl.d.ts",
-      "default": "./dist/dsl.js"
-    },
     "./interact": {
       "types": "./dist/interact.d.ts",
       "default": "./dist/interact.js"
-    },
-    "./ir": {
-      "types": "./dist/ir.d.ts",
-      "default": "./dist/ir.js"
-    },
-    "./layout": {
-      "types": "./dist/layout.d.ts",
-      "default": "./dist/layout.js"
-    },
-    "./route": {
-      "types": "./dist/route.d.ts",
-      "default": "./dist/route.js"
-    },
-    "./svg": {
-      "types": "./dist/svg.d.ts",
-      "default": "./dist/svg.js"
     },
     "./package.json": "./package.json"
   },

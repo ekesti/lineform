@@ -1,25 +1,19 @@
+import { compile, resolveTheme } from 'lineform'
+import type { Color, Options, Result, Spec, Theme, Variant } from 'lineform'
 import {
   ANSI_COLORS,
-  compileLineform,
-  createInteractionState,
-  goToStep,
+  createState,
+  goStep,
   isAnsiColor,
   isSafeCssColor,
-  resolveTheme,
-  viewportTransform,
-} from 'lineform'
+  transform,
+} from 'lineform/interact'
 import type {
-  LineformSpec,
-  LineformTheme,
-  ColorValue,
-  CompileOptions,
-  CompileResult,
   InspectorInfo,
   InteractionSnapshot,
   InteractionState,
-  Variant,
   ViewportState,
-} from 'lineform'
+} from 'lineform/interact'
 
 import type {
   LineformLabels,
@@ -94,7 +88,7 @@ export function resolveLabels(
   return { ...DEFAULT_LABELS, ...strip_undefined(labels) }
 }
 
-function build_inline_spec(props: LineformProps): LineformSpec {
+function build_inline_spec(props: LineformProps): Spec {
   const variant: Variant | undefined =
     typeof props.variant === 'string' ? props.variant : undefined
   const fields = strip_undefined({
@@ -120,22 +114,20 @@ function build_inline_spec(props: LineformProps): LineformSpec {
 
 function merge_compile_options(
   props: LineformProps,
-  options?: CompileOptions,
-): CompileOptions {
+  options?: Options,
+): Options {
   return {
     ...strip_undefined({
       variant: props.variant,
       theme: props.theme,
       accent: props.accent,
-      customThemes: props.customThemes,
+      themes: props.themes,
     }),
     ...options,
   }
 }
 
-function resolve_accent_var(
-  accent: ColorValue | undefined,
-): string | undefined {
+function resolve_accent_var(accent: Color | undefined): string | undefined {
   if (accent === undefined || accent === 'accent') return undefined
   if (isAnsiColor(accent)) return `--_accent:var(--lf-ansi-${accent})`
   return isSafeCssColor(accent) ? `--_accent:${accent.trim()}` : undefined
@@ -143,13 +135,13 @@ function resolve_accent_var(
 
 function theme_palette_decls(
   themeName: string | undefined,
-  customThemes?: Readonly<Record<string, LineformTheme>>,
+  themes?: Readonly<Record<string, Theme>>,
 ): string[] {
   if (themeName === undefined || themeName === 'cosmofi') return []
-  const theme = resolveTheme(themeName, customThemes)
+  const resolved = resolveTheme(themeName, themes)
   return ANSI_COLORS.map(
     (name) =>
-      `--lf-ansi-${name}:light-dark(${theme.light[name]},${theme.dark[name]})`,
+      `--lf-ansi-${name}:light-dark(${resolved.light[name]},${resolved.dark[name]})`,
   )
 }
 
@@ -160,10 +152,10 @@ function theme_palette_decls(
  */
 export function resolveFigureThemeStyle(
   themeName: string | undefined,
-  accent: ColorValue | undefined,
-  customThemes?: Readonly<Record<string, LineformTheme>>,
+  accent: Color | undefined,
+  themes?: Readonly<Record<string, Theme>>,
 ): string | undefined {
-  const decls = theme_palette_decls(themeName, customThemes)
+  const decls = theme_palette_decls(themeName, themes)
   const accentDecl = resolve_accent_var(accent)
   if (accentDecl) decls.push(accentDecl)
   return decls.length > 0 ? decls.join(';') : undefined
@@ -171,31 +163,31 @@ export function resolveFigureThemeStyle(
 
 /**
  * Compiles `<Lineform>` props (`source`, `spec`, or inline spec fields) via
- * {@link compileLineform}.
+ * {@link compile}.
  */
 export function resolveLineformInput(
   props: LineformProps,
-  options?: CompileOptions,
-): CompileResult {
+  options?: Options,
+): Result {
   const compileOpts = merge_compile_options(props, options)
   if (props.source !== undefined) {
-    return compileLineform(props.source, compileOpts)
+    return compile(props.source, compileOpts)
   }
   const spec = props.spec ?? build_inline_spec(props)
-  return compileLineform(spec, compileOpts)
+  return compile(spec, compileOpts)
 }
 
 /**
  * Creates the initial {@link InteractionState} for a compiled scene,
- * honoring an optional `initialStep`.
+ * honoring an optional `step`.
  */
 export function createInitialInteraction(
-  result: CompileResult,
-  initialStep: number | undefined,
+  result: Result,
+  step: number | undefined,
 ): InteractionState {
-  const base = createInteractionState(result.scene)
-  if (initialStep === undefined || initialStep < 0) return base
-  return goToStep(base, initialStep)
+  const base = createState(result.scene)
+  if (step === undefined || step < 0) return base
+  return goStep(base, step)
 }
 
 function has_closest(value: unknown): value is _ClosestCapable {
@@ -430,8 +422,7 @@ export function ensureStageGroup(svgEl: SVGSVGElement): SVGGElement {
 }
 
 /**
- * Applies {@link viewportTransform} to the `<g class="lf-stage">` inside
- * `svgEl`.
+ * Applies {@link transform} to the `<g class="lf-stage">` inside `svgEl`.
  */
 export function syncStageViewport(
   svgEl: SVGSVGElement | null | undefined,
@@ -439,7 +430,7 @@ export function syncStageViewport(
 ): void {
   if (!svgEl) return
   const stage = ensureStageGroup(svgEl)
-  stage.setAttribute('transform', viewportTransform(viewport))
+  stage.setAttribute('transform', transform(viewport))
 }
 
 /**

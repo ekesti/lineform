@@ -22,7 +22,7 @@ import {
   renderIsoSlab,
   wrapIsoPlane,
 } from './iso'
-import { renderSvg } from './render'
+import { renderScene } from './render'
 import { renderPart } from './shapes'
 import {
   hashSeed,
@@ -68,7 +68,7 @@ export {
   renderIsoExtrusion,
   renderIsoSlab,
   renderPart,
-  renderSvg,
+  renderScene,
   renderThemeCss,
   resolveTheme,
   resolveVariant,
@@ -84,7 +84,7 @@ export {
 
 export type { IsoExtrusionSpec } from './iso'
 
-export type { RenderSvgOptions } from './render'
+export type { RenderOptions } from './render'
 export type { ShapeRenderContext } from './shapes'
 export type { SketchOptions } from './sketch'
 export type { GlyphTextOptions } from './text'

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { isAnsiColor, isSafeCssColor } from 'lineform'
-  import type { ColorValue, InspectorInfo, TraceMode } from 'lineform'
+  import type { Color } from 'lineform'
+  import { isAnsiColor, isSafeCssColor } from 'lineform/interact'
+  import type { InspectorInfo, TraceMode } from 'lineform/interact'
 
   import { captionSwap, slideFade } from './motion'
   import type { ResolvedLineformLabels } from './types'
@@ -35,7 +36,7 @@
     )
   }
 
-  function resolve_chip_color(color: ColorValue): string {
+  function resolve_chip_color(color: Color): string {
     if (color === 'accent') return 'var(--_accent)'
     if (isAnsiColor(color)) return `var(--lf-ansi-${color})`
     return isSafeCssColor(color) ? color.trim() : 'var(--_accent)'

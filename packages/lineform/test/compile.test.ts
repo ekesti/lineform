@@ -1,18 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 
+import { compile, fix, render } from '../src'
+import type { Diagnostic, PlannedPart, Rect, Spec } from '../src'
 import {
-  applyFix,
-  compileLineform,
-  compileLineformSvg,
-  createInteractionState,
-  getInspectorInfo,
-  getInteractionSnapshot,
-  goToStep,
+  createState,
+  goStep,
+  inspect,
   nextStep,
-  pinPart,
-  setTraceMode,
-} from '../src'
-import type { LineformSpec, Diagnostic, PlannedPart, Rect } from '../src'
+  pin,
+  snapshot,
+  trace,
+} from '../src/interact'
 import { segmentIntersectsRect } from '../src/route'
 
 function find_part(parts: readonly PlannedPart[], id: string): PlannedPart {
@@ -86,7 +84,7 @@ function apply_all_fixes(
     .toSorted((a, b) => b.fix.span.start.offset - a.fix.span.start.offset)
   let current = source
   for (const diag of withFix) {
-    current = applyFix(current, diag.fix)
+    current = fix(current, diag.fix)
   }
   return current
 }
@@ -128,7 +126,7 @@ note api side=n "Primary handler" n=1
 @step "Persistence" focus=[api, db] wires=[api.db->db]
 `
 
-    const result = compileLineform(dsl, { idPrefix: 'req' })
+    const result = compile(dsl, { prefix: 'req' })
 
     expect(result.ok).toBe(true)
     expect(
@@ -167,10 +165,10 @@ note api side=n "Primary handler" n=1
 
     // Interaction state machine traces full downstream path:
     // client -> edge.waf -> edge.cdn -> edge.auth -> api -> db
-    let state = createInteractionState(scene)
-    state = pinPart(state, 'client')
-    state = setTraceMode(state, 'downstream')
-    const snap = getInteractionSnapshot(state)
+    let state = createState(scene)
+    state = pin(state, 'client')
+    state = trace(state, 'downstream')
+    const snap = snapshot(state)
     expect(snap.activeParts.has('client')).toBe(true)
     expect(snap.activeParts.has('edge.waf')).toBe(true)
     expect(snap.activeParts.has('edge.cdn')).toBe(true)
@@ -180,7 +178,7 @@ note api side=n "Primary handler" n=1
     expect(snap.activeWires.size).toBe(5)
 
     // Inspector metadata works on api
-    const info = getInspectorInfo(scene, 'api')
+    const info = inspect(scene, 'api')
     expect(info?.detail).toBe('REST gateway')
     expect(info?.incoming).toHaveLength(1)
     expect(info?.outgoing).toHaveLength(1)
@@ -191,16 +189,12 @@ note api side=n "Primary handler" n=1
     expect(scene.steps[1]!.wires.length).toBe(3)
     expect(scene.steps[2]!.wires.length).toBe(1)
 
-    const step0 = getInteractionSnapshot(
-      goToStep(createInteractionState(scene), 0),
-    )
+    const step0 = snapshot(goStep(createState(scene), 0))
     expect(step0.activeParts.has('client')).toBe(true)
     expect(step0.activeParts.has('edge.waf')).toBe(true)
     expect(step0.activeWires.size).toBe(1)
 
-    const step1 = getInteractionSnapshot(
-      nextStep(goToStep(createInteractionState(scene), 0)),
-    )
+    const step1 = snapshot(nextStep(goStep(createState(scene), 0)))
     expect(step1.activeParts.has('api')).toBe(true)
     expect(step1.activeWires.size).toBe(3)
   })
@@ -225,7 +219,7 @@ host -> pool.q
 mon -> host
 `
 
-    const result = compileLineform(dsl)
+    const result = compile(dsl)
     expect(result.ok).toBe(true)
     expect(
       result.diagnostics.filter((d) => d.severity === 'error'),
@@ -272,7 +266,7 @@ top.web -> bottom.pg
 top.jobs -> bottom.s3
 `
 
-    const result = compileLineform(dsl)
+    const result = compile(dsl)
     expect(result.ok).toBe(true)
     expect(
       result.diagnostics.filter((d) => d.severity === 'error'),
@@ -337,7 +331,7 @@ lanes ticks=[0, 2, 4, 6, 8] {
 }
 `
 
-    const result = compileLineform(dsl)
+    const result = compile(dsl)
     expect(result.ok).toBe(true)
     expect(
       result.diagnostics.filter((d) => d.severity === 'error'),
@@ -372,22 +366,22 @@ row gap=2 {
 a -> b "link"
 `
 
-    const draft = compileLineform(dsl, { variant: 'draft', idPrefix: 'v' })
-    const sketch1 = compileLineform(dsl, {
+    const draft = compile(dsl, { variant: 'draft', prefix: 'v' })
+    const sketch1 = compile(dsl, {
       variant: 'sketch',
-      idPrefix: 'v',
+      prefix: 'v',
     })
-    const sketch2 = compileLineform(dsl, {
+    const sketch2 = compile(dsl, {
       variant: 'sketch',
-      idPrefix: 'v',
+      prefix: 'v',
     })
-    const technical = compileLineform(dsl, {
+    const technical = compile(dsl, {
       variant: 'technical',
-      idPrefix: 'v',
+      prefix: 'v',
     })
-    const minimal = compileLineform(dsl, {
+    const minimal = compile(dsl, {
       variant: 'minimal',
-      idPrefix: 'v',
+      prefix: 'v',
     })
 
     expect(draft.ok).toBe(true)
@@ -434,7 +428,7 @@ clinet -> api.in
 api.dbb -> db
 `
 
-    const first = compileLineform(brokenDsl)
+    const first = compile(brokenDsl)
     expect(first.ok).toBe(false)
 
     const errors = first.diagnostics.filter((d) => d.severity === 'error')
@@ -450,7 +444,7 @@ api.dbb -> db
     expect(healedDsl).toContain('client -> api.in')
     expect(healedDsl).toContain('api.db -> db')
 
-    const second = compileLineform(healedDsl)
+    const second = compile(healedDsl)
     expect(second.ok).toBe(true)
     expect(
       second.diagnostics.filter((d) => d.severity === 'error'),
@@ -480,12 +474,12 @@ api.dbb -> db
     const dsl = lines.join('\n')
 
     // Warm up JIT once
-    const warmup = compileLineform(dsl)
+    const warmup = compile(dsl)
     expect(warmup.ok).toBe(true)
     expect(warmup.scene.parts.length).toBe(30)
 
     const start = performance.now()
-    const result = compileLineform(dsl)
+    const result = compile(dsl)
     const elapsed = performance.now() - start
 
     expect(result.ok).toBe(true)
@@ -494,7 +488,7 @@ api.dbb -> db
   })
 
   test('supports structured LineformSpec input and compileLineformSvg helper', () => {
-    const spec: LineformSpec = {
+    const spec: Spec = {
       title: 'Structured Spec',
       nodes: [
         {
@@ -510,13 +504,13 @@ api.dbb -> db
       wires: [{ from: 'src', to: 'dst', label: 'stream' }],
     }
 
-    const result = compileLineform(spec, { inlineStyles: true })
+    const result = compile(spec, { inline: true })
     expect(result.ok).toBe(true)
     expect(result.svg).toContain('<style>')
     expect(result.svg).toContain('Source')
     expect(result.svg).toContain('Sink')
 
-    const svgOnly = compileLineformSvg(spec, { inlineStyles: true })
+    const svgOnly = render(spec, { inline: true })
     expect(svgOnly).toBe(result.svg)
   })
 
@@ -560,7 +554,7 @@ users.id#e -> sessions.user_id#w "1:N"
 entry -> api "init" -> [w1, w2] "dispatch"
 [w1, w2] --> done "finish"
 `
-    const result = compileLineform(dsl)
+    const result = compile(dsl)
     expect(result.ok).toBe(true)
     expect(
       result.diagnostics.filter((d) => d.severity === 'error'),

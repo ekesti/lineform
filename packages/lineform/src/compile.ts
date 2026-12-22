@@ -5,75 +5,26 @@
 
 import { analyzeLineform } from './analyze'
 import { parseLineform } from './dsl'
-import type { InteractionSnapshot } from './interact'
 import type {
   AnalyzedLineform,
+  Diagnostic,
   LineformScene,
   LineformSpec,
-  ColorValue,
-  Diagnostic,
-  Variant,
 } from './ir'
 import { hasErrors } from './ir/diagnostics'
 import { layoutLineform } from './layout'
-import { renderSvg } from './svg'
-import type {
-  LineformTheme,
-  RenderSvgOptions,
-  StyleVariantConfig,
-} from './svg'
+import { renderScene } from './svg'
+import type { RenderOptions } from './svg'
 
 /**
- * Options configuring {@link compileLineform} and {@link compileLineformSvg}.
+ * Options configuring {@link compile} and {@link render}.
  */
-export interface CompileOptions {
-  /**
-   * Optional visual variant override (preset name or custom config).
-   */
-  readonly variant?: Variant | StyleVariantConfig
-  /**
-   * Optional ANSI color theme override (built-in name or custom theme key).
-   */
-  readonly theme?: string
-  /**
-   * Optional diagram-level accent color override (ANSI name or CSS color).
-   */
-  readonly accent?: ColorValue
-  /**
-   * Custom themes registered for this compilation, keyed by theme name.
-   */
-  readonly customThemes?: Readonly<Record<string, LineformTheme>>
-  /**
-   * Unique `<defs>` ID prefix preventing collisions across multiple
-   * diagrams on the same page.
-   */
-  readonly idPrefix?: string
-  /**
-   * Embeds `LINEFORM_CSS` inside `<style>` for standalone SVG export.
-   */
-  readonly inlineStyles?: boolean
-  /**
-   * Optional interaction snapshot for SSR or static highlight/step exports.
-   */
-  readonly activeState?: InteractionSnapshot
-  /**
-   * Extra CSS class names appended to the root `<svg>` element.
-   */
-  readonly className?: string
-  /**
-   * Adds `.is-armed` for scroll-reveal draw-in choreography.
-   */
-  readonly armed?: boolean
-  /**
-   * Adds `.is-live` to activate animations immediately.
-   */
-  readonly live?: boolean
-}
+export type Options = RenderOptions
 
 /**
- * Full artifact bundle returned by {@link compileLineform}.
+ * Full artifact bundle returned by {@link compile}.
  */
-export interface CompileResult {
+export interface Result {
   readonly spec: LineformSpec
   readonly analyzed: AnalyzedLineform
   readonly scene: LineformScene
@@ -116,16 +67,9 @@ function resolve_spec_input(input: string | LineformSpec): {
   return { spec: input, parseDiagnostics: [] }
 }
 
-function to_render_options(
-  options: CompileOptions | undefined,
-): RenderSvgOptions {
-  if (!options) return {}
-  return options
-}
-
 function apply_variant_override(
   analyzed: AnalyzedLineform,
-  options: CompileOptions | undefined,
+  options: Options | undefined,
 ): AnalyzedLineform {
   const optVariant = options?.variant
   if (typeof optVariant === 'string') {
@@ -137,29 +81,28 @@ function apply_variant_override(
   return analyzed
 }
 
+function custom_theme_names(
+  options: Options | undefined,
+): ReadonlySet<string> | undefined {
+  if (!options?.themes) return undefined
+  return new Set(Object.keys(options.themes))
+}
+
+function is_scene_input(
+  input: LineformScene | LineformSpec | string,
+): input is LineformScene {
+  return typeof input === 'object' && 'parts' in input
+}
+
 /**
  * Compiles either a Lineform DSL string or a structured {@link LineformSpec}
  * through the full parse -> analyze -> layout -> route -> SVG render
  * pipeline.
- *
- * @param input Lineform DSL source or structured spec object.
- * @param options Optional variant, `<defs>` prefix, inline CSS, and SSR
- *   interaction state settings.
- *
- * @returns Full compilation result including IR, scene, SVG, diagnostics,
- *   and error-free `ok` flag.
  */
-function custom_theme_names(
-  options: CompileOptions | undefined,
-): ReadonlySet<string> | undefined {
-  if (!options?.customThemes) return undefined
-  return new Set(Object.keys(options.customThemes))
-}
-
-export function compileLineform(
+export function compile(
   input: string | LineformSpec,
-  options?: CompileOptions,
-): CompileResult {
+  options?: Options,
+): Result {
   const { spec, parseDiagnostics } = resolve_spec_input(input)
   const analyzed = apply_variant_override(
     analyzeLineform(spec, parseDiagnostics, custom_theme_names(options)),
@@ -175,7 +118,7 @@ export function compileLineform(
     diagnostics.length === scene.diagnostics.length
       ? scene
       : { ...scene, diagnostics }
-  const svg = renderSvg(finalScene, to_render_options(options))
+  const svg = renderScene(finalScene, options)
 
   return {
     spec,
@@ -188,17 +131,15 @@ export function compileLineform(
 }
 
 /**
- * Convenience wrapper compiling a Lineform DSL string or
- * {@link LineformSpec} directly into a rendered SVG string.
- *
- * @param input Lineform DSL source or structured spec object.
- * @param options Optional rendering and variant configuration.
- *
- * @returns Rendered SVG markup string.
+ * Renders a laid-out {@link LineformScene}, structured {@link LineformSpec},
+ * or Lineform DSL string directly into an accessible SVG string.
  */
-export function compileLineformSvg(
-  input: string | LineformSpec,
-  options?: CompileOptions,
+export function render(
+  input: LineformScene | LineformSpec | string,
+  options?: Options,
 ): string {
-  return compileLineform(input, options).svg
+  if (is_scene_input(input)) {
+    return renderScene(input, options)
+  }
+  return compile(input, options).svg
 }

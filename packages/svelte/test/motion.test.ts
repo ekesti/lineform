@@ -2,16 +2,11 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import {
-  createInteractionState,
-  getInspectorInfo,
-  getInteractionSnapshot,
-  goToStep,
-} from 'lineform'
+import { createState, goStep, inspect, snapshot } from 'lineform/interact'
 import { render } from 'svelte/server'
 
-import { resolveLineformInput, resolveLabels } from '#src'
 import ControlsBar from '#src/controls-bar.svelte'
+import { resolveLabels, resolveLineformInput } from '#src/dom'
 import type { LineformTarget } from '#src/dom'
 import { lockDocumentScroll } from '#src/focus-trap'
 import FullscreenModal from '#src/fullscreen-modal.svelte'
@@ -459,15 +454,15 @@ a -> b
 @step "Write" focus=[a, b] wires=[a->b] caption="Client persists row"
 `,
     })
-    const state = goToStep(createInteractionState(compiled.scene), 0)
-    const snapshot = getInteractionSnapshot(state)
+    const state = goStep(createState(compiled.scene), 0)
+    const snap = snapshot(state)
 
     const out = render(FullscreenModal, {
       props: {
         scene: compiled.scene,
         svgHtml: compiled.svg,
         title: 'Sync Pipeline',
-        snapshot,
+        snapshot: snap,
         interactive: true,
         labels: resolveLabels(),
         rotateDeg: 90,
@@ -539,8 +534,8 @@ a -> b
 @step "Ingress" focus=[a] caption="Receive traffic"
 `,
     })
-    const state = goToStep(createInteractionState(compiled.scene), 0)
-    const snap = getInteractionSnapshot(state)
+    const state = goStep(createState(compiled.scene), 0)
+    const snap = snapshot(state)
 
     const out = render(ControlsBar, {
       props: {
@@ -563,7 +558,7 @@ a -> b
     expect(out.body).toContain('lf-layer-dot')
     expect(out.body).toContain('Receive traffic')
 
-    const info = getInspectorInfo(compiled.scene, 'a')!
+    const info = inspect(compiled.scene, 'a')!
     const inspOut = render(InspectorBar, {
       props: {
         info,

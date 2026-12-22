@@ -1,21 +1,21 @@
 <script lang="ts">
+  import { render } from 'lineform'
+  import type {
+    Color,
+    InteractionSnapshot,
+    Scene,
+    Theme,
+    Variant,
+    VariantConfig,
+  } from 'lineform'
   import {
-    panBy,
-    renderSvg,
+    pan,
     resetViewport,
-    zoomAt,
+    zoom,
     zoomIn,
     zoomOut,
-  } from 'lineform'
-  import type {
-    LineformScene,
-    LineformTheme,
-    ColorValue,
-    InteractionSnapshot,
-    StyleVariantConfig,
-    Variant,
-    ViewportState,
-  } from 'lineform'
+  } from 'lineform/interact'
+  import type { ViewportState } from 'lineform/interact'
 
   import {
     INITIAL_VIEWPORT,
@@ -41,13 +41,13 @@
   import type { ResolvedLineformLabels } from './types'
 
   interface _Props {
-    readonly scene: LineformScene
+    readonly scene: Scene
     readonly svgHtml: string
     readonly title: string
-    readonly variant?: Variant | StyleVariantConfig
+    readonly variant?: Variant | VariantConfig
     readonly theme?: string
-    readonly accent?: ColorValue
-    readonly customThemes?: Readonly<Record<string, LineformTheme>>
+    readonly accent?: Color
+    readonly themes?: Readonly<Record<string, Theme>>
     readonly themeStyle?: string
     readonly snapshot: InteractionSnapshot
     readonly interactive: boolean
@@ -76,7 +76,7 @@
     variant,
     theme,
     accent,
-    customThemes,
+    themes,
     themeStyle,
     snapshot,
     interactive,
@@ -243,7 +243,7 @@
     dragLastX = event.clientX
     dragLastY = event.clientY
     const [rdx, rdy] = rotateDragDelta(rawDx, rawDy, activeRotateDeg)
-    viewport = panBy(viewport, rdx, rdy)
+    viewport = pan(viewport, rdx, rdy)
   }
 
   function handle_pointer_up(event: PointerEvent): void {
@@ -270,7 +270,7 @@
     const factor = wheelZoomFactor(deltaY, event.ctrlKey)
     if (factor === 1) return
     const [ax, ay] = pointer_anchor(event)
-    viewport = zoomAt(viewport, viewport.scale * factor, ax, ay)
+    viewport = zoom(viewport, viewport.scale * factor, ax, ay)
   }
 
   function handle_stage_pointer_over(event: PointerEvent): void {
@@ -297,13 +297,13 @@
   }
 
   function copy_standalone_svg(): void {
-    const standalone = renderSvg(scene, {
-      inlineStyles: true,
+    const standalone = render(scene, {
+      inline: true,
       variant,
       theme,
       accent,
-      customThemes,
-      activeState: snapshot,
+      themes,
+      state: snapshot,
     })
     void write_clipboard(standalone)
   }

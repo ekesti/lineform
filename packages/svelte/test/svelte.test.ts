@@ -3,31 +3,28 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
-  createInteractionState,
-  getInspectorInfo,
-  getInteractionSnapshot,
-  pinPart,
-  setTraceMode,
+  createState,
+  inspect,
+  pin,
+  snapshot,
   toggleLayer,
-} from 'lineform'
+  trace,
+} from 'lineform/interact'
 import { compile } from 'svelte/compiler'
 import { render } from 'svelte/server'
 
-import {
-  Lineform,
-  Shot,
-  findLineformTarget,
-  resolveLineformInput,
-  resolveLabels,
-  syncSvgClasses,
-} from '#src'
-import type { ElementLike } from '#src'
+import { Lineform, Shot } from '#src'
 import {
   findClickablePartId,
+  findLineformTarget,
   formatZoomPercent,
   hasInspectorContent,
+  resolveLabels,
+  resolveLineformInput,
   rotateDragDelta,
+  syncSvgClasses,
 } from '#src/dom'
+import type { ElementLike } from '#src/dom'
 import InspectorBar from '#src/inspector-bar.svelte'
 
 class MockElement implements ElementLike {
@@ -302,7 +299,7 @@ b -> c
 @step "Receive" focus=[a, b] wires=[a->b] caption="Request enters ingress"
 @step "Persist" focus=[b, c] wires=[b->c] caption="Worker commits to DB"
 `
-    const out = render(Lineform, { props: { source, initialStep: 0 } })
+    const out = render(Lineform, { props: { source, step: 0 } })
 
     expect(out.body).toContain('lf-stepper')
     expect(out.body).toContain('aria-live="polite"')
@@ -423,11 +420,11 @@ row gap=2 {
 a -> b
 `,
     })
-    let state = createInteractionState(compiled.scene)
-    state = pinPart(state, 'a')
-    state = setTraceMode(state, 'direct')
+    let state = createState(compiled.scene)
+    state = pin(state, 'a')
+    state = trace(state, 'direct')
     state = toggleLayer(state, 'ops')
-    const snap = getInteractionSnapshot(state)
+    const snap = snapshot(state)
     const wireId = compiled.scene.wires[0]?.id ?? ''
 
     const elA = new MockElement({ 'data-lf-id': 'a' })
@@ -467,11 +464,11 @@ row gap=2 {
 edge.waf -> db.pg
 `,
     })
-    let state = createInteractionState(compiled.scene)
-    state = pinPart(state, 'edge.waf')
-    state = setTraceMode(state, 'upstream')
+    let state = createState(compiled.scene)
+    state = pin(state, 'edge.waf')
+    state = trace(state, 'upstream')
     state = toggleLayer(state, 'aux')
-    const snap = getInteractionSnapshot(state)
+    const snap = snapshot(state)
 
     const grpEdge = new MockElement({ 'data-lf-group': 'edge' })
     const grpDb = new MockElement({
@@ -526,8 +523,8 @@ row gap=2 {
 }
 `,
     })
-    const userInfo = getInspectorInfo(compiled.scene, 'user')
-    const pktInfo = getInspectorInfo(compiled.scene, 'pkt')
+    const userInfo = inspect(compiled.scene, 'user')
+    const pktInfo = inspect(compiled.scene, 'pkt')
     expect(userInfo).toBeDefined()
     expect(pktInfo).toBeDefined()
     expect(hasInspectorContent(userInfo)).toBe(true)
@@ -612,7 +609,7 @@ row gap=2 {
     const enabledOut = render(Lineform, {
       props: {
         source: 'row { a: box "API" detail="Gateway" }',
-        showInspector: true,
+        inspector: true,
       },
     })
     expect(enabledOut.body).toContain('is-inspectable')
@@ -621,16 +618,16 @@ row gap=2 {
       join(import.meta.dir, '../src/lineform.svelte'),
       'utf8',
     )
-    expect(bpSource).toContain('showInspector = false')
-    expect(bpSource).toContain('if (!interactive || !showInspector) return')
+    expect(bpSource).toContain('inspector = false')
+    expect(bpSource).toContain('if (!interactive || !inspector) return')
   })
 
-  test('FullscreenModal passes activeState snapshot for WYSIWYG SVG copy', () => {
+  test('FullscreenModal passes state snapshot for WYSIWYG SVG copy', () => {
     const source = readFileSync(
       join(import.meta.dir, '../src/fullscreen-modal.svelte'),
       'utf8',
     )
-    expect(source).toContain('activeState: snapshot')
+    expect(source).toContain('state: snapshot')
   })
 
   test('findLineformTarget and findClickablePartId identify parts, wires, and links', () => {
@@ -659,12 +656,8 @@ row gap=2 {
     const compiled = resolveLineformInput({
       source: 'row { a: box "A" detail="Gateway"\nb: box "B" }',
     })
-    expect(hasInspectorContent(getInspectorInfo(compiled.scene, 'a'))).toBe(
-      true,
-    )
-    expect(hasInspectorContent(getInspectorInfo(compiled.scene, 'b'))).toBe(
-      false,
-    )
+    expect(hasInspectorContent(inspect(compiled.scene, 'a'))).toBe(true)
+    expect(hasInspectorContent(inspect(compiled.scene, 'b'))).toBe(false)
 
     expect(rotateDragDelta(10, 25, 0)).toEqual([10, 25])
     expect(rotateDragDelta(10, 25, 90)).toEqual([25, -10])
