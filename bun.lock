@@ -17,7 +17,7 @@
       "name": "@lineform/docs",
       "devDependencies": {
         "@ekesti/brand": "^0.1.1",
-        "@ekesti/prophecy": "^0.3.1",
+        "@ekesti/prophecy": "^0.3.2",
       },
     },
     "packages/lineform": {
@@ -49,7 +49,7 @@
 
     "@ekesti/brand": ["@ekesti/brand@0.1.1", "", {}, "sha512-kW0usl6xCyMNMd6iT00KU4EalcePBtdXYZ7FqY+QFIFOuOYgbrXlMQERfNekYif1FNcQtX0QNaT9GNkyBzmGIA=="],
 
-    "@ekesti/prophecy": ["@ekesti/prophecy@0.3.1", "", { "dependencies": { "@comark/svelte": "^0.10.0", "@lineform/svelte": "^0.3.0", "@lucide/svelte": "^1.90.0", "@sveltejs/kit": "^3.5.2", "@sveltejs/vite-plugin-svelte": "^7.3.3", "beautiful-mermaid": "^1.1.3", "comark": "^0.10.0", "limn-hl": "^0.9.0", "lineform": "^0.3.0", "smol-toml": "^1.9.1", "svelte": "^5.60.2", "vertin": "^0.4.0", "vite": "^8.4.2", "zod": "^4.6.7" }, "bin": { "prophecy": "bin/prophecy.js" } }, "sha512-2CsMGkuCb5/6IPDj5cbNvOSA4V6yLUi9qX3MNwU9M396D/mMLOS+XLyqjoP3OY1qzJk1KIaG5Bm3npOmxEDdpQ=="],
+    "@ekesti/prophecy": ["@ekesti/prophecy@0.3.2", "", { "dependencies": { "@comark/svelte": "^0.10.0", "@lineform/svelte": "^0.3.1", "@lucide/svelte": "^1.90.0", "@sveltejs/kit": "^3.5.2", "@sveltejs/vite-plugin-svelte": "^7.3.3", "beautiful-mermaid": "^1.1.3", "comark": "^0.10.0", "limn-hl": "^0.10.2", "lineform": "^0.3.1", "smol-toml": "^1.9.1", "svelte": "^5.60.2", "vertin": "^0.4.0", "vite": "^8.4.2", "zod": "^4.6.7" }, "bin": { "prophecy": "bin/prophecy.js" } }, "sha512-G+hD9mc2YzfZNgZzhWasPJV5VMPf86e+CDeHx8BK92aYR+zfaa0dUF96zuL7fLlt1vwIFKb+h+eAO/2l0jC7ew=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 
@@ -313,7 +313,7 @@
 
     "lightningcss-win32-x64-msvc": ["lightningcss-win32-x64-msvc@1.33.0", "", { "os": "win32", "cpu": "x64" }, "sha512-OlEICDx/Xl0FqSp4bry8zFnCvGpig3Gl4gCquvYwHuqJKEC1+n9NgDniFvqHGmMv1ZkqDJrDqKKSykTDX+ehuA=="],
 
-    "limn-hl": ["limn-hl@0.9.0", "", {}, "sha512-3Uhsp9fb12vZwYnAMIUOR9iXppHoMjsv6mpPiRM6A4Ip3h8ETMkZH8ZKxz1w5+jsC7z3ou93DksScNtaFWKKDw=="],
+    "limn-hl": ["limn-hl@0.10.2", "", {}, "sha512-CXTJmLmJZ6kv8yRnAPSuC2HmDaEmtwhUUPQmEmygOQ0sco1wW3vbe1+tVkEwRkGDHo5lp29LYNMGQpBiPASm6Q=="],
 
     "lineform": ["lineform@workspace:packages/lineform"],
 

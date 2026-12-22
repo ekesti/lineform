@@ -11,6 +11,6 @@
   },
   "devDependencies": {
     "@ekesti/brand": "^0.1.1",
-    "@ekesti/prophecy": "^0.3.1"
+    "@ekesti/prophecy": "^0.3.2"
   }
 }
