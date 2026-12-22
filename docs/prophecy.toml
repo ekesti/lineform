@@ -32,7 +32,7 @@ accent = "#4C7663"
 accent_dark = "#7DAD96"
 
 [vars]
-version = "0.1.1"
+version = "0.1.2"
 
 [footer]
 note = "© 2026 Ekesti Labs · Published under MIT."
