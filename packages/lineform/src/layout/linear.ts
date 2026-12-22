@@ -6,7 +6,11 @@
 import type { Align, Justify, ResolvedContainerNode } from '#src/ir'
 
 import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
-import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
+import {
+  buildLabeledPairGaps,
+  harmonizeSiblingGaps,
+  pairGapBetween,
+} from './wire-gap'
 
 const DEFAULT_GAP = 2
 const DEFAULT_WRAP_LIMIT = 24
@@ -50,7 +54,7 @@ function compute_line_gaps(
     const b = items[i + 1]
     if (a && b) gaps.push(pairGapBetween(a.index, b.index, gap, pairGaps))
   }
-  return gaps
+  return harmonizeSiblingGaps(gaps, gap)
 }
 
 function flush_line(
@@ -289,7 +293,12 @@ export function measureLinear(
 ): MeasuredNode {
   const isRow = node.layout === 'row'
   const gap = node.gap ?? DEFAULT_GAP
-  const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, isRow)
+  const pairGaps = buildLabeledPairGaps(
+    node.children,
+    ctx.wires,
+    isRow,
+    ctx.portLabels,
+  )
   const items = measure_items(node, isRow, ctx)
   const lines = build_lines(node, items, isRow, gap, pairGaps)
   const { totalMain, totalCross } = compute_totals(

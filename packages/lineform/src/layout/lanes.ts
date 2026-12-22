@@ -37,6 +37,7 @@ const OVERLAY_TOP_PAD = 0.7
 const OVERLAY_BOT_PAD = 0.45
 const BAR_ROW_GAP = 0.5
 const DEFAULT_BAR_HEIGHT = 1.5
+const BAR_NOTE_EXTRA_H = 0.75
 const MIN_TRACK_WIDTH = 18
 const MAX_TRACK_WIDTH = 46
 const MAX_TOTAL_LANES_WIDTH = 54
@@ -319,6 +320,7 @@ interface _PlacedBar {
   readonly h: number
   readonly row: number
   readonly isSpan: boolean
+  readonly stretchToRow: boolean
   readonly measured: MeasuredNode
 }
 
@@ -384,6 +386,22 @@ function separate_contiguous_bar_seams(
   }
 }
 
+function is_auto_sized_lane_region(
+  node: ResolvedNode,
+): node is ResolvedShapeNode {
+  return node.nodeType === 'shape' && is_span_region(node) && !node.size
+}
+
+function lane_child_height(
+  child: ResolvedNode,
+  measured: MeasuredNode,
+): number {
+  if (!is_auto_sized_lane_region(child)) return measured.h
+  return child.sub
+    ? DEFAULT_BAR_HEIGHT + BAR_NOTE_EXTRA_H
+    : DEFAULT_BAR_HEIGHT
+}
+
 function place_lane_children(
   lane: ResolvedContainerNode,
   scale: _Scale,
@@ -401,9 +419,10 @@ function place_lane_children(
     placed.push({
       x: span.x,
       w: span.w,
-      h: measured.h,
+      h: lane_child_height(child, measured),
       row,
       isSpan,
+      stretchToRow: is_auto_sized_lane_region(child),
       measured,
     })
   }
@@ -414,7 +433,7 @@ function place_lane_children(
 function compute_row_metrics(
   placed: readonly _PlacedBar[],
   rowCount: number,
-): { rowY: number[]; totalH: number } {
+): { rowY: number[]; rowH: number[]; totalH: number } {
   const rowH = Array.from(
     { length: Math.max(1, rowCount) },
     () => DEFAULT_BAR_HEIGHT,
@@ -430,6 +449,7 @@ function compute_row_metrics(
   }
   return {
     rowY,
+    rowH,
     totalH: Math.max(DEFAULT_BAR_HEIGHT, cursor - BAR_ROW_GAP),
   }
 }
@@ -438,13 +458,13 @@ function finalize_lane_rows(
   placed: readonly _PlacedBar[],
   rowCount: number,
 ): { children: MeasuredChild[]; height: number } {
-  const { rowY, totalH } = compute_row_metrics(placed, rowCount)
+  const { rowY, rowH, totalH } = compute_row_metrics(placed, rowCount)
   const children = placed.map((item): MeasuredChild => ({
     node: item.measured.node,
     x: item.x,
     y: rowY[item.row] ?? 0,
     w: item.w,
-    h: item.h,
+    h: item.stretchToRow ? (rowH[item.row] ?? item.h) : item.h,
     measured: item.measured,
   }))
   return { children, height: totalH }
@@ -517,6 +537,7 @@ function map_domain_x(value: number, scale: _Scale): number {
 interface _LaneRowBand {
   readonly topY: number
   readonly botY: number
+  readonly spans: readonly (readonly [number, number])[]
 }
 
 function collect_matched_bands(
@@ -534,7 +555,7 @@ function collect_matched_bands(
 function resolve_partial_lane_band(
   laneIds: readonly string[] | undefined,
   rowBands: ReadonlyMap<string, _LaneRowBand>,
-): _LaneRowBand | undefined {
+): { readonly topY: number; readonly botY: number } | undefined {
   if (!laneIds?.length) return undefined
   const matched = collect_matched_bands(laneIds, rowBands)
   if (matched.length === 0) return undefined
@@ -544,12 +565,45 @@ function resolve_partial_lane_band(
   }
 }
 
+function overlay_domain_range(
+  ov: ResolvedShapeNode,
+): readonly [number, number] {
+  const from = ov.from ?? 0
+  const to = ov.to ?? from
+  return [Math.min(from, to), Math.max(from, to)]
+}
+
+function overlay_overlaps_any_span(
+  ov: ResolvedShapeNode,
+  spans: readonly (readonly [number, number])[],
+): boolean {
+  const [lo, hi] = overlay_domain_range(ov)
+  return spans.some(([a, b]) => a < hi - 1e-4 && b > lo + 1e-4)
+}
+
+function empty_single_lane_band(
+  ov: ResolvedShapeNode,
+  rowBands: ReadonlyMap<string, _LaneRowBand>,
+): _LaneRowBand | undefined {
+  if (ov.lanes?.length !== 1) return undefined
+  const band = rowBands.get(ov.lanes[0]!)
+  if (!band) return undefined
+  return overlay_overlaps_any_span(ov, band.spans) ? undefined : band
+}
+
 function compute_overlay_vertical_bounds(
   ov: ResolvedShapeNode,
   rowBands: ReadonlyMap<string, _LaneRowBand>,
   rowStartY: number,
   endY: number,
 ): { readonly y: number; readonly h: number } {
+  const emptySingle = empty_single_lane_band(ov, rowBands)
+  if (emptySingle) {
+    return {
+      y: emptySingle.topY,
+      h: Math.max(DEFAULT_BAR_HEIGHT, emptySingle.botY - emptySingle.topY),
+    }
+  }
   const partial = resolve_partial_lane_band(ov.lanes, rowBands)
   const rawTop = partial ? partial.topY : rowStartY
   const rawBot = partial ? partial.botY : endY
@@ -676,13 +730,35 @@ function measure_lane_entry(
   }
 }
 
+function push_item_span(
+  item: ResolvedNode,
+  out: (readonly [number, number])[],
+): void {
+  if (!is_timeline_span_node(item)) return
+  if (item.from === undefined || item.to === undefined) return
+  out.push([Math.min(item.from, item.to), Math.max(item.from, item.to)])
+}
+
+function collect_lane_bar_spans(
+  child: ResolvedNode,
+): (readonly [number, number])[] {
+  if (child.nodeType !== 'container' || child.layout !== 'lane') return []
+  const out: (readonly [number, number])[] = []
+  for (const item of child.children) push_item_span(item, out)
+  return out
+}
+
 function record_lane_band(
   child: ResolvedNode,
   topY: number,
   botY: number,
   rowBands: Map<string, _LaneRowBand>,
 ): void {
-  const band: _LaneRowBand = { topY, botY }
+  const band: _LaneRowBand = {
+    topY,
+    botY,
+    spans: collect_lane_bar_spans(child),
+  }
   rowBands.set(child.scopedId, band)
   if (child.shortId !== undefined) rowBands.set(child.shortId, band)
 }

@@ -177,6 +177,7 @@ export interface MeasuredNode {
 export interface MeasureContext {
   readonly wires: readonly ResolvedWire[]
   readonly iso: boolean
+  readonly portLabels?: boolean
   readonly diagnostics: Diagnostic[]
   readonly measure: (node: ResolvedNode, isRoot?: boolean) => MeasuredNode
 }

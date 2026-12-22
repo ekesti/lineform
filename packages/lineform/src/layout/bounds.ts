@@ -29,6 +29,7 @@ import {
   plannedNoteRect,
   round,
   roundedPath,
+  smoothCubicPath,
   wirePillRect,
 } from '#src/route'
 
@@ -294,15 +295,6 @@ function shift_part(
   }
 }
 
-function smooth_cubic_path(points: readonly Point[]): string | undefined {
-  if (points.length !== 4) return undefined
-  const p0 = points[0]!
-  const c1 = points[1]!
-  const c2 = points[2]!
-  const p3 = points[3]!
-  return `M ${formatPoint(p0)} C ${formatPoint(c1)} ${formatPoint(c2)} ${formatPoint(p3)}`
-}
-
 function straight_riser_path(
   wire: PlannedWire,
   points: readonly Point[],
@@ -317,7 +309,7 @@ function wire_path_for_shift(
   points: readonly Point[],
 ): string {
   const smooth =
-    wire.curve === 'smooth' ? smooth_cubic_path(points) : undefined
+    wire.curve === 'smooth' ? smoothCubicPath(points) : undefined
   return smooth ?? straight_riser_path(wire, points) ?? roundedPath(points)
 }
 

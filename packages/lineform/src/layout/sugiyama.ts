@@ -13,7 +13,11 @@ import type {
 } from '#src/ir'
 
 import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
-import { buildLabeledPairGaps, pairGapBetween } from './wire-gap'
+import {
+  buildLabeledPairGaps,
+  harmonizeSiblingGaps,
+  pairGapBetween,
+} from './wire-gap'
 
 const DEFAULT_GAP = 2
 const MAX_SWEEPS = 4
@@ -717,7 +721,7 @@ function compute_layer_gaps(
       gaps.push(gap_between_layers(curr, next, baseGap, pairGaps))
     }
   }
-  return gaps
+  return harmonizeSiblingGaps(gaps, baseGap)
 }
 
 function place_ordered_layers(
@@ -821,7 +825,12 @@ export function measureAuto(
   reduce_crossings(layers, measured.length, acyclic)
   const dir = node.dir ?? 'lr'
   const horiz = dir === 'lr' || dir === 'rl'
-  const pairGaps = buildLabeledPairGaps(node.children, ctx.wires, horiz)
+  const pairGaps = buildLabeledPairGaps(
+    node.children,
+    ctx.wires,
+    horiz,
+    ctx.portLabels,
+  )
   const placed = compute_layer_layout(
     layers,
     acyclic,

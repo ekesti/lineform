@@ -115,6 +115,9 @@ function create_measure_context(
   const ctx: MeasureContext = {
     wires: analyzed.wires,
     iso,
+    ...(analyzed.portLabels !== undefined
+      ? { portLabels: analyzed.portLabels }
+      : {}),
     diagnostics,
     measure: (node, isRoot = false) =>
       node.nodeType === 'shape'
@@ -782,6 +785,20 @@ function is_iso_scene(analyzed: AnalyzedLineform): boolean {
   )
 }
 
+function optional_port_labels(
+  portLabels: boolean | undefined,
+): { readonly portLabels: boolean } | Record<string, never> {
+  return portLabels !== undefined ? { portLabels } : {}
+}
+
+function optional_frames(
+  frames: readonly PlannedSequenceFrame[] | undefined,
+):
+  | { readonly frames: readonly PlannedSequenceFrame[] }
+  | Record<string, never> {
+  return frames ? { frames } : {}
+}
+
 function route_and_fit_scene(
   analyzed: AnalyzedLineform,
   placed: _PlaceContext,
@@ -813,6 +830,7 @@ function route_and_fit_scene(
     iso,
     origin,
     ...optional('sequenceWireRoutes', seqRoutes),
+    ...optional_port_labels(analyzed.portLabels),
   })
   const baseAttachCtx = {
     partMap,
@@ -842,10 +860,11 @@ function route_and_fit_scene(
     parts: fittedParts,
     groups: groupsWithPorts,
     wires,
-    ...(frames ? { frames } : {}),
+    ...optional_frames(frames),
     marks,
     partMap: fittedPartMap,
     origin,
+    ...optional_port_labels(analyzed.portLabels),
   })
   const dims = [...placed.extraDims, ...resolvedDims]
   const margin =
