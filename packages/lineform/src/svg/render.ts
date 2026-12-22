@@ -36,10 +36,8 @@ import type {
 import { COS, SIN, badgeWidthPx, wirePillWidthPx } from '../route/geom'
 import { isIsoSlabLabelPart } from '../route/riser'
 import {
-  CHROME_HEADER_H,
   computeArtRect,
   computeIconSlot,
-  hasWindowChrome,
   renderSvgAsset,
   resolveSvgAsset,
 } from './assets'
@@ -50,12 +48,8 @@ import {
   formatAttrs,
   sanitizeIdPrefix,
 } from './escape'
-import {
-  renderPlanShadow,
-  renderSkeletonLines,
-  renderWindowChrome,
-  resolveRectRadius,
-} from './geometry'
+import { renderSkeletonLines, resolveRectRadius } from './geometry'
+import { isUprightIsoPlane, isoPartLiftPx } from './iso'
 import { renderLifelines, renderSequenceFrames } from './sequence'
 import { renderPart } from './shapes'
 import {
@@ -287,14 +281,8 @@ function render_marker_def(kind: MarkerKind, prefix: string): string {
 }
 
 function scene_uses_dots(scene: LineformScene): boolean {
-  const needsDots = (p: PlannedPart): boolean =>
-    p.wall === 'dots' || p.shadow === 'dots'
+  const needsDots = (p: PlannedPart): boolean => p.wall === 'dots'
   return scene.parts.some(needsDots) || scene.groups.some(needsDots)
-}
-
-function scene_uses_soft_shadow(scene: LineformScene): boolean {
-  const needsSoft = (p: PlannedPart): boolean => p.shadow === 'soft'
-  return scene.parts.some(needsSoft) || scene.groups.some(needsSoft)
 }
 
 function collect_pattern_defs(env: _RenderEnv): string[] {
@@ -451,11 +439,6 @@ function render_defs(env: _RenderEnv): string {
   const items: string[] = []
   const gridDefs = render_grid_defs(env)
   if (gridDefs) items.push(gridDefs)
-  if (scene_uses_soft_shadow(env.scene)) {
-    items.push(
-      `<filter id="${env.prefix}-shadow-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3.5" /></filter>`,
-    )
-  }
   items.push(...collect_pattern_defs(env), ...collect_marker_defs(env))
   return items.length === 0 ? '' : `<defs>${items.join('')}</defs>`
 }
@@ -582,7 +565,7 @@ function render_margin_ticks(env: _RenderEnv): string {
   return `<g class="lf-margin-ticks" aria-hidden="true">${frame}${minorEl}${majorEl}${labels.join('')}</g>`
 }
 
-/* ---------- Groups (Pill Header, Window Chrome, Assets & Shadows) -------- */
+/* ---------- Groups (Pill Header, Fills & Assets) ------------------------- */
 
 function group_classes(
   group: PlannedPart,
@@ -591,9 +574,8 @@ function group_classes(
   const border = group.border ?? 'dashed'
   const base = withColorClasses(['lf-group'], group.color, group.accent)
   return classNames(base, [
-    ['is-dashed', border === 'dashed' && !hasWindowChrome(group)],
+    ['is-dashed', border === 'dashed'],
     ['is-borderless', border === 'none'],
-    ['is-window', hasWindowChrome(group)],
     ['is-hidden-layer', is_layer_hidden(group.layer, active)],
   ])
 }
@@ -613,21 +595,6 @@ function render_group_badge(group: PlannedPart): string {
 
 function render_group_header(group: PlannedPart): string {
   if (!group.label) return ''
-  if (hasWindowChrome(group)) {
-    const x =
-      group.rect.w >= 140
-        ? group.rect.x + group.rect.w / 2
-        : group.rect.x + 36
-    const anchor = group.rect.w >= 140 ? 'middle' : 'start'
-    return renderGlyphText({
-      text: group.label,
-      x,
-      y: group.rect.y + CHROME_HEADER_H / 2,
-      className: 'lf-group-label lf-chrome-title',
-      anchor,
-      halo: false,
-    })
-  }
   return renderGlyphText({
     text: group.label,
     x: group.rect.x + 12,
@@ -642,8 +609,7 @@ function render_group_fill(
   prefix: string,
 ): string {
   if (group.fill === 'lines') {
-    const topInset = hasWindowChrome(group) ? CHROME_HEADER_H : 0
-    return renderSkeletonLines(group.rect, topInset)
+    return renderSkeletonLines(group.rect, 0)
   }
   if (!GROUP_PATTERNS.has(group.fill)) return ''
   const { x, y, w, h } = group.rect
@@ -678,7 +644,7 @@ function render_group_assets(group: PlannedPart, env: _RenderEnv): string {
   const iconSvg = iconAsset
     ? renderSvgAsset(
         iconAsset,
-        computeIconSlot(group, Boolean(group.label), false).iconRect,
+        computeIconSlot(group, false, false).iconRect,
         'lf-icon',
       )
     : ''
@@ -688,21 +654,14 @@ function render_group_assets(group: PlannedPart, env: _RenderEnv): string {
 function render_group_frame(group: PlannedPart, env: _RenderEnv): string {
   const { x, y, w, h } = group.rect
   const rx = resolve_group_radius(group, env.variant)
-  const shadow = renderPlanShadow(group, {
-    prefix: env.prefix,
-    variant: env.variant,
-  })
   const fillEl = render_group_fill(group, rx, env.prefix)
-  const chromeEl = hasWindowChrome(group)
-    ? renderWindowChrome(group.rect, rx)
-    : ''
   const assets = render_group_assets(group, env)
   if (env.variant.handDrawn && group.border !== 'none') {
     const rand = mulberry32(hashSeed(env.scene.seed, `grp:${group.key}`))
     const d = sketchRect(x, y, w, h, rand, { doubleStroke: false })
-    return `${shadow}${fillEl}${chromeEl}${assets}<path class="lf-group-frame" d="${d}" />`
+    return `${fillEl}${assets}<path class="lf-group-frame" d="${d}" />`
   }
-  return `${shadow}${fillEl}${chromeEl}${assets}<rect class="lf-group-frame" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
+  return `${fillEl}${assets}<rect class="lf-group-frame" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" />`
 }
 
 function render_group(group: PlannedPart, env: _RenderEnv): string {
@@ -1093,6 +1052,7 @@ function wire_classes(
   )
   return classNames(base, [
     ['is-smooth', wire.curve === 'smooth'],
+    ['is-pass-under', Boolean(wire.passUnder)],
     ['is-lit', lit],
     ['is-dim', Boolean(active?.dimmed) && !lit],
     ['is-hidden-layer', is_layer_hidden(wire.layer, active)],
@@ -1153,6 +1113,10 @@ function render_wire_label_layer(env: _RenderEnv): string {
     : `<g class="lf-wire-labels">${items.join('')}</g>`
 }
 
+function wire_path_length(style: PlannedWire['style']): number | undefined {
+  return style === 'dashed' || style === 'dotted' ? undefined : 1
+}
+
 function render_wire(
   wire: PlannedWire,
   index: number,
@@ -1174,7 +1138,7 @@ function render_wire(
   const pathAttrs = formatAttrs({
     'class': 'lf-draw',
     d,
-    'pathLength': 1,
+    'pathLength': wire_path_length(wire.style),
     'marker-start': markers.start,
     'marker-end': markers.end,
   })
@@ -1259,52 +1223,152 @@ function render_single_part(
   })
 }
 
-function index_iso_plane_layers(parts: readonly PlannedPart[]): {
+interface _IsoLayerIndex {
+  readonly partById: ReadonlyMap<string, PlannedPart>
+  readonly indexById: ReadonlyMap<string, number>
   readonly zByPart: ReadonlyMap<string, number>
   readonly lastPartByZ: ReadonlyMap<number, number>
-} {
+  readonly raisedIndicesByZ: ReadonlyMap<number, readonly number[]>
+}
+
+function is_raised_iso_part(part: PlannedPart | undefined): boolean {
+  if (!part?.plane) return false
+  return (
+    isoPartLiftPx(part) > 0 ||
+    isUprightIsoPlane(part.planeOrientation, part.plane)
+  )
+}
+
+function record_raised_part(
+  part: PlannedPart,
+  index: number,
+  z: number,
+  raisedIndicesByZ: Map<number, number[]>,
+): void {
+  if (!is_raised_iso_part(part)) return
+  const list = raisedIndicesByZ.get(z) ?? []
+  list.push(index)
+  raisedIndicesByZ.set(z, list)
+}
+
+function index_iso_plane_layers(
+  parts: readonly PlannedPart[],
+): _IsoLayerIndex {
+  const partById = new Map<string, PlannedPart>()
+  const indexById = new Map<string, number>()
   const zByPart = new Map<string, number>()
   const lastPartByZ = new Map<number, number>()
+  const raisedIndicesByZ = new Map<number, number[]>()
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i] as PlannedPart
+    partById.set(part.scopedId, part)
+    indexById.set(part.scopedId, i)
     if (part.z !== undefined) {
       zByPart.set(part.scopedId, part.z)
       lastPartByZ.set(part.z, i)
+      record_raised_part(part, i, part.z, raisedIndicesByZ)
     }
   }
-  return { zByPart, lastPartByZ }
+  return { partById, indexById, zByPart, lastPartByZ, raisedIndicesByZ }
+}
+
+function max_defined(
+  a: number | undefined,
+  b: number | undefined,
+): number | undefined {
+  if (a === undefined) return b
+  if (b === undefined) return a
+  return Math.max(a, b)
+}
+
+function is_same_z(a: number | undefined, b: number | undefined): boolean {
+  return a !== undefined && b !== undefined && Math.abs(a - b) < 0.01
+}
+
+function same_z_parent_index(
+  part: PlannedPart,
+  z: number,
+  idx: _IsoLayerIndex,
+): number {
+  const { parentId } = part
+  if (!parentId || !is_same_z(idx.zByPart.get(parentId), z)) return -1
+  return idx.indexById.get(parentId) ?? -1
+}
+
+function is_same_floor_raised_wire(
+  fromPart: PlannedPart | undefined,
+  toPart: PlannedPart | undefined,
+): boolean {
+  if (!fromPart || !toPart || !is_same_z(fromPart.z, toPart.z)) return false
+  return is_raised_iso_part(fromPart) || is_raised_iso_part(toPart)
+}
+
+function resolve_iso_floor_before_index(
+  wire: PlannedWire,
+  idx: _IsoLayerIndex,
+): number | undefined {
+  const fromPart = idx.partById.get(wire.ends[0])
+  const toPart = idx.partById.get(wire.ends[1])
+  if (
+    !fromPart ||
+    !toPart ||
+    !is_same_floor_raised_wire(fromPart, toPart)
+  ) {
+    return undefined
+  }
+  const z = fromPart.z as number
+  const minAfter = Math.max(
+    same_z_parent_index(fromPart, z, idx),
+    same_z_parent_index(toPart, z, idx),
+  )
+  const raised = idx.raisedIndicesByZ.get(z)
+  return raised?.find((partIdx) => partIdx > minAfter)
 }
 
 function resolve_iso_wire_layer_index(
   wire: PlannedWire,
-  zByPart: ReadonlyMap<string, number>,
-  lastPartByZ: ReadonlyMap<number, number>,
+  idx: _IsoLayerIndex,
 ): number | undefined {
-  const z = zByPart.get(wire.ends[0]) ?? zByPart.get(wire.ends[1])
-  return z === undefined ? undefined : lastPartByZ.get(z)
+  const maxZ = max_defined(
+    idx.zByPart.get(wire.ends[0]),
+    idx.zByPart.get(wire.ends[1]),
+  )
+  return maxZ === undefined ? undefined : idx.lastPartByZ.get(maxZ)
+}
+
+function push_bucket_wire(
+  map: Map<number, PlannedWire[]>,
+  index: number,
+  wire: PlannedWire,
+): void {
+  const list = map.get(index) ?? []
+  list.push(wire)
+  map.set(index, list)
 }
 
 function bucket_iso_plane_wires(
   scene: LineformScene,
   planeWires: readonly PlannedWire[],
 ): {
+  readonly beforePart: ReadonlyMap<number, PlannedWire[]>
   readonly afterPart: ReadonlyMap<number, PlannedWire[]>
   readonly trailing: readonly PlannedWire[]
 } {
-  const { zByPart, lastPartByZ } = index_iso_plane_layers(scene.parts)
+  const idx = index_iso_plane_layers(scene.parts)
+  const beforePart = new Map<number, PlannedWire[]>()
   const afterPart = new Map<number, PlannedWire[]>()
   const trailing: PlannedWire[] = []
   for (const wire of planeWires) {
-    const idx = resolve_iso_wire_layer_index(wire, zByPart, lastPartByZ)
-    if (idx === undefined) {
-      trailing.push(wire)
-    } else {
-      const list = afterPart.get(idx) ?? []
-      list.push(wire)
-      afterPart.set(idx, list)
+    const beforeIdx = resolve_iso_floor_before_index(wire, idx)
+    if (beforeIdx !== undefined) {
+      push_bucket_wire(beforePart, beforeIdx, wire)
+      continue
     }
+    const afterIdx = resolve_iso_wire_layer_index(wire, idx)
+    if (afterIdx === undefined) trailing.push(wire)
+    else push_bucket_wire(afterPart, afterIdx, wire)
   }
-  return { afterPart, trailing }
+  return { beforePart, afterPart, trailing }
 }
 
 function render_wire_batch(
@@ -1318,24 +1382,57 @@ function render_wire_batch(
     .join('')
 }
 
+interface _IsoPlaneBuckets {
+  readonly beforePart: ReadonlyMap<number, PlannedWire[]>
+  readonly afterPart: ReadonlyMap<number, PlannedWire[]>
+  readonly trailing: readonly PlannedWire[]
+}
+
+function build_iso_plane_buckets(
+  scene: LineformScene,
+): _IsoPlaneBuckets | undefined {
+  if (!scene.iso) return undefined
+  return bucket_iso_plane_wires(
+    scene,
+    scene.wires.filter((wire) => !wire.under && !wire.passUnder),
+  )
+}
+
+function render_part_with_iso_wires(
+  part: PlannedPart,
+  index: number,
+  underWires: readonly PlannedWire[],
+  rendered: Set<string>,
+  isoPlane: _IsoPlaneBuckets | undefined,
+  env: _RenderEnv,
+): string {
+  return [
+    render_matching_under_wires(part, index, underWires, rendered, env),
+    render_wire_batch(isoPlane?.beforePart.get(index), index, env),
+    render_single_part(part, index, env),
+    render_wire_batch(isoPlane?.afterPart.get(index), index, env),
+  ].join('')
+}
+
 function render_parts_and_under_wires(env: _RenderEnv): string {
   const out: string[] = []
   const rendered = new Set<string>()
-  const underWires = env.scene.wires.filter((wire) => Boolean(wire.under))
-  const isoPlane = env.scene.iso
-    ? bucket_iso_plane_wires(
-        env.scene,
-        env.scene.wires.filter((wire) => !wire.under),
-      )
-    : undefined
+  const underWires = env.scene.wires.filter(
+    (wire) => Boolean(wire.under) && !wire.passUnder,
+  )
+  const isoPlane = build_iso_plane_buckets(env.scene)
 
   for (let i = 0; i < env.scene.parts.length; i += 1) {
-    const part = env.scene.parts[i] as PlannedPart
     out.push(
-      render_matching_under_wires(part, i, underWires, rendered, env),
+      render_part_with_iso_wires(
+        env.scene.parts[i] as PlannedPart,
+        i,
+        underWires,
+        rendered,
+        isoPlane,
+        env,
+      ),
     )
-    out.push(render_single_part(part, i, env))
-    out.push(render_wire_batch(isoPlane?.afterPart.get(i), i, env))
   }
 
   const remaining = underWires.filter((wire) => !rendered.has(wire.id))
@@ -1543,12 +1640,21 @@ function wrap_stage(
   return `<g class="lf-stage" transform="${escapeXml(viewportTransform(active.viewport))}">${inner}</g>`
 }
 
+function render_pass_under_wires_layer(env: _RenderEnv): string {
+  const under = env.scene.wires.filter((wire) => Boolean(wire.passUnder))
+  if (under.length === 0) return ''
+  const inner = under
+    .map((wire, index) => render_wire(wire, index, env))
+    .join('')
+  return `<g class="lf-wires-under">${inner}</g>`
+}
+
 function render_scene_body(env: _RenderEnv): string {
   const { scene } = env
   const baseWires = scene.iso
     ? ''
     : scene.wires
-        .filter((wire) => !wire.under)
+        .filter((wire) => !wire.under && !wire.passUnder)
         .map((wire, index) => render_wire(wire, index, env))
         .join('')
   return [
@@ -1561,8 +1667,9 @@ function render_scene_body(env: _RenderEnv): string {
       .map((mark, index) => render_mark(mark, index, env))
       .join(''),
     render_dim_extensions_layer(env),
+    render_pass_under_wires_layer(env),
     baseWires,
-    render_parts_and_under_wires(env),
+    `<g class="lf-parts">${render_parts_and_under_wires(env)}</g>`,
     render_wire_label_layer(env),
     render_dims_layer(env),
     scene.notes

@@ -1,11 +1,11 @@
 /**
- * Unified 2.5D isometric projection, 3-face extrusion
- * (`wall=solid|dots|layered`), upright `xz`/`yz` back-extrusion, and
- * isometric elevation shadows for Lineform.
+ * Unified 2.5D isometric projection, true isometric-matrix-projected 3-face
+ * extrusions (`wall=solid|dots|layered`), tangent-continuous upright
+ * `xz`/`yz` back-extrusions, and upward volumetric lift for Lineform.
  */
 
 import type { IsoPlane, PlannedPart, Point, Rect, WallStyle } from '../ir'
-import { COS, ISO_STORE_LIFT, SIN, UNIT } from '../route/geom'
+import { COS, ISO_STORE_LIFT, SIN, UNIT, round } from '../route/geom'
 import { escapeXml, fmt } from './escape'
 
 /**
@@ -25,8 +25,6 @@ export const ISO_STORE_MAX_RADIUS = 16
  */
 export const ISO_STORE_LIFT_PX = ISO_STORE_LIFT * UNIT
 
-const ARC_CTRL = Math.SQRT2 - 1
-
 /**
  * Parameters describing a unified 2.5D isometric slab or lifted volume
  * extrusion.
@@ -41,6 +39,7 @@ export interface IsoExtrusionSpec {
   readonly wall?: WallStyle
   readonly threeFace?: boolean
   readonly prefix?: string
+  readonly clipKey?: string
   readonly planeOrientation?: IsoPlane
 }
 
@@ -146,23 +145,51 @@ export function isUprightIsoPlane(
   return plane ? is_upright_matrix(plane) : false
 }
 
-/* ---------- Tangent-Continuous 2.5D Isometric Extrusion ------------------ */
+/* ---------- Generalized Exact Affine Tangent Silhouette ------------------ */
 
-function unit_x_gradient(mat: _Matrix2D): Point {
-  const [a, , c] = mat
-  const len = Math.hypot(a, c)
-  return len > 1e-6 ? [a / len, c / len] : [1, 0]
+/**
+ * Computes the unit plane-local gradient `g = M^T · (-ey, ex)` whose two
+ * extreme points on any rounded rectangle have screen-space tangents
+ * parallel to the extrusion vector `(ex, ey)`.
+ */
+function extrusion_normal_gradient(
+  mat: _Matrix2D,
+  ex: number,
+  ey: number,
+): Point {
+  const gu = mat[1] * ex - mat[0] * ey
+  const gv = mat[3] * ex - mat[2] * ey
+  const len = Math.hypot(gu, gv)
+  return len > 1e-6 ? [gu / len, gv / len] : [1, 0]
 }
 
 function extreme_corner(
   rect: Rect,
   r: number,
-  signA: number,
-  signC: number,
+  signU: number,
+  signV: number,
 ): Point {
-  const uc = signA >= 0 ? rect.x + rect.w - r : rect.x + r
-  const vc = signC >= 0 ? rect.y + rect.h - r : rect.y + r
+  const uc = signU >= 0 ? rect.x + rect.w - r : rect.x + r
+  const vc = signV >= 0 ? rect.y + rect.h - r : rect.y + r
   return [uc, vc]
+}
+
+/**
+ * Exact quadratic Bezier control point for a circular corner arc between
+ * unit outward normals `u = (ux, uy)` and `v = (vx, vy)` centered at `(cx,
+ * cy)` with radius `r`.
+ */
+function arc_ctrl(
+  cx: number,
+  cy: number,
+  r: number,
+  ux: number,
+  uy: number,
+  vx: number,
+  vy: number,
+): Point {
+  const scale = r / (1 + ux * vx + uy * vy)
+  return [cx + scale * (ux + vx), cy + scale * (uy + vy)]
 }
 
 function iso_tangents(
@@ -170,12 +197,12 @@ function iso_tangents(
   mat: _Matrix2D,
   r: number,
 ): { readonly left: Point; readonly right: Point } {
-  const [gx, gy] = unit_x_gradient(mat)
-  const [minUc, minVc] = extreme_corner(rect, r, -mat[0], -mat[2])
-  const [maxUc, maxVc] = extreme_corner(rect, r, mat[0], mat[2])
+  const [gx, gy] = extrusion_normal_gradient(mat, 0, 1)
+  const [leftUc, leftVc] = extreme_corner(rect, r, gx, gy)
+  const [rightUc, rightVc] = extreme_corner(rect, r, -gx, -gy)
   return {
-    left: project_point(mat, minUc - r * gx, minVc - r * gy),
-    right: project_point(mat, maxUc + r * gx, maxVc + r * gy),
+    left: project_point(mat, leftUc + r * gx, leftVc + r * gy),
+    right: project_point(mat, rightUc - r * gx, rightVc - r * gy),
   }
 }
 
@@ -230,152 +257,437 @@ function extrusion_span(
   return undefined
 }
 
-/* ---------- 3-Face & Textured XY Wall Geometry --------------------------- */
+/* ---------- Unified 2-Face Rim Curve Geometry (`xy`, `xz`, `yz`) --------- */
 
-interface _FrontCurvePoints {
-  readonly left: Point
-  readonly blCtrl: Point
-  readonly blEnd: Point
-  readonly flStart: Point
-  readonly flCtrl: Point
-  readonly front: Point
-  readonly frCtrl: Point
-  readonly frEnd: Point
-  readonly trStart: Point
-  readonly trCtrl: Point
-  readonly right: Point
+interface _RimCurvePoints {
+  readonly start: Point
+  readonly c1Ctrl: Point
+  readonly c1End: Point
+  readonly m1Start: Point
+  readonly m1Ctrl: Point
+  readonly ridge: Point
+  readonly m2Ctrl: Point
+  readonly m2End: Point
+  readonly c2Start: Point
+  readonly c2Ctrl: Point
+  readonly end: Point
 }
 
-function build_front_curve_points(
+function pt_shift(pt: Point, dx: number, dy: number): string {
+  return `${fmt(pt[0] + dx)} ${fmt(pt[1] + dy)}`
+}
+
+function project_local(mat: _Matrix2D, pt: Point): Point {
+  return project_point(mat, pt[0], pt[1])
+}
+
+function build_xy_rim(
   rect: Rect,
   mat: _Matrix2D,
   r: number,
-): _FrontCurvePoints {
+): _RimCurvePoints {
+  const [gx, gy] = extrusion_normal_gradient(mat, 0, 1)
   const { x, y, w, h } = rect
   const x2 = x + w
   const y2 = y + h
   const d = r * Math.SQRT1_2
-  const k = r * ARC_CTRL
+  const blC: Point = [x + r, y2 - r]
+  const flC: Point = [x2 - r, y2 - r]
+  const trC: Point = [x2 - r, y + r]
   return {
-    left: project_point(mat, x + r - d, y2 - r + d),
-    blCtrl: project_point(mat, x + r - k, y2),
-    blEnd: project_point(mat, x + r, y2),
-    flStart: project_point(mat, x2 - r, y2),
-    flCtrl: project_point(mat, x2 - r + k, y2),
-    front: project_point(mat, x2 - r + d, y2 - r + d),
-    frCtrl: project_point(mat, x2, y2 - r + k),
-    frEnd: project_point(mat, x2, y2 - r),
-    trStart: project_point(mat, x2, y + r),
-    trCtrl: project_point(mat, x2, y + r - k),
-    right: project_point(mat, x2 - r + d, y + r - d),
+    start: project_point(mat, blC[0] + r * gx, blC[1] + r * gy),
+    c1Ctrl: project_local(mat, arc_ctrl(blC[0], blC[1], r, gx, gy, 0, 1)),
+    c1End: project_point(mat, x + r, y2),
+    m1Start: project_point(mat, x2 - r, y2),
+    m1Ctrl: project_local(
+      mat,
+      arc_ctrl(flC[0], flC[1], r, 0, 1, Math.SQRT1_2, Math.SQRT1_2),
+    ),
+    ridge: project_point(mat, flC[0] + d, flC[1] + d),
+    m2Ctrl: project_local(
+      mat,
+      arc_ctrl(flC[0], flC[1], r, Math.SQRT1_2, Math.SQRT1_2, 1, 0),
+    ),
+    m2End: project_point(mat, x2, y2 - r),
+    c2Start: project_point(mat, x2, y + r),
+    c2Ctrl: project_local(mat, arc_ctrl(trC[0], trC[1], r, 1, 0, -gx, -gy)),
+    end: project_point(mat, trC[0] - r * gx, trC[1] - r * gy),
   }
 }
 
-function pt_dy(pt: Point, dy: number): string {
-  return `${fmt(pt[0])} ${fmt(pt[1] + dy)}`
+function build_xz_rim(
+  rect: Rect,
+  mat: _Matrix2D,
+  r: number,
+  ex: number,
+  ey: number,
+): _RimCurvePoints {
+  const [rawGx, rawGy] = extrusion_normal_gradient(mat, ex, ey)
+  const gx = Math.abs(rawGx)
+  const gy = Math.abs(rawGy)
+  const { x, y, w, h } = rect
+  const x2 = x + w
+  const y2 = y + h
+  const d = r * Math.SQRT1_2
+  const tlC: Point = [x + r, y + r]
+  const trC: Point = [x2 - r, y + r]
+  const brC: Point = [x2 - r, y2 - r]
+  return {
+    start: project_point(mat, tlC[0] - r * gx, tlC[1] - r * gy),
+    c1Ctrl: project_local(
+      mat,
+      arc_ctrl(tlC[0], tlC[1], r, -gx, -gy, 0, -1),
+    ),
+    c1End: project_point(mat, x + r, y),
+    m1Start: project_point(mat, x2 - r, y),
+    m1Ctrl: project_local(
+      mat,
+      arc_ctrl(trC[0], trC[1], r, 0, -1, Math.SQRT1_2, -Math.SQRT1_2),
+    ),
+    ridge: project_point(mat, trC[0] + d, trC[1] - d),
+    m2Ctrl: project_local(
+      mat,
+      arc_ctrl(trC[0], trC[1], r, Math.SQRT1_2, -Math.SQRT1_2, 1, 0),
+    ),
+    m2End: project_point(mat, x2, y + r),
+    c2Start: project_point(mat, x2, y2 - r),
+    c2Ctrl: project_local(mat, arc_ctrl(brC[0], brC[1], r, 1, 0, gx, gy)),
+    end: project_point(mat, brC[0] + r * gx, brC[1] + r * gy),
+  }
 }
 
-function left_curve_segments(
-  pts: _FrontCurvePoints,
+function build_yz_rim(
+  rect: Rect,
+  mat: _Matrix2D,
   r: number,
+  ex: number,
+  ey: number,
+): _RimCurvePoints {
+  const [rawGx, rawGy] = extrusion_normal_gradient(mat, ex, ey)
+  const gx = Math.abs(rawGx)
+  const gy = -Math.abs(rawGy)
+  const { x, y, w, h } = rect
+  const x2 = x + w
+  const y2 = y + h
+  const d = r * Math.SQRT1_2
+  const trC: Point = [x2 - r, y + r]
+  const tlC: Point = [x + r, y + r]
+  const blC: Point = [x + r, y2 - r]
+  return {
+    start: project_point(mat, trC[0] + r * gx, trC[1] + r * gy),
+    c1Ctrl: project_local(mat, arc_ctrl(trC[0], trC[1], r, gx, gy, 0, -1)),
+    c1End: project_point(mat, x2 - r, y),
+    m1Start: project_point(mat, x + r, y),
+    m1Ctrl: project_local(
+      mat,
+      arc_ctrl(tlC[0], tlC[1], r, 0, -1, -Math.SQRT1_2, -Math.SQRT1_2),
+    ),
+    ridge: project_point(mat, tlC[0] - d, tlC[1] - d),
+    m2Ctrl: project_local(
+      mat,
+      arc_ctrl(tlC[0], tlC[1], r, -Math.SQRT1_2, -Math.SQRT1_2, -1, 0),
+    ),
+    m2End: project_point(mat, x, y + r),
+    c2Start: project_point(mat, x, y2 - r),
+    c2Ctrl: project_local(
+      mat,
+      arc_ctrl(blC[0], blC[1], r, -1, 0, -gx, -gy),
+    ),
+    end: project_point(mat, blC[0] - r * gx, blC[1] - r * gy),
+  }
+}
+
+function first_curve_segs(
+  pts: _RimCurvePoints,
+  r: number,
+  dx: number,
   dy: number,
   reverse: boolean,
 ): string {
   if (r <= 0.5) {
     return reverse
-      ? `L ${pt_dy(pts.left, dy)}`
-      : `L ${pt_dy(pts.front, dy)}`
+      ? `L ${pt_shift(pts.start, dx, dy)}`
+      : `L ${pt_shift(pts.ridge, dx, dy)}`
   }
   if (reverse) {
-    return `Q ${pt_dy(pts.flCtrl, dy)} ${pt_dy(pts.flStart, dy)} L ${pt_dy(pts.blEnd, dy)} Q ${pt_dy(pts.blCtrl, dy)} ${pt_dy(pts.left, dy)}`
+    return `Q ${pt_shift(pts.m1Ctrl, dx, dy)} ${pt_shift(pts.m1Start, dx, dy)} L ${pt_shift(pts.c1End, dx, dy)} Q ${pt_shift(pts.c1Ctrl, dx, dy)} ${pt_shift(pts.start, dx, dy)}`
   }
-  return `Q ${pt_dy(pts.blCtrl, dy)} ${pt_dy(pts.blEnd, dy)} L ${pt_dy(pts.flStart, dy)} Q ${pt_dy(pts.flCtrl, dy)} ${pt_dy(pts.front, dy)}`
+  return `Q ${pt_shift(pts.c1Ctrl, dx, dy)} ${pt_shift(pts.c1End, dx, dy)} L ${pt_shift(pts.m1Start, dx, dy)} Q ${pt_shift(pts.m1Ctrl, dx, dy)} ${pt_shift(pts.ridge, dx, dy)}`
 }
 
-function right_curve_segments(
-  pts: _FrontCurvePoints,
+function second_curve_segs(
+  pts: _RimCurvePoints,
   r: number,
+  dx: number,
   dy: number,
   reverse: boolean,
 ): string {
   if (r <= 0.5) {
     return reverse
-      ? `L ${pt_dy(pts.front, dy)}`
-      : `L ${pt_dy(pts.right, dy)}`
+      ? `L ${pt_shift(pts.ridge, dx, dy)}`
+      : `L ${pt_shift(pts.end, dx, dy)}`
   }
   if (reverse) {
-    return `Q ${pt_dy(pts.trCtrl, dy)} ${pt_dy(pts.trStart, dy)} L ${pt_dy(pts.frEnd, dy)} Q ${pt_dy(pts.frCtrl, dy)} ${pt_dy(pts.front, dy)}`
+    return `Q ${pt_shift(pts.c2Ctrl, dx, dy)} ${pt_shift(pts.c2Start, dx, dy)} L ${pt_shift(pts.m2End, dx, dy)} Q ${pt_shift(pts.m2Ctrl, dx, dy)} ${pt_shift(pts.ridge, dx, dy)}`
   }
-  return `Q ${pt_dy(pts.frCtrl, dy)} ${pt_dy(pts.frEnd, dy)} L ${pt_dy(pts.trStart, dy)} Q ${pt_dy(pts.trCtrl, dy)} ${pt_dy(pts.right, dy)}`
+  return `Q ${pt_shift(pts.m2Ctrl, dx, dy)} ${pt_shift(pts.m2End, dx, dy)} L ${pt_shift(pts.c2Start, dx, dy)} Q ${pt_shift(pts.c2Ctrl, dx, dy)} ${pt_shift(pts.end, dx, dy)}`
 }
 
-function build_left_wall_path(
-  pts: _FrontCurvePoints,
+function build_face1_path(
+  pts: _RimCurvePoints,
   r: number,
-  topDy: number,
-  bottomDy: number,
+  dx0: number,
+  dy0: number,
+  dx1: number,
+  dy1: number,
 ): string {
   return [
-    `M ${pt_dy(pts.left, topDy)}`,
-    left_curve_segments(pts, r, topDy, false),
-    `V ${fmt(pts.front[1] + bottomDy)}`,
-    left_curve_segments(pts, r, bottomDy, true),
+    `M ${pt_shift(pts.start, dx0, dy0)}`,
+    first_curve_segs(pts, r, dx0, dy0, false),
+    `L ${pt_shift(pts.ridge, dx1, dy1)}`,
+    first_curve_segs(pts, r, dx1, dy1, true),
     'Z',
   ].join(' ')
 }
 
-function build_right_wall_path(
-  pts: _FrontCurvePoints,
+function build_face2_path(
+  pts: _RimCurvePoints,
   r: number,
-  topDy: number,
-  bottomDy: number,
+  dx0: number,
+  dy0: number,
+  dx1: number,
+  dy1: number,
 ): string {
   return [
-    `M ${pt_dy(pts.front, topDy)}`,
-    right_curve_segments(pts, r, topDy, false),
-    `V ${fmt(pts.right[1] + bottomDy)}`,
-    right_curve_segments(pts, r, bottomDy, true),
+    `M ${pt_shift(pts.ridge, dx0, dy0)}`,
+    second_curve_segs(pts, r, dx0, dy0, false),
+    `L ${pt_shift(pts.end, dx1, dy1)}`,
+    second_curve_segs(pts, r, dx1, dy1, true),
     'Z',
   ].join(' ')
 }
 
-function build_strata_curve_path(
-  pts: _FrontCurvePoints,
+function build_rim_curve_path(
+  pts: _RimCurvePoints,
   r: number,
+  dx: number,
   dy: number,
 ): string {
   return [
-    `M ${pt_dy(pts.left, dy)}`,
-    left_curve_segments(pts, r, dy, false),
-    right_curve_segments(pts, r, dy, false),
+    `M ${pt_shift(pts.start, dx, dy)}`,
+    first_curve_segs(pts, r, dx, dy, false),
+    second_curve_segs(pts, r, dx, dy, false),
   ].join(' ')
 }
 
-function render_layered_strata_lines(
-  pts: _FrontCurvePoints,
+function build_upright_edge_path(
+  pts: _RimCurvePoints,
   r: number,
-  topDy: number,
-  bottomDy: number,
+  ex: number,
+  ey: number,
 ): string {
-  const height = bottomDy - topDy
-  if (height < 8) return ''
-  const count = Math.max(2, Math.min(8, Math.floor(height / 7)))
-  const step = height / (count + 1)
+  return [
+    `M ${pt_shift(pts.start, 0, 0)}`,
+    `L ${pt_shift(pts.start, ex, ey)}`,
+    first_curve_segs(pts, r, ex, ey, false),
+    second_curve_segs(pts, r, ex, ey, false),
+    `L ${pt_shift(pts.end, 0, 0)}`,
+  ].join(' ')
+}
+
+function render_strata_curves(
+  pts: _RimCurvePoints,
+  r: number,
+  dx0: number,
+  dy0: number,
+  ex: number,
+  ey: number,
+  spanPx: number,
+): string {
+  if (spanPx < 8) return ''
+  const count = Math.max(2, Math.min(8, Math.floor(spanPx / 7)))
   const paths: string[] = []
   for (let i = 1; i <= count; i += 1) {
-    paths.push(build_strata_curve_path(pts, r, topDy + step * i))
+    const t = i / (count + 1)
+    paths.push(build_rim_curve_path(pts, r, dx0 + ex * t, dy0 + ey * t))
   }
   return `<path class="lf-slab-layer-line" d="${paths.join(' ')}" />`
 }
 
-function render_dots_wall_overlay(
+/* ---------- Isometric-Matrix-Projected Wall Dots (`wall=dots`) ----------- */
+
+function sanitize_clip_token(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '-')
+}
+
+function resolve_wall_clip_base(
+  prefix: string,
+  clipKey: string | undefined,
+  rect: Rect,
+  tag: string,
+): string {
+  if (clipKey) return `${prefix}-${sanitize_clip_token(clipKey)}-${tag}`
+  const sig = `${Math.round(rect.x)}_${Math.round(rect.y)}_${Math.round(rect.w)}_${Math.round(rect.h)}`
+  return `${prefix}-${tag}-${sig}`
+}
+
+function render_projected_dot_face(
+  clipId: string,
+  wallD: string,
+  transform: string,
+  spanW: number,
+  spanH: number,
+  r: number,
+  prefix: string,
+  faceCls: string,
+): string {
+  const pad = Math.ceil(r) + 2
+  const rectEl = `<rect class="lf-wall-dots ${faceCls}" x="${fmt(-pad)}" y="${fmt(-pad)}" width="${fmt(spanW + pad * 2)}" height="${fmt(spanH + pad * 2)}" fill="url(#${prefix}-dots)" />`
+  return `<clipPath id="${clipId}"><path d="${wallD}" /></clipPath><g clip-path="url(#${clipId})"><g transform="${transform}">${rectEl}</g></g>`
+}
+
+function render_xy_dots_overlay(
+  spec: IsoExtrusionSpec,
+  mat: _Matrix2D,
+  r: number,
   leftD: string,
   rightD: string,
+  topDy: number,
+  bottomDy: number,
+): string {
+  if (!spec.prefix) return ''
+  const { x, y, w, h } = spec.rect
+  const wallH = bottomDy - topDy
+  const [lx, ly] = project_point(mat, x, y + h)
+  const [rx, ry] = project_point(mat, x + w, y + h)
+  const c = round(COS)
+  const s = round(SIN)
+  const ns = round(-SIN)
+  const leftMat = `translate(${fmt(lx)} ${fmt(ly + topDy)}) matrix(${c} ${s} 0 1 0 0)`
+  const rightMat = `translate(${fmt(rx)} ${fmt(ry + topDy)}) matrix(${c} ${ns} 0 1 0 0)`
+  const base = resolve_wall_clip_base(
+    spec.prefix,
+    spec.clipKey,
+    spec.rect,
+    'xy',
+  )
+  const leftFace = render_projected_dot_face(
+    `${base}-wl`,
+    leftD,
+    leftMat,
+    w,
+    wallH,
+    r,
+    spec.prefix,
+    'is-wall-left',
+  )
+  const rightFace = render_projected_dot_face(
+    `${base}-wr`,
+    rightD,
+    rightMat,
+    h,
+    wallH,
+    r,
+    spec.prefix,
+    'is-wall-right',
+  )
+  return `${leftFace}${rightFace}`
+}
+
+function upright_dots_transforms(
+  kind: 'xz' | 'yz',
+  rect: Rect,
+  mat: _Matrix2D,
+): { readonly topMat: string; readonly sideMat: string } {
+  const c = round(COS)
+  const nc = round(-COS)
+  const s = round(SIN)
+  const ns = round(-SIN)
+  const tl = project_point(mat, rect.x, rect.y)
+  if (kind === 'xz') {
+    const tr = project_point(mat, rect.x + rect.w, rect.y)
+    return {
+      topMat: `translate(${fmt(tl[0])} ${fmt(tl[1])}) matrix(${c} ${s} ${c} ${ns} 0 0)`,
+      sideMat: `translate(${fmt(tr[0])} ${fmt(tr[1])}) matrix(${c} ${ns} 0 1 0 0)`,
+    }
+  }
+  return {
+    topMat: `translate(${fmt(tl[0])} ${fmt(tl[1])}) matrix(${c} ${ns} ${nc} ${ns} 0 0)`,
+    sideMat: `translate(${fmt(tl[0])} ${fmt(tl[1])}) matrix(${nc} ${ns} 0 1 0 0)`,
+  }
+}
+
+function render_upright_dots_overlay(
+  part: PlannedPart,
+  kind: 'xz' | 'yz',
+  mat: _Matrix2D,
+  r: number,
+  depthPx: number,
+  topD: string,
+  sideD: string,
   prefix: string | undefined,
 ): string {
   if (!prefix) return ''
-  const fillUrl = `url(#${prefix}-dots)`
-  return `<path class="lf-wall-dots" d="${leftD}" fill="${fillUrl}" /><path class="lf-wall-dots" d="${rightD}" fill="${fillUrl}" />`
+  const { topMat, sideMat } = upright_dots_transforms(kind, part.rect, mat)
+  const base = resolve_wall_clip_base(prefix, part.key, part.rect, kind)
+  const topFace = render_projected_dot_face(
+    `${base}-wt`,
+    topD,
+    topMat,
+    part.rect.w,
+    depthPx,
+    r,
+    prefix,
+    'is-wall-left',
+  )
+  const sideFace = render_projected_dot_face(
+    `${base}-ws`,
+    sideD,
+    sideMat,
+    depthPx,
+    part.rect.h,
+    r,
+    prefix,
+    'is-wall-right',
+  )
+  return `${topFace}${sideFace}`
+}
+
+/* ---------- 3-Face & Textured XY Wall Assembly --------------------------- */
+
+function render_xy_wall_finish(
+  spec: IsoExtrusionSpec,
+  mat: _Matrix2D,
+  pts: _RimCurvePoints,
+  r: number,
+  leftD: string,
+  rightD: string,
+  topDy: number,
+  bottomDy: number,
+): string {
+  if (spec.wall === 'dots') {
+    return render_xy_dots_overlay(
+      spec,
+      mat,
+      r,
+      leftD,
+      rightD,
+      topDy,
+      bottomDy,
+    )
+  }
+  if (spec.wall === 'layered') {
+    return render_strata_curves(
+      pts,
+      r,
+      0,
+      topDy,
+      0,
+      bottomDy - topDy,
+      bottomDy - topDy,
+    )
+  }
+  return ''
 }
 
 function render_three_face_walls(
@@ -385,19 +697,23 @@ function render_three_face_walls(
   topDy: number,
   bottomDy: number,
 ): string {
-  const pts = build_front_curve_points(spec.rect, mat, r)
-  const leftD = build_left_wall_path(pts, r, topDy, bottomDy)
-  const rightD = build_right_wall_path(pts, r, topDy, bottomDy)
+  const pts = build_xy_rim(spec.rect, mat, r)
+  const leftD = build_face1_path(pts, r, 0, topDy, 0, bottomDy)
+  const rightD = build_face2_path(pts, r, 0, topDy, 0, bottomDy)
   const base = `<path class="lf-slab-wall is-wall-left" d="${leftD}" /><path class="lf-slab-wall is-wall-right" d="${rightD}" />`
-  const finish =
-    spec.wall === 'dots'
-      ? render_dots_wall_overlay(leftD, rightD, spec.prefix)
-      : spec.wall === 'layered'
-        ? render_layered_strata_lines(pts, r, topDy, bottomDy)
-        : ''
+  const finish = render_xy_wall_finish(
+    spec,
+    mat,
+    pts,
+    r,
+    leftD,
+    rightD,
+    topDy,
+    bottomDy,
+  )
   const crease =
     r <= 8
-      ? `<path class="lf-slab-crease" d="M ${pt_dy(pts.front, topDy)} V ${fmt(pts.front[1] + bottomDy)}" />`
+      ? `<path class="lf-slab-crease" d="M ${pt_shift(pts.ridge, 0, topDy)} V ${fmt(pts.ridge[1] + bottomDy)}" />`
       : ''
   return `${base}${finish}${crease}`
 }
@@ -430,15 +746,7 @@ function render_extrusion_wall(
   return `${lower}${band}${upper}`
 }
 
-/* ---------- Upright XZ / YZ Back-Extrusion ------------------------------- */
-
-function quad_path(a: Point, b: Point, c: Point, d: Point): string {
-  return `M ${fmt(a[0])} ${fmt(a[1])} L ${fmt(b[0])} ${fmt(b[1])} L ${fmt(c[0])} ${fmt(c[1])} L ${fmt(d[0])} ${fmt(d[1])} Z`
-}
-
-function offset_pt(pt: Point, dx: number, dy: number): Point {
-  return [pt[0] + dx, pt[1] + dy]
-}
+/* ---------- Tangent-Continuous Upright XZ / YZ Back-Extrusion ------------ */
 
 function resolve_upright_kind(
   planeOrientation: IsoPlane | undefined,
@@ -450,6 +758,37 @@ function resolve_upright_kind(
   return mat[1] >= 0 ? 'xz' : 'yz'
 }
 
+function render_upright_finish(
+  part: PlannedPart,
+  kind: 'xz' | 'yz',
+  mat: _Matrix2D,
+  pts: _RimCurvePoints,
+  r: number,
+  depthPx: number,
+  ex: number,
+  ey: number,
+  topD: string,
+  sideD: string,
+  prefix: string | undefined,
+): string {
+  if (part.wall === 'dots') {
+    return render_upright_dots_overlay(
+      part,
+      kind,
+      mat,
+      r,
+      depthPx,
+      topD,
+      sideD,
+      prefix,
+    )
+  }
+  if (part.wall === 'layered') {
+    return render_strata_curves(pts, r, 0, 0, ex, ey, depthPx)
+  }
+  return ''
+}
+
 function render_upright_extrusion(
   part: PlannedPart,
   plane: string,
@@ -458,35 +797,77 @@ function render_upright_extrusion(
 ): string {
   const mat = parse_plane_matrix(plane)
   const kind = resolve_upright_kind(part.planeOrientation, mat)
-  const dx = (kind === 'xz' ? COS : -COS) * depthPx
-  const dy = -SIN * depthPx
-  const { x, y, w, h } = part.rect
-  const tl = project_point(mat, x, y)
-  const tr = project_point(mat, x + w, y)
-  const br = project_point(mat, x + w, y + h)
-  const bl = project_point(mat, x, y + h)
-  const topD = quad_path(
-    tl,
-    tr,
-    offset_pt(tr, dx, dy),
-    offset_pt(tl, dx, dy),
-  )
-  const sideD =
+  const ex = (kind === 'xz' ? COS : -COS) * depthPx
+  const ey = -SIN * depthPx
+  const r = isoCornerRadius(part)
+  const pts =
     kind === 'xz'
-      ? quad_path(tr, br, offset_pt(br, dx, dy), offset_pt(tr, dx, dy))
-      : quad_path(tl, bl, offset_pt(bl, dx, dy), offset_pt(tl, dx, dy))
-  const dots =
-    part.wall === 'dots' && prefix
-      ? render_dots_wall_overlay(topD, sideD, prefix)
+      ? build_xz_rim(part.rect, mat, r, ex, ey)
+      : build_yz_rim(part.rect, mat, r, ex, ey)
+  const topD = build_face1_path(pts, r, 0, 0, ex, ey)
+  const sideD = build_face2_path(pts, r, 0, 0, ex, ey)
+  const finish = render_upright_finish(
+    part,
+    kind,
+    mat,
+    pts,
+    r,
+    depthPx,
+    ex,
+    ey,
+    topD,
+    sideD,
+    prefix,
+  )
+  const crease =
+    r <= 8
+      ? `<path class="lf-slab-crease" d="M ${pt_shift(pts.ridge, 0, 0)} L ${pt_shift(pts.ridge, ex, ey)}" />`
       : ''
-  return `<path class="lf-slab-wall is-wall-left" d="${topD}" /><path class="lf-slab-wall is-wall-right" d="${sideD}" />${dots}<path class="lf-slab-edge" d="${topD} ${sideD}" />`
+  const edgeD = build_upright_edge_path(pts, r, ex, ey)
+  return `<path class="lf-slab-wall is-wall-left" d="${topD}" /><path class="lf-slab-wall is-wall-right" d="${sideD}" />${finish}${crease}<path class="lf-slab-edge" d="${edgeD}" />`
+}
+
+function build_xy_silhouette_edge_path(
+  pts: _RimCurvePoints,
+  r: number,
+  topDy: number,
+  bottomDy: number,
+): string {
+  return [
+    `M ${pt_shift(pts.start, 0, topDy)}`,
+    `V ${fmt(pts.start[1] + bottomDy)}`,
+    first_curve_segs(pts, r, 0, bottomDy, false),
+    second_curve_segs(pts, r, 0, bottomDy, false),
+    `V ${fmt(pts.end[1] + topDy)}`,
+  ].join(' ')
+}
+
+function render_xy_edges(
+  spec: IsoExtrusionSpec,
+  mat: _Matrix2D,
+  r: number,
+  left: Point,
+  right: Point,
+  topDy: number,
+  bottomDy: number,
+): string {
+  const d =
+    spec.wall !== undefined || spec.threeFace
+      ? build_xy_silhouette_edge_path(
+          build_xy_rim(spec.rect, mat, r),
+          r,
+          topDy,
+          bottomDy,
+        )
+      : iso_edge_lines_path(left, right, topDy, bottomDy)
+  return `<path class="lf-slab-edge" d="${d}" />`
 }
 
 /**
  * Renders a unified, tangent-continuous 2.5D isometric extrusion for any
  * rounded rectangle on `spec.plane` — either downward (`dropY > 0` for
- * plates and elevated boxes) or upward (`liftY > 0` for volumetric child
- * shapes such as `store` drums sitting on top of a plate).
+ * plates and thin slabs) or upward (`liftY > 0` for raised 3D volumes such
+ * as `store` drums and `depth`/`wall` blocks sitting on floor `z`).
  */
 export function renderIsoExtrusion(spec: IsoExtrusionSpec): string {
   const span = extrusion_span(spec)
@@ -505,7 +886,15 @@ export function renderIsoExtrusion(spec: IsoExtrusionSpec): string {
     span.topDy,
     span.bottomDy,
   )
-  const edges = `<path class="lf-slab-edge" d="${iso_edge_lines_path(left, right, span.topDy, span.bottomDy)}" />`
+  const edges = render_xy_edges(
+    spec,
+    mat,
+    r,
+    left,
+    right,
+    span.topDy,
+    span.bottomDy,
+  )
   return `${bottom}${wall}${edges}`
 }
 
@@ -527,18 +916,38 @@ export function isoCornerRadius(part: PlannedPart): number {
   return Math.min(maxR, halfMin)
 }
 
+function positive_num(value: number | undefined): number {
+  return value !== undefined && value > 0 ? value : 0
+}
+
+function fallback_box_lift_px(part: PlannedPart): number {
+  const depth = positive_num(part.depth)
+  if (depth > 0) return depth * UNIT
+  return part.wall !== undefined ? ISO_STORE_LIFT_PX : 0
+}
+
+function fallback_xy_lift_px(part: PlannedPart): number {
+  if (positive_num(part.drop) > 0 || part.shape === 'plate') return 0
+  if (part.shape === 'store') return ISO_STORE_LIFT_PX
+  return fallback_box_lift_px(part)
+}
+
 /**
  * Returns the upward screen-space 2.5D lift (in pixels) for an isometric
- * part sitting on top of a plane (`10px` for `store`, `0` otherwise).
+ * part resting on floor `z` (`part.lift` when explicitly set, `10px` for
+ * `store`, or `depth * UNIT` for volumetric `xy` boxes without `drop`).
  */
 export function isoPartLiftPx(part: PlannedPart): number {
-  return part.plane && part.shape === 'store' ? ISO_STORE_LIFT_PX : 0
+  if (!part.plane || isUprightIsoPlane(part.planeOrientation, part.plane)) {
+    return 0
+  }
+  if (part.lift !== undefined) return Math.max(0, part.lift)
+  return fallback_xy_lift_px(part)
 }
 
 /**
  * Wraps plane-local SVG content inside its unified isometric affine
- * transform (plus optional vertical upward lift for volumetric child
- * shapes).
+ * transform (plus optional vertical upward lift for volumetric 3D shapes).
  */
 export function wrapIsoPlane(
   content: string,
@@ -553,41 +962,10 @@ export function wrapIsoPlane(
 }
 
 function resolve_xy_drop_px(part: PlannedPart): number {
-  if (part.drop !== undefined && part.drop > 0) return part.drop
-  if (part.depth !== undefined && part.depth > 0) return part.depth * UNIT
-  return 0
-}
-
-function iso_shadow_paint(
-  shadow: 'dots' | 'soft',
-  prefix: string,
-): { readonly cls: string; readonly paint: string } {
-  return shadow === 'dots'
-    ? { cls: 'lf-shadow is-dots', paint: ` fill="url(#${prefix}-dots)"` }
-    : {
-        cls: 'lf-shadow is-soft',
-        paint: ` filter="url(#${prefix}-shadow-soft)"`,
-      }
-}
-
-function iso_shadow_drop(part: PlannedPart): number {
-  return isUprightIsoPlane(part.planeOrientation, part.plane)
-    ? 0
-    : resolve_xy_drop_px(part)
-}
-
-/**
- * Renders an isometric elevation shadow (`shadow=dots|soft`) beneath a part
- * carrying `part.plane`.
- */
-export function renderIsoShadow(part: PlannedPart, prefix: string): string {
-  if (!part.plane || !part.shadow || part.shadow === 'none') return ''
-  const dy = iso_shadow_drop(part) + 6
-  const { x, y, w, h } = part.rect
-  const r = isoCornerRadius(part)
-  const { cls, paint } = iso_shadow_paint(part.shadow, prefix)
-  const rectEl = `<rect class="${cls}" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(r)}"${paint} />`
-  return `<g transform="translate(4 ${fmt(dy)})" aria-hidden="true">${wrapIsoPlane(rectEl, part.plane)}</g>`
+  const drop = positive_num(part.drop)
+  if (drop > 0) return drop
+  const depth = positive_num(part.depth)
+  return part.shape === 'plate' ? depth * UNIT : 0
 }
 
 function render_upright_slab(
@@ -601,11 +979,36 @@ function render_upright_slab(
     : ''
 }
 
+function render_lifted_xy_volume(
+  part: PlannedPart,
+  plane: string,
+  liftY: number,
+  prefix: string | undefined,
+): string {
+  const isStore = part.shape === 'store'
+  const threeFace =
+    part.wall !== undefined ||
+    (!isStore && (part.depth !== undefined || liftY > 0))
+  return renderIsoExtrusion({
+    rect: part.rect,
+    plane,
+    radius: isoCornerRadius(part),
+    liftY,
+    doubleBand: isStore && part.wall === undefined,
+    wall: part.wall,
+    threeFace,
+    prefix,
+    clipKey: part.key,
+  })
+}
+
 function render_xy_slab(
   part: PlannedPart,
   plane: string,
   prefix: string | undefined,
 ): string {
+  const liftY = isoPartLiftPx(part)
+  if (liftY > 0) return render_lifted_xy_volume(part, plane, liftY, prefix)
   const dropY = resolve_xy_drop_px(part)
   if (dropY <= 0) return ''
   return renderIsoExtrusion({
@@ -616,31 +1019,21 @@ function render_xy_slab(
     wall: part.wall,
     threeFace: part.depth !== undefined || part.wall !== undefined,
     prefix,
+    clipKey: part.key,
   })
 }
 
 /**
  * Renders the 2.5D extruded side walls for any isometric {@link PlannedPart}
- * carrying `part.plane` — upward drum walls with a mid-wall ring band for
- * `store`, thin back-extruded edge walls for upright `xz`/`yz` planes with
- * `depth`, and downward slab or 3-face/textured walls for `xy` plates and
- * elevated boxes.
+ * carrying `part.plane` — upward 3-face volumes for lifted `box` blocks and
+ * `store` drums, tangent-continuous back-extruded edge walls for upright
+ * `xz`/`yz` planes with `depth`, and downward slab or 3-face/textured walls
+ * for `xy` plates.
  */
 export function renderIsoSlab(part: PlannedPart, prefix?: string): string {
   if (!part.plane) return ''
   if (isUprightIsoPlane(part.planeOrientation, part.plane)) {
     return render_upright_slab(part, part.plane, prefix)
-  }
-  if (part.shape === 'store') {
-    return renderIsoExtrusion({
-      rect: part.rect,
-      plane: part.plane,
-      radius: isoCornerRadius(part),
-      liftY: ISO_STORE_LIFT_PX,
-      doubleBand: true,
-      wall: part.wall,
-      prefix,
-    })
   }
   return render_xy_slab(part, part.plane, prefix)
 }

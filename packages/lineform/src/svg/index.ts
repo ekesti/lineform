@@ -5,11 +5,10 @@
  */
 
 import {
-  CHROME_HEADER_H,
+  ICON_GAP,
   computeArtRect,
   computeContentRect,
   computeIconSlot,
-  hasWindowChrome,
   renderSvgAsset,
   resolveSvgAsset,
 } from './assets'
@@ -29,7 +28,6 @@ import {
   isoPartLiftPx,
   parsePlaneTransform,
   renderIsoExtrusion,
-  renderIsoShadow,
   renderIsoSlab,
   wrapIsoPlane,
 } from './iso'
@@ -59,7 +57,7 @@ export const SVG_MODULE_READY = true as const
 
 export {
   BUILTIN_THEMES_CSS,
-  CHROME_HEADER_H,
+  ICON_GAP,
   ISO_SLAB_RADIUS,
   ISO_STORE_LIFT_PX,
   ISO_STORE_MAX_RADIUS,
@@ -74,7 +72,6 @@ export {
   escapeXml,
   fmt,
   formatAttrs,
-  hasWindowChrome,
   hashSeed,
   isUprightIsoPlane,
   isoCornerRadius,
@@ -83,7 +80,6 @@ export {
   parsePlaneTransform,
   renderGlyphText,
   renderIsoExtrusion,
-  renderIsoShadow,
   renderIsoSlab,
   renderPart,
   renderScene,
@@ -102,7 +98,7 @@ export {
   wrapIsoPlane,
 }
 
-export type { AssetResolvers, ResolvedSvgAsset } from './assets'
+export type { AssetResolvers, IconSlot, ResolvedSvgAsset } from './assets'
 export type { IsoExtrusionSpec } from './iso'
 export type { RenderOptions } from './render'
 export type { ShapeRenderContext } from './shapes'

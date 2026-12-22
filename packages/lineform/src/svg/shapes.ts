@@ -1,8 +1,8 @@
 /**
  * Pure SVG part orchestrator for all 14 Lineform shapes, perpendicular port
- * micro-labels, unified 2.5D isometric projection & extrusion, elevation
- * shadows, pluggable `icon=` / `art=` SVG assets, node badges, link cues,
- * and ANSI/custom color classes.
+ * micro-labels, unified 2.5D isometric projection & extrusion, pluggable
+ * `icon=` / `art=` SVG assets, node badges, link cues, and ANSI/custom
+ * color classes.
  */
 
 import {
@@ -20,7 +20,6 @@ import type {
 import {
   computeArtRect,
   computeIconSlot,
-  hasWindowChrome,
   renderSvgAsset,
   resolveSvgAsset,
 } from './assets'
@@ -31,13 +30,8 @@ import {
   formatAttrs,
   sanitizeHref,
 } from './escape'
-import { renderPlanShadow, renderShapeBody } from './geometry'
-import {
-  isoPartLiftPx,
-  renderIsoShadow,
-  renderIsoSlab,
-  wrapIsoPlane,
-} from './iso'
+import { renderShapeBody } from './geometry'
+import { isoPartLiftPx, renderIsoSlab, wrapIsoPlane } from './iso'
 import { hashSeed, mulberry32 } from './sketch'
 import {
   renderGlyphText,
@@ -147,7 +141,6 @@ function part_classes(part: PlannedPart, ctx: ShapeRenderContext): string {
   return classNames(base, [
     ...region_border_flags(part),
     ['is-mono', Boolean(part.mono)],
-    ['is-window', hasWindowChrome(part)],
     ['is-state-initial', part.state === 'initial'],
     ['is-state-terminal', part.state === 'terminal'],
     ['is-lit', ctx.lit],
@@ -183,6 +176,57 @@ function label_anchor_x(
   return part.rect.x
 }
 
+function render_label_part_with_sub(
+  part: PlannedPart,
+  sub: string,
+  x: number,
+  cy: number,
+  cls: string,
+  anchor: 'start' | 'middle' | 'end',
+): string {
+  const labelLines = part.label ? part.label.split('\n') : []
+  const noteLines = sub.split('\n')
+  const labelH = labelLines.length * 15
+  const gap = labelLines.length > 0 ? 1 : 0
+  const topY = cy - (labelH + gap + noteLines.length * 13) / 2
+  const labelEl = renderGlyphText({
+    text: labelLines,
+    x,
+    y: topY + 7.5,
+    lineHeight: 15,
+    className: cls,
+    anchor,
+  })
+  const noteEl = renderGlyphText({
+    text: noteLines,
+    x,
+    y: topY + labelH + gap + 6.5,
+    lineHeight: 13,
+    className: 'lf-note',
+    anchor,
+  })
+  return `${labelEl}${noteEl}`
+}
+
+function render_label_part_words(
+  part: PlannedPart,
+  anchor: 'start' | 'middle' | 'end',
+): string {
+  const x = label_anchor_x(part, anchor)
+  const cy = part.rect.y + part.rect.h / 2
+  const cls = part.mono ? 'lf-lane is-mono' : 'lf-lane'
+  if (part.sub) {
+    return render_label_part_with_sub(part, part.sub, x, cy, cls, anchor)
+  }
+  return renderGlyphText({
+    text: part.label ?? '',
+    x,
+    y: cy,
+    className: cls,
+    anchor,
+  })
+}
+
 function render_label_part(
   part: PlannedPart,
   ctx: ShapeRenderContext,
@@ -195,13 +239,7 @@ function render_label_part(
     'style': part_style_attr(part, ctx),
   })
   const anchor = resolveLabelPartAlign(part)
-  const body = renderGlyphText({
-    text: part.label ?? '',
-    x: label_anchor_x(part, anchor),
-    y: part.rect.y + part.rect.h / 2,
-    className: part.mono ? 'lf-lane is-mono' : 'lf-lane',
-    anchor,
-  })
+  const body = render_label_part_words(part, anchor)
   return `<g${attrs}>${wrapIsoPlane(body, part.plane)}</g>`
 }
 
@@ -218,6 +256,8 @@ function render_part_assets(
   readonly artSvg: string
   readonly iconSvg: string
   readonly textBoxOverride?: Rect
+  readonly textAlignOverride?: 'start' | 'center' | 'end'
+  readonly noteCentered: boolean
   readonly hasResolvedArt: boolean
 } {
   const resolvers = { icons: ctx.icons, art: ctx.art }
@@ -233,15 +273,22 @@ function render_part_assets(
     ctx.symbols,
   )
   if (!iconAsset) {
-    return { artSvg, iconSvg: '', hasResolvedArt: Boolean(artAsset) }
+    return {
+      artSvg,
+      iconSvg: '',
+      noteCentered: false,
+      hasResolvedArt: Boolean(artAsset),
+    }
   }
-  const hasText = Boolean(part.label ?? part.sub) && !hasWindowChrome(part)
+  const hasText = Boolean(part.label ?? part.sub)
   const slot = computeIconSlot(part, hasText, isoSlabLabel)
   const iconSvg = renderSvgAsset(iconAsset, slot.iconRect, 'lf-icon')
   return {
     artSvg,
     iconSvg,
     textBoxOverride: slot.textRect,
+    textAlignOverride: slot.textAlign,
+    noteCentered: Boolean(slot.noteCentered),
     hasResolvedArt: Boolean(artAsset),
   }
 }
@@ -257,9 +304,6 @@ function render_part_inner(
     variant: ctx.variant,
     arrowRef: ctx.arrowRef,
   }
-  const shadow = part.plane
-    ? renderIsoShadow(part, ctx.prefix)
-    : renderPlanShadow(part, geomCtx)
   const assets = render_part_assets(part, ctx)
   const ports = render_ports(part, ctx)
   const cue = safeHref ? renderLinkCue(part.rect, Boolean(part.badge)) : ''
@@ -269,6 +313,8 @@ function render_part_inner(
     Boolean(ctx.isoSlabLabel),
     assets.textBoxOverride,
     assets.hasResolvedArt,
+    assets.textAlignOverride,
+    assets.noteCentered,
   )
   const planeContent = `${renderShapeBody(part, geomCtx, rand)}${assets.artSvg}${assets.iconSvg}${words}${cue}${badge}${ports}`
   const faceGroup = wrapIsoPlane(
@@ -277,7 +323,7 @@ function render_part_inner(
     isoPartLiftPx(part),
   )
   return wrap_href(
-    `${shadow}${renderIsoSlab(part, ctx.prefix)}${faceGroup}`,
+    `${renderIsoSlab(part, ctx.prefix)}${faceGroup}`,
     safeHref,
   )
 }

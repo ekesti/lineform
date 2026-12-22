@@ -154,7 +154,7 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .lf-dot {
-  fill: color-mix(in oklab, var(--_ink) 28%, transparent);
+  fill: color-mix(in oklab, var(--_ink) 34%, transparent);
 }
 
 .lf-arrow {
@@ -457,6 +457,14 @@ ${BUILTIN_THEMES_CSS}
   pointer-events: none;
 }
 
+.lf-wall-dots.is-wall-left {
+  opacity: 0.72;
+}
+
+.lf-wall-dots.is-wall-right {
+  opacity: 0.96;
+}
+
 .lf-slab-crease {
   fill: none;
   stroke: color-mix(in oklab, var(--lf-line) 55%, var(--_paper));
@@ -469,37 +477,6 @@ ${BUILTIN_THEMES_CSS}
   stroke: color-mix(in oklab, var(--lf-line) 65%, var(--_paper));
   stroke-width: calc(0.95 * var(--lf-sw));
   stroke-linecap: round;
-}
-
-.lf-shadow.is-dots {
-  stroke: none;
-  opacity: 0.72;
-}
-
-.lf-shadow.is-soft {
-  fill: color-mix(in oklab, var(--_ink) 14%, transparent);
-  stroke: none;
-}
-
-.lf-chrome-bar {
-  fill: color-mix(in oklab, var(--_ink) 4%, var(--_paper));
-  stroke: none;
-}
-
-.lf-chrome-sep {
-  fill: none;
-  stroke: color-mix(in oklab, var(--_stroke, var(--lf-line)) 45%, var(--_paper));
-  stroke-width: calc(0.85 * var(--lf-sw));
-}
-
-.lf-chrome-dot {
-  fill: color-mix(in oklab, var(--_stroke, var(--lf-soft)) 55%, var(--_paper));
-  stroke: none;
-}
-
-.lf-chrome-title {
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .lf-skeleton-line {
@@ -526,8 +503,11 @@ ${BUILTIN_THEMES_CSS}
 }
 
 .lf-symbol-path {
-  fill: currentColor;
-  stroke: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .lf-axis-line {
@@ -572,6 +552,7 @@ ${BUILTIN_THEMES_CSS}
   stroke: var(--lf-line);
   stroke-width: calc(1.3 * var(--lf-sw));
   stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .lf-iso-band {
@@ -860,7 +841,7 @@ ${BUILTIN_THEMES_CSS}
   fill: color-mix(in oklab, var(--_paper) 10%, var(--_ink));
 }
 
-.fill-solid :is(.lf-store-cap, .lf-bus-stripe, .lf-link-cue, .lf-record-sep, .lf-packet-sep, .lf-chrome-sep, .lf-part-divider) {
+.fill-solid :is(.lf-store-cap, .lf-bus-stripe, .lf-link-cue, .lf-record-sep, .lf-packet-sep, .lf-part-divider) {
   stroke: var(--_paper);
 }
 
@@ -1256,6 +1237,10 @@ ${BUILTIN_THEMES_CSS}
     opacity 900ms var(--_ease) 300ms,
     stroke var(--_dur-out) var(--_ease),
     stroke-width var(--_dur-out) var(--_ease);
+}
+
+.lf-svg.is-armed:not(.is-live) .lf-wire:is(.is-dashed, .is-dotted) {
+  opacity: 0;
 }
 
 .is-armed .lf-wire.is-dashed .lf-draw {

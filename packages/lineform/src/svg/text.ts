@@ -1,7 +1,7 @@
 /**
  * Balanced centered typography, multi-line `<tspan>` layout, shape-specific
- * optical centering, window titlebar labels, label/sub hairline dividers,
- * monospace overrides, link cues, and node micro-badge pills.
+ * optical centering, label/sub hairline dividers, monospace overrides, link
+ * cues, and node micro-badge pills.
  */
 
 import type {
@@ -12,7 +12,6 @@ import type {
   Rect,
 } from '../ir'
 import { badgeWidthPx } from '../route/geom'
-import { CHROME_HEADER_H, hasWindowChrome } from './assets'
 import { escapeXml, fmt, formatAttrs } from './escape'
 
 const PATTERN_FILLS = new Set<Fill>([
@@ -182,8 +181,11 @@ function resolve_align(
 function resolve_anchor_x(
   box: _TextBox,
   align: 'start' | 'center' | 'end',
+  exactStart = false,
 ): { readonly x: number; readonly anchor: 'start' | 'middle' | 'end' } {
-  if (align === 'start') return { x: box.x + 4, anchor: 'start' }
+  if (align === 'start') {
+    return { x: exactStart ? box.x : box.x + 4, anchor: 'start' }
+  }
   if (align === 'end') return { x: box.x + box.w - 4, anchor: 'end' }
   return { x: box.x + box.w / 2, anchor: 'middle' }
 }
@@ -391,10 +393,12 @@ function fit_glyph_overrides(textFit?: PlannedPartTextFit): {
 function render_words_divider(
   box: _TextBox,
   dividerY: number | undefined,
+  bounds?: Rect,
 ): string {
-  if (dividerY === undefined || box.w < 20) return ''
-  const inset = Math.min(8, box.w * 0.1)
-  return `<path class="lf-part-divider" d="M ${fmt(box.x + inset)} ${fmt(dividerY)} H ${fmt(box.x + box.w - inset)}" />`
+  const span = bounds ?? box
+  if (dividerY === undefined || span.w < 20) return ''
+  const inset = Math.min(8, span.w * 0.1)
+  return `<path class="lf-part-divider" d="M ${fmt(span.x + inset)} ${fmt(dividerY)} H ${fmt(span.x + span.w - inset)}" />`
 }
 
 /**
@@ -403,14 +407,58 @@ function render_words_divider(
 export interface WordsRenderExtras {
   readonly mono?: boolean
   readonly divider?: boolean
+  readonly exactStart?: boolean
+  readonly dividerBounds?: Rect
+  readonly noteCenterX?: number
 }
 
-function label_class_name(mono: boolean | undefined): string {
+function label_class_name(mono: boolean): string {
   return mono ? 'lf-label is-mono' : 'lf-label'
 }
 
-function has_divider_flag(extras: WordsRenderExtras | undefined): boolean {
-  return Boolean(extras?.divider)
+const DEFAULT_WORDS_EXTRAS = {
+  mono: false,
+  divider: false,
+  exactStart: false,
+} as const
+
+function optional_divider_bounds(bounds: Rect | undefined): {
+  readonly dividerBounds?: Rect
+} {
+  return bounds ? { dividerBounds: bounds } : {}
+}
+
+function optional_note_center(centerX: number | undefined): {
+  readonly noteCenterX?: number
+} {
+  return centerX === undefined ? {} : { noteCenterX: centerX }
+}
+
+function resolve_words_extras(extras: WordsRenderExtras | undefined): {
+  readonly mono: boolean
+  readonly divider: boolean
+  readonly exactStart: boolean
+  readonly dividerBounds?: Rect
+  readonly noteCenterX?: number
+} {
+  if (!extras) return DEFAULT_WORDS_EXTRAS
+  return {
+    mono: Boolean(extras.mono),
+    divider: Boolean(extras.divider),
+    exactStart: Boolean(extras.exactStart),
+    ...optional_divider_bounds(extras.dividerBounds),
+    ...optional_note_center(extras.noteCenterX),
+  }
+}
+
+function resolve_note_anchor(
+  x: number,
+  anchor: 'start' | 'middle' | 'end',
+  noteCenterX: number | undefined,
+): { readonly x: number; readonly anchor: 'start' | 'middle' | 'end' } {
+  return noteCenterX === undefined
+    ? { x, anchor }
+    : { x: noteCenterX, anchor: 'middle' }
 }
 
 /**
@@ -428,33 +476,39 @@ export function renderWordsInBox(
   extras?: WordsRenderExtras,
 ): string {
   if (!label && !note) return ''
+  const resolved = resolve_words_extras(extras)
   const layout = compute_text_layout(
     label,
     note,
     box.h,
     box.centerY,
     textFit,
-    has_divider_flag(extras),
+    resolved.divider,
   )
-  const { x, anchor } = resolve_anchor_x(box, align)
+  const { x, anchor } = resolve_anchor_x(box, align, resolved.exactStart)
+  const notePos = resolve_note_anchor(x, anchor, resolved.noteCenterX)
   const labelEl = renderGlyphText({
     text: layout.labelLines,
     x,
     y: layout.labelFirstY,
     lineHeight: layout.metrics.labelLh,
-    className: label_class_name(extras?.mono),
+    className: label_class_name(resolved.mono),
     anchor,
     halo,
     ...fit_glyph_overrides(textFit),
   })
-  const divEl = render_words_divider(box, layout.dividerY)
+  const divEl = render_words_divider(
+    box,
+    layout.dividerY,
+    resolved.dividerBounds,
+  )
   const noteEl = renderGlyphText({
     text: layout.noteLines,
-    x,
+    x: notePos.x,
     y: layout.noteFirstY,
     lineHeight: layout.metrics.noteLh,
     className: 'lf-note',
-    anchor,
+    anchor: notePos.anchor,
     halo,
   })
   return `${labelEl}${divEl}${noteEl}`
@@ -474,45 +528,6 @@ function render_external_part_label(part: PlannedPart): string {
     halo: true,
     ...fit_glyph_overrides(part.textFit),
   })
-}
-
-function render_window_header_label(part: PlannedPart): string {
-  if (!part.label) return ''
-  const { x, y, w } = part.rect
-  const titleX = w >= 120 ? x + w / 2 : x + 36
-  const anchor = w >= 120 ? 'middle' : 'start'
-  return renderGlyphText({
-    text: part.label.replace(/\s+/g, ' ').trim(),
-    x: titleX,
-    y: y + CHROME_HEADER_H / 2,
-    className: part.mono
-      ? 'lf-label lf-chrome-title is-mono'
-      : 'lf-label lf-chrome-title',
-    anchor,
-    halo: false,
-  })
-}
-
-function render_window_part_words(
-  part: PlannedPart,
-  boxOverride: Rect | undefined,
-): string {
-  const titleEl = render_window_header_label(part)
-  if (!part.sub) return titleEl
-  const bodyRect: Rect = boxOverride ?? {
-    x: part.rect.x + 8,
-    y: part.rect.y + CHROME_HEADER_H + 4,
-    w: Math.max(12, part.rect.w - 16),
-    h: Math.max(12, part.rect.h - CHROME_HEADER_H - 8),
-  }
-  const subEl = renderWordsInBox(
-    undefined,
-    part.sub,
-    to_text_box(bodyRect),
-    resolve_align(part, false),
-    has_pattern_fill(part.fill),
-  )
-  return `${titleEl}${subEl}`
 }
 
 function is_small_state_circle(part: PlannedPart): boolean {
@@ -548,13 +563,9 @@ function render_art_caption_words(part: PlannedPart): string {
 function render_override_part_words(
   part: PlannedPart,
   isoSlabLabel: boolean,
-  boxOverride: Rect | undefined,
   hasResolvedArt: boolean,
 ): string | undefined {
   if (isoSlabLabel) return undefined
-  if (hasWindowChrome(part)) {
-    return render_window_part_words(part, boxOverride)
-  }
   if (hasResolvedArt && part.label) return render_art_caption_words(part)
   return undefined
 }
@@ -569,34 +580,65 @@ function resolve_part_text_box(
     : compute_text_box(part, isoSlabLabel)
 }
 
+function build_words_extras(
+  part: PlannedPart,
+  boxOverride: Rect | undefined,
+  align: 'start' | 'center' | 'end',
+  noteCentered: boolean | undefined,
+): WordsRenderExtras {
+  return {
+    mono: Boolean(part.mono),
+    divider: Boolean(part.divider),
+    exactStart: Boolean(boxOverride) && align === 'start',
+    ...optional_divider_bounds(boxOverride ? part.rect : undefined),
+    ...optional_note_center(
+      noteCentered ? part.rect.x + part.rect.w / 2 : undefined,
+    ),
+  }
+}
+
+function render_standard_part_words(
+  part: PlannedPart,
+  isoSlabLabel: boolean,
+  boxOverride: Rect | undefined,
+  alignOverride: 'start' | 'center' | 'end' | undefined,
+  noteCentered: boolean | undefined,
+): string {
+  const align = alignOverride ?? resolve_align(part, isoSlabLabel)
+  return renderWordsInBox(
+    part.label,
+    part.sub,
+    resolve_part_text_box(part, isoSlabLabel, boxOverride),
+    align,
+    has_pattern_fill(part.fill),
+    part.textFit,
+    build_words_extras(part, boxOverride, align, noteCentered),
+  )
+}
+
 /**
  * Renders a part's label and subtitle with shape-specific optical
- * centering, optional window chrome header placement, monospace/divider
- * modifiers, and multi-line `<tspan>` support.
+ * centering, inline icon alignment overrides, monospace/divider modifiers,
+ * and multi-line `<tspan>` support.
  */
 export function renderPartWords(
   part: PlannedPart,
   isoSlabLabel = false,
   boxOverride?: Rect,
   hasResolvedArt = false,
+  alignOverride?: 'start' | 'center' | 'end',
+  noteCentered?: boolean,
 ): string {
   const early =
     render_special_part_words(part) ??
-    render_override_part_words(
-      part,
-      isoSlabLabel,
-      boxOverride,
-      hasResolvedArt,
-    )
+    render_override_part_words(part, isoSlabLabel, hasResolvedArt)
   if (early !== undefined) return early
-  return renderWordsInBox(
-    part.label,
-    part.sub,
-    resolve_part_text_box(part, isoSlabLabel, boxOverride),
-    resolve_align(part, isoSlabLabel),
-    has_pattern_fill(part.fill),
-    part.textFit,
-    { mono: Boolean(part.mono), divider: Boolean(part.divider) },
+  return render_standard_part_words(
+    part,
+    isoSlabLabel,
+    boxOverride,
+    alignOverride,
+    noteCentered,
   )
 }
 

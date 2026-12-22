@@ -1,8 +1,8 @@
 /**
  * Pure SVG geometry renderers for all 14 Lineform part shapes (`box`,
  * `plate`, `store`, `bus`, `chip`, `circle`, `bar`, `label`, `region`,
- * `diamond`, `cards`, `record`, `packet`, `axis`), `chrome=window`,
- * `fill=lines`, `radius`, 2D elevation shadows, and sketch outlines.
+ * `diamond`, `cards`, `record`, `packet`, `axis`), `fill=lines`, `radius`,
+ * and sketch outlines.
  */
 
 import { colorClass, colorStyleDeclaration } from '../ir'
@@ -16,7 +16,6 @@ import type {
   Rect,
 } from '../ir'
 import { badgeWidthPx, estimateTextWidthPx } from '../route/geom'
-import { CHROME_HEADER_H, hasWindowChrome } from './assets'
 import { escapeXml, fmt, formatAttrs } from './escape'
 import { isoCornerRadius } from './iso'
 import { sketchCircle, sketchHatch, sketchLine, sketchRect } from './sketch'
@@ -103,7 +102,7 @@ function skeleton_bar_svg(
 
 /**
  * Renders abstract horizontal skeleton/code-line bars inside `rect`
- * (respecting `topInset` such as a `chrome=window` header strip).
+ * starting below optional `topInset`.
  */
 export function renderSkeletonLines(
   rect: Rect,
@@ -124,28 +123,7 @@ export function renderSkeletonLines(
   return `<g class="lf-fill-lines" aria-hidden="true">${bars.join('')}</g>`
 }
 
-/* ---------- Window Chrome (`chrome=window`) ------------------------------ */
-
-/**
- * Renders the minimal 3-dot window titlebar strip and hairline bottom rule
- * at the top of a `box`, `plate`, or `group` container.
- */
-export function renderWindowChrome(rect: Rect, rx: number): string {
-  const { x, y, w } = rect
-  const barH = CHROME_HEADER_H
-  const cy = y + barH / 2
-  const band = `<path class="lf-chrome-bar" d="${top_rounded_band_path(rect, barH, rx)}" />`
-  const sep = `<path class="lf-chrome-sep" d="M ${fmt(x)} ${fmt(y + barH)} H ${fmt(x + w)}" />`
-  const dots = [10, 18, 26]
-    .map(
-      (dx) =>
-        `<circle class="lf-chrome-dot" cx="${fmt(x + dx)}" cy="${fmt(cy)}" r="2.2" />`,
-    )
-    .join('')
-  return `${band}${sep}${dots}`
-}
-
-/* ---------- 2D Plan Elevation Shadow (`shadow=dots|soft`) ---------------- */
+/* ---------- Corner Radius Resolution ------------------------------------- */
 
 function explicit_rect_radius(
   radius: PlannedPart['radius'],
@@ -173,37 +151,6 @@ export function resolveRectRadius(
   return part.shape === 'bar'
     ? Math.min(2, variant.cornerRadius)
     : variant.cornerRadius
-}
-
-function plan_shadow_attrs(
-  shadow: 'dots' | 'soft',
-  prefix: string,
-): { readonly cls: string; readonly paint: string } {
-  return shadow === 'dots'
-    ? { cls: 'lf-shadow is-dots', paint: ` fill="url(#${prefix}-dots)"` }
-    : {
-        cls: 'lf-shadow is-soft',
-        paint: ` filter="url(#${prefix}-shadow-soft)"`,
-      }
-}
-
-/**
- * Renders a 2D plan-space elevation shadow (`shadow=dots|soft`) behind a
- * non-isometric part or group frame.
- */
-export function renderPlanShadow(
-  part: PlannedPart,
-  ctx: GeometryContext,
-): string {
-  if (part.plane || !part.shadow || part.shadow === 'none') return ''
-  const { cls, paint } = plan_shadow_attrs(part.shadow, ctx.prefix)
-  const { x, y, w, h } = part.rect
-  if (part.shape === 'circle') {
-    const r = Math.min(w, h) / 2
-    return `<circle class="${cls}" cx="${fmt(x + w / 2 + 6)}" cy="${fmt(y + h / 2 + 6)}" r="${fmt(r)}"${paint} aria-hidden="true" />`
-  }
-  const rx = resolveRectRadius(part, ctx.variant)
-  return `<rect class="${cls}" x="${fmt(x + 6)}" y="${fmt(y + 6)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}"${paint} aria-hidden="true" />`
 }
 
 /* ---------- Store (2D Cylinder & Isometric 2.5D Raised Drum Top) --------- */
@@ -1077,10 +1024,7 @@ function render_rect_fill(
   rand: () => number,
 ): string {
   if (part.fill === 'lines') {
-    return renderSkeletonLines(
-      rect,
-      hasWindowChrome(part) ? CHROME_HEADER_H : 0,
-    )
+    return renderSkeletonLines(rect, 0)
   }
   return render_rect_pattern_fill(rect, part, ctx, rx, rand)
 }
@@ -1121,8 +1065,7 @@ function render_rect_box(
 ): string {
   const { x, y, w, h } = rect
   const geom = `x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}"`
-  const chrome = hasWindowChrome(part) ? renderWindowChrome(rect, rx) : ''
-  const interior = `${render_rect_fill(rect, part, ctx, rx, rand)}${chrome}${underFrame}`
+  const interior = `${render_rect_fill(rect, part, ctx, rx, rand)}${underFrame}`
   if (!needs_layered_rect(ctx.variant.handDrawn, interior, overFrame)) {
     return `<rect class="lf-face" ${geom} />`
   }
