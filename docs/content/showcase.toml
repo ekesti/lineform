@@ -4,4 +4,4 @@ title = "Showcase"
 last_updated = true
 
 [order]
-"." = ["protocols-and-flows", "themes-gallery"]
+"." = ["isometric-and-axes", "protocols-and-flows", "themes-gallery"]

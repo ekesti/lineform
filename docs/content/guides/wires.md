@@ -1,6 +1,6 @@
 +++
 title = "Wires, Ports & Anchors"
-description = "Deep dive into . hierarchy vs # geometric side attachments, explicit port pins, solid and dashed arrow operators, per-hop chains, fan-out/fan-in, routing curves, and waypoints."
+description = "Deep dive into . hierarchy vs # geometric side and axis tick attachments, explicit port pins, solid/dashed/dotted strokes, mid and endpoint markers, per-hop chains, fan-out/fan-in, routing curves, and waypoints."
 +++
 
 # Wires, Ports & Anchors
@@ -11,11 +11,12 @@ Wires connect any two nodes, named ports, record fields, or geometric side ancho
 
 Lineform enforces a strict separation between **what** you are addressing (`.`) and **where** on its boundary the wire attaches (`#`):
 
-| Operator  | Role                               | Examples                                                   |
-| :-------- | :--------------------------------- | :--------------------------------------------------------- |
-| `.`       | Hierarchy, named port, or field    | `primary.db` (child), `api.sql` (port), `users.id` (field) |
-| `#`       | Cardinal side (`n`, `e`, `s`, `w`) | `api#e`, `primary.db#n`, `users.id#e`, `users.id#w`        |
-| `#side:t` | Fractional offset `t` in `0..1`    | `api#e:0.25` (upper quarter of east edge), `bus#s:0.75`    |
+| Operator  | Role                                | Examples                                                    |
+| :-------- | :---------------------------------- | :---------------------------------------------------------- |
+| `.`       | Hierarchy, named port, or field     | `primary.db` (child), `api.sql` (port), `users.id` (field)  |
+| `#`       | Cardinal side (`n`, `e`, `s`, `w`)  | `api#e`, `primary.db#n`, `users.id#e`, `users.id#w`         |
+| `#side:t` | Fractional offset `t` in `0..1`     | `api#e:0.25` (upper quarter of east edge), `bus#s:0.75`     |
+| `#key`    | Calibrated `axis` tick or stop slug | `utc#08`, `utc#17.5` (interpolated), `scale#dsl`, `scale#0` |
 
 Writing legacy `node.e` where `e` is not a child, port, or field emits :hl[`LF2004`] with a one-click fix rewriting `node.e` → `node#e`.
 
@@ -108,34 +109,38 @@ gw -> [auth, rate] color=cyan
 api -> db "SQL"
 ```
 
-## Wire Styles, Curves, Waypoints & Risers
+## Wire Styles, Markers, Curves, Waypoints & Risers
 
-| Attribute | Values / Type                        | Description                                                      |
-| :-------- | :----------------------------------- | :--------------------------------------------------------------- |
-| `style`   | `line` \| `dashed` \| `signal`       | `signal` animates a traveling pulse along the routed path        |
-| `curve`   | `ortho` \| `smooth`                  | `ortho` (default obstacle A\*) or `smooth` cubic Bézier curve    |
-| `arrow`   | `end` \| `start` \| `both` \| `none` | Overrides arrowhead placement derived from the operator          |
-| `color`   | ANSI name, `accent`, or CSS          | Colors the stroke, arrowhead marker, and pill border             |
-| `accent`  | bare flag or `true` \| `false`       | Shorthand for `color=accent`                                     |
-| `id`      | identifier or string                 | Explicit wire ID for `@step wires=[...]` references              |
-| `via`     | `[[x1, y1], [x2, y2], ...]`          | Explicit intermediate grid waypoints for orthogonal/smooth paths |
-| `at`      | `[x, y]`                             | Isometric only: plate-local drop point for vertical risers       |
-| `layer`   | `<layer-id>`                         | Assigns wire to a toggleable `@layer`                            |
-| `use`     | `<style>` or `[s1, s2]`              | Applies one or more `@style` presets                             |
+| Attribute       | Values / Type                              | Description                                                                   |
+| :-------------- | :----------------------------------------- | :---------------------------------------------------------------------------- |
+| `style`         | `line` \| `dashed` \| `dotted` \| `signal` | `dotted` draws a fine dot stem; `signal` animates a traveling pulse           |
+| `mid`           | `dot` \| `chevron`                         | Decorative midpoint marker placed at arc-length midpoint (avoids label pills) |
+| `start` / `end` | `none` \| `arrow` \| `dot`                 | Per-end marker override (`end=dot` / `start=dot` for axis & junction pins)    |
+| `curve`         | `ortho` \| `smooth`                        | `ortho` (default obstacle A\*) or `smooth` cubic Bézier curve                 |
+| `arrow`         | `end` \| `start` \| `both` \| `none`       | Overrides arrowhead placement derived from the operator                       |
+| `color`         | ANSI name, `accent`, or CSS                | Colors the stroke, arrowhead/dot markers, and pill border                     |
+| `accent`        | bare flag or `true` \| `false`             | Shorthand for `color=accent`                                                  |
+| `id`            | identifier or string                       | Explicit wire ID for `@step wires=[...]` references                           |
+| `via`           | `[[x1, y1], [x2, y2], ...]`                | Explicit intermediate grid waypoints for orthogonal/smooth paths              |
+| `at`            | `[x, y]`                                   | Isometric only: plate-local drop point for vertical risers                    |
+| `layer`         | `<layer-id>`                               | Assigns wire to a toggleable `@layer`                                         |
+| `use`           | `<style>` or `[s1, s2]`                    | Applies one or more `@style` presets                                          |
 
 ```lineform
-@title "Signal Pulses, Smooth Curves & Explicit IDs"
+@title "Dotted Stems, Mid Markers (dot / chevron), Endpoint Dots & Signals"
 
-row gap=2.6 align=center {
+row gap=3.2 align=center {
   pub: box "Publisher" color=blue
   broker: bus "Broker" accent
-  col gap=1.2 {
-    sub: cards "Subscribers" color=green
+  col gap=1.3 {
+    fast: box "Fast Path" color=green
+    audit: box "Audit Tap" color=cyan
     dlq: chip "DLQ" color=red
   }
 }
 
 pub -> broker "events" style=signal color=cyan id=ingest
-broker -> sub "fan-out" style=signal color=green
-broker --> dlq "poison pill" curve=smooth color=red
+broker -> fast "direct" mid=chevron color=green
+broker --> audit "sample" style=dotted start=dot end=dot arrow=none color=cyan
+broker --> dlq "poison pill" mid=dot curve=smooth color=red
 ```

@@ -28,6 +28,8 @@ export interface Options {
   readonly theme?: string
   readonly accent?: Color
   readonly themes?: Readonly<Record<string, Theme>>
+  readonly icons?: AssetResolver
+  readonly art?: AssetResolver
   readonly inline?: boolean
   readonly state?: InteractionSnapshot
   readonly class?: string
@@ -35,6 +37,85 @@ export interface Options {
   readonly live?: boolean
 }
 ```
+
+## Zero-Bundle Pluggable Assets (`icons` & `art`)
+
+`lineform` intentionally bundles **zero** third-party icon packs. Instead, pass an `AssetResolver` to `compile()` or `render()` via `options.icons` (compact glyphs for `icon="..."`) and `options.art` (interior SVG artwork for `art="..."`):
+
+```ts
+export type SvgAsset =
+  | string
+  | { readonly viewBox?: string; readonly body: string }
+
+export type AssetResolver =
+  | Readonly<Record<string, SvgAsset>>
+  | ((name: string) => SvgAsset | undefined)
+
+export interface SymbolDef {
+  readonly name: string
+  readonly path: string
+  readonly viewBox?: string
+  readonly span?: Span
+}
+```
+
+Resolution order for every node:
+
+1. Host-injected `icons` / `art` resolver (`art` falls back to `icons` when not found in `art`).
+2. Pure-DSL `@symbol <name> path="..." [view_box="..."]` definitions declared in the diagram.
+3. Graceful no-op fallback if unresolved (never throws; label/frame renders normally).
+
+All injected icons and artwork are wrapped inside `wrapIsoPlane(...)`, so they automatically inherit `currentColor` and project cleanly onto 2D, isometric `xy`, and upright `xz`/`yz` planes.
+
+:::code-group
+
+```ts [Static Map]
+import { compile } from 'lineform'
+
+const { svg } = compile(source, {
+  icons: {
+    clock:
+      '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>',
+    edge: {
+      viewBox: '0 0 24 24',
+      body: '<path d="M12 2L2 7l10 5 10-5-10-5Z" />',
+    },
+  },
+  art: {
+    mockup: {
+      viewBox: '0 0 120 64',
+      body: '<rect x="6" y="6" width="108" height="52" rx="4" />',
+    },
+  },
+})
+```
+
+```ts [Dynamic Adapter (Lucide / Simple Icons)]
+import { compile } from 'lineform'
+import type { AssetResolver } from 'lineform'
+import * as simpleIcons from 'simple-icons'
+
+const icons: AssetResolver = (name) => {
+  if (name.startsWith('si:')) {
+    const key = `si${name.slice(3, 4).toUpperCase()}${name.slice(4)}`
+    const icon = (
+      simpleIcons as Record<string, { path: string } | undefined>
+    )[key]
+    if (icon)
+      return {
+        viewBox: '0 0 24 24',
+        body: `<path d="${icon.path}" fill="currentColor" />`,
+      }
+  }
+  return undefined
+}
+
+const { svg } = compile(source, { icons })
+```
+
+:::
+
+Validation helpers `isSafeSvgPath(path)` and `isSafeViewBox(viewBox)` are also exported from `lineform` for validating user-supplied `@symbol` paths before building a programmatic `Spec`.
 
 ## Canonical IR Types
 
@@ -48,10 +129,12 @@ export interface Spec {
   readonly theme?: string
   readonly accent?: Color
   readonly projection?: Projection
+  readonly grid?: GridSpec
   readonly canvas?: Point
   readonly origin?: Point
   readonly seed?: number
   readonly portLabels?: boolean
+  readonly symbols?: Readonly<Record<string, SymbolDef>>
   readonly styles?: readonly StylePresetSpec[]
   readonly nodes: readonly NodeSpec[]
   readonly wires?: readonly WireSpec[]
@@ -72,6 +155,9 @@ export interface StylePresetSpec {
   readonly style?: WireStyle
   readonly curve?: WireCurve
   readonly arrow?: ArrowKind
+  readonly mid?: WireMidMarker
+  readonly start?: WireEndMarker
+  readonly end?: WireEndMarker
   readonly align?: Align
   readonly justify?: Justify
   readonly gap?: number
@@ -80,6 +166,13 @@ export interface StylePresetSpec {
   readonly padding?: number
   readonly layer?: string
   readonly portLabels?: boolean
+  readonly depth?: number
+  readonly wall?: WallStyle
+  readonly shadow?: ShadowStyle
+  readonly chrome?: ChromeStyle
+  readonly mono?: boolean
+  readonly radius?: RadiusStyle
+  readonly divider?: boolean
 }
 
 export interface FieldEntry {
@@ -94,9 +187,10 @@ export interface FieldEntry {
 
 Key IR highlights:
 
-- `Spec.caption` and `Spec.canvas` (mapped from `@caption` and `@canvas`).
-- `NodeCommonSpec.sub` for shape subtitles and `use?: readonly string[]` on nodes, containers, wires, dims, marks, and lane phases.
-- `ShapeNodeSpec.fields?: readonly FieldEntry[]` for structured `record` / `packet` blocks, `ShapeNodeSpec.lanes?: readonly string[]` for partial-lane `region` bands, and scoped `wires` / `dims` / `notes` / `marks` on `plate` and container nodes.
+- `Spec.caption`, `Spec.canvas`, `Spec.grid` (`@grid`), and `Spec.symbols` (`@symbol`).
+- `NodeCommonSpec.sub`, `shadow`, `chrome`, `radius`, `icon`, `art`, and `use?: readonly string[]` on nodes, containers, wires, dims, marks, and lane phases.
+- `ShapeNodeSpec` isometric & typographic fields (`plane?: IsoPlane`, `depth?: number`, `wall?: WallStyle`, `mono?: boolean`, `divider?: boolean`), calibrated 1D `axis` fields (`from`, `to`, `step`, `ticks`, `labels`, `stops`, `unit`, `dir`, `arrow`, `length`), `fields?: readonly FieldEntry[]` for `record` / `packet`, `lanes?: readonly string[]` for partial-lane `region` bands, and scoped `wires` / `dims` / `notes` / `marks` on `plate` and container nodes.
+- `WireSpec` markers (`style: 'line' | 'dashed' | 'dotted' | 'signal'`, `mid?: 'dot' | 'chevron'`, `start?: 'none' | 'arrow' | 'dot'`, `end?: 'none' | 'arrow' | 'dot'`).
 - Ordered `ContainerNodeSpec.items?: readonly SequenceItemSpec[]` and `SequenceFrameSpec.branches?: readonly SequenceBranchSpec[]` for chronological `sequence` layouts and `alt ... else ...` fragments.
 
 ## Individual Pipeline Stages

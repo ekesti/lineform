@@ -1,11 +1,11 @@
 +++
 title = "2.5D Isometric Diagrams"
-description = "Build exploded architecture stacks with @projection iso, stacked plate containers, manual z= elevation slabs, vertical signal risers, and aligned right-hand callout rails."
+description = "Build exploded architecture stacks and 2.5D scenes with @projection iso, @grid iso dashed, upright plane=xz|yz screens, custom depth and wall finishes, shadows, and vertical risers."
 +++
 
 # 2.5D Isometric Diagrams
 
-Setting `@projection iso` switches Lineform's renderer into a unified **2.5D isometric projection** with rounded slab extrusions, interior fill textures (`hatch`, `dots`, `grid`, `solid`), z-ordered vertical risers, and right-aligned callout rails.
+Setting `@projection iso` switches Lineform's renderer into a unified **2.5D isometric projection** with 3-face extruded slabs and cubes (`depth`, `wall=solid|dots|layered`), upright vertical screens (`plane=xz|yz`), isometric diamond floor grids (`@grid iso dashed`), elevation drop shadows (`shadow=dots|soft`), interior fill textures, z-ordered vertical risers, and right-aligned callout rails.
 
 ## Two Ways to Build Isometric Stacks
 
@@ -109,4 +109,39 @@ stack dz=3.4 {
 }
 
 user.proxy -> kernel.ebpf -> hw.nic
+```
+
+## Isometric Floor Grids (`@grid`), Upright Walls (`plane=xz|yz`), Depth & Shadows
+
+Beyond horizontal stacks, Lineform's 2.5D primitives let you compose full isometric scenes:
+
+| Feature / Attribute                                  | Values                                   | Effect                                                                                   |
+| :--------------------------------------------------- | :--------------------------------------- | :--------------------------------------------------------------------------------------- |
+| `@grid`                                              | `plan` \| `iso` \| `none` + `[dashed]`   | `@grid iso dashed` draws a 30° isometric diamond floor grid with radial fade             |
+| `plane` (`plate`, `box`)                             | `xy` (default) \| `xz` \| `yz`           | `xz` stands upright front-left; `yz` stands upright front-right (both read L→R)          |
+| `depth` (`plate`, `box`)                             | positive `number` (grid units)           | Extrudes floor slabs into deep 3D cubes/pedestals, or adds back-thickness to `xz`/`yz`   |
+| `wall` (`plate`, `box`)                              | `solid` (default) \| `dots` \| `layered` | Left/right shaded side-wall finish: crisp solid, stippled dot pedestal, or ribbed strata |
+| `shadow` (`plate`, `box`, `store`, `cards`, `group`) | `none` \| `dots` \| `soft`               | Casts a stippled dot footprint or blurred soft drop shadow underneath elevated parts     |
+
+Icons (`icon=`) and custom SVG artwork (`art=`) inside isometric `xy`, `xz`, or `yz` nodes project cleanly through the same plane transform:
+
+```lineform
+@title "Upright Screens, Extruded Pedestals & Wall Finishes"
+@projection iso
+@grid iso dashed
+@symbol cpu path="M9 3v2m6-2v2M9 19v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M7 7h10v10H7Z" view_box="0 0 24 24"
+
+manual {
+  editor: plate "Editor (xz)" plane=xz at=[0, 0] size=[5.4, 3.6] z=0 depth=0.35 chrome=window fill=lines color=blue
+  preview: plate "Preview (yz)" plane=yz at=[12.6, 0] size=[5.4, 3.6] z=0 depth=0.35 chrome=window fill=lines color=cyan
+
+  solid_cube: box "wall=solid" at=[0.4, 6.4] size=[3.8, 3] z=0 depth=2 wall=solid shadow=dots color=blue
+  dots_ped: box "wall=dots" at=[6.4, 6.4] size=[3.8, 3] z=0 depth=1.8 wall=dots icon="cpu" shadow=dots accent
+  layered_box: box "wall=layered" at=[12.4, 6.4] size=[4, 3] z=0 depth=2.2 wall=layered shadow=dots color=green
+
+  editor --> solid_cube mid=dot color=blue
+  solid_cube -> dots_ped mid=chevron accent
+  dots_ped -> layered_box mid=chevron color=green
+  preview --> layered_box mid=dot color=cyan
+}
 ```

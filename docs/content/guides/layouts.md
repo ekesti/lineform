@@ -1,6 +1,6 @@
 +++
 title = "Composable 2D Layouts"
-description = "Nest row, col, grid, group, Sugiyama auto DAGs, and manual relative anchors freely with bottom-up recursive sizing."
+description = "Nest row, col, grid, group, Sugiyama auto DAGs, calibrated 1D axis rulers, and manual relative anchors freely with bottom-up recursive sizing."
 +++
 
 # Composable 2D Layouts
@@ -145,4 +145,36 @@ ingress -> core "req" -> egress "res"
 core <-> cache "lookup"
 core --> audit color=yellow
 ingress --> probe color=magenta
+```
+
+## Calibrated 1D Axes (`axis`) & Semantic `#tick` / `#stop` Anchors
+
+The `axis` primitive creates a calibrated horizontal (`dir=lr`, default) or vertical (`dir=tb`) ruler or spectrum that participates in layout and exposes exact addressable anchor points via `#<key>`:
+
+| Attribute              | Values / Type                        | Purpose                                                                                  |
+| :--------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------- |
+| `from` / `to` / `step` | `number`                             | Numeric domain and tick interval (e.g. `from=0 to=24 step=4`)                            |
+| `ticks` / `labels`     | `(number \| string)[]` / `string[]`  | Explicit tick positions and optional display labels (supports wrapped domains)           |
+| `stops`                | `string[]`                           | Discrete named stops placed evenly at `(i + 0.5) / n` (e.g. `["Visual", "DSL", "Code"]`) |
+| `unit`                 | `string`                             | Unit caption rendered cleanly at the end of the rail (e.g. `"UTC"`, `"ms"`)              |
+| `dir`                  | `lr` (default) \| `tb`               | Horizontal left-to-right or vertical top-to-bottom orientation                           |
+| `arrow`                | `none` \| `end` \| `start` \| `both` | Arrowheads on the axis rail (automatically insets end ticks from arrowheads)             |
+| `length`               | `number` (grid units)                | Explicit rail length (alternative to `size=[w, h]`)                                      |
+
+Attach wires, `note`/`dim` annotations, and `manual` relative anchors (`above=`, `below=`, `left_of=`, `right_of=`, `between=`) directly to exact ticks, interpolated numeric values (`utc#17`), stop slugs (`scale#dsl`), or stop indices (`scale#1`):
+
+```lineform
+@title "Calibrated 1D Axis with #tick Interpolation & Relative Anchors"
+
+manual {
+  latency: axis from=0 to=100 step=25 unit="ms" arrow=end length=26
+
+  p50: box "p50 · 15ms" mono radius=pill above=latency#15 gap=2.2 color=green
+  p95: box "p95 · 55ms" mono radius=pill above=latency#55 gap=2.2 accent
+  p99: box "p99 · 92ms" mono radius=pill above=latency#92 gap=2.2 color=yellow
+
+  p50 --> latency#15 style=dotted end=dot arrow=none color=green
+  p95 --> latency#55 style=dotted end=dot arrow=none accent
+  p99 --> latency#92 style=dotted end=dot arrow=none color=yellow
+}
 ```

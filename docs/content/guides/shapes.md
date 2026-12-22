@@ -1,11 +1,11 @@
 +++
 title = "Shapes, Records & Packets"
-description = "Complete authoring guide for all 13 Lineform shapes, start/end state pseudostates, fill textures, subtitles, metadata, and structured record and packet blocks."
+description = "Complete authoring guide for all 14 Lineform shapes, start/end state pseudostates, window chrome, fill textures, mono pills, dividers, shadows, pluggable icons/art with @symbol, and structured record/packet blocks."
 +++
 
 # Shapes, Records & Packets
 
-Lineform ships **13 visual shapes** plus canonical `start` and `end` UML state markers. Every shape shares the same `id: kind "Label"` syntax, ANSI/CSS `color`, `accent`, `fill` textures, `sub` subtitle, `badge` corner pill, `detail` inspector text, `href` clickable link, and `ports` pins.
+Lineform ships **14 visual shapes** plus canonical `start` and `end` UML state markers. Every shape shares the same `id: kind "Label"` syntax, ANSI/CSS `color`, `accent`, `fill` textures, `sub` subtitle, `mono` label option, `badge` corner pill, `detail` inspector text, `href` clickable link, and `ports` pins.
 
 ## Core Architecture & Flow Shapes
 
@@ -28,21 +28,22 @@ grid cols=4 gap=1.5 {
 
 ### When to Pick Which Shape
 
-| Shape     | Typical Use                                           | Special Attributes / Body                                   |
-| :-------- | :---------------------------------------------------- | :---------------------------------------------------------- |
-| `box`     | Services, modules, components, lifelines, iso slabs   | `z` (elevation in `@projection iso`)                        |
-| `store`   | Databases, caches, WALs, object storage               | Cylinder silhouette; pairs well with `fill=hatch` or `dots` |
-| `chip`    | Labeled terminators, sidecars, metrics, flags         | Compact pill proportions                                    |
-| `circle`  | Junctions, hubs, routers, state markers               | `state=initial \| terminal`                                 |
-| `diamond` | Branching decisions, load switches, gates             | 4 cardinal vertices (`#n`, `#e`, `#s`, `#w`)                |
-| `cards`   | Replicated pods, worker pools, sharded partitions     | Stacked multi-card chrome                                   |
-| `bus`     | Shared event buses, PCIe/memory rails, backplanes     | Wide rail with vertical hash bars                           |
-| `label`   | Borderless callout titles, zone headers               | No frame; excluded from disconnected lint                   |
-| `record`  | Database tables, structs, typed API payloads          | `{ name [: "type"] [color] [badge] [detail] }`              |
-| `packet`  | Binary frames, wire headers, bitfields                | `{ name: <bits> [color] [badge] [detail] }`                 |
-| `bar`     | Timed execution spans inside a `lane`                 | `from`, `to` numeric coordinates                            |
-| `region`  | Background windows inside `lane` or across `lanes`    | `from`, `to`, optional `lanes=[...]`                        |
-| `plate`   | Isometric architectural planes with nested 2D layouts | `z` elevation + `{ ... }` nested children                   |
+| Shape     | Typical Use                                         | Special Attributes / Body                                                          |
+| :-------- | :-------------------------------------------------- | :--------------------------------------------------------------------------------- |
+| `box`     | Services, modules, components, lifelines, iso slabs | `z` (elevation in `@projection iso`)                                               |
+| `store`   | Databases, caches, WALs, object storage             | Cylinder silhouette; pairs well with `fill=hatch` or `dots`                        |
+| `chip`    | Labeled terminators, sidecars, metrics, flags       | Compact pill proportions                                                           |
+| `circle`  | Junctions, hubs, routers, state markers             | `state=initial \| terminal`                                                        |
+| `diamond` | Branching decisions, load switches, gates           | 4 cardinal vertices (`#n`, `#e`, `#s`, `#w`)                                       |
+| `cards`   | Replicated pods, worker pools, sharded partitions   | Stacked multi-card chrome                                                          |
+| `bus`     | Shared event buses, PCIe/memory rails, backplanes   | Wide rail with vertical hash bars                                                  |
+| `label`   | Borderless callout titles, zone headers             | No frame; excluded from disconnected lint                                          |
+| `record`  | Database tables, structs, typed API payloads        | `{ name [: "type"] [color] [badge] [detail] }`                                     |
+| `packet`  | Binary frames, wire headers, bitfields              | `{ name: <bits> [color] [badge] [detail] }`                                        |
+| `bar`     | Timed execution spans inside a `lane`               | `from`, `to` numeric coordinates                                                   |
+| `region`  | Background windows inside `lane` or across `lanes`  | `from`, `to`, optional `lanes=[...]`                                               |
+| `plate`   | Isometric architectural planes & upright screens    | `z`, `plane=xy\|xz\|yz`, `depth`, `wall`, `chrome`, `shadow` + `{ ... }`           |
+| `axis`    | Calibrated 1D numeric rulers & discrete spectrums   | `from`, `to`, `step`, `ticks`, `labels`, `stops`, `unit`, `dir`, `arrow`, `length` |
 
 ## Subtitles, Badges, Details & Links
 
@@ -64,22 +65,70 @@ row gap=2.4 align=center {
 gw -> db "write" color=cyan
 ```
 
-## Fill Textures
+## Fill Textures, Window Chrome, Capsules & Dividers
 
-Enclosed shapes and groups accept `fill=none | hatch | dots | grid | solid | accent`. SVG `<pattern>` definitions are automatically pruned and emitted only when referenced:
+Enclosed shapes and groups accept `fill=none | hatch | dots | grid | solid | accent | lines` (where `lines` renders clean abstract skeleton text bars). SVG `<pattern>` definitions are automatically pruned and emitted only when referenced:
 
 ```lineform
 @title "Interior Fill Textures"
 
-row gap=1.4 align=center {
+row gap=1.3 align=center {
   f0: box "none" fill=none color=blue
   f1: box "hatch" fill=hatch color=cyan
   f2: box "dots" fill=dots color=green
   f3: box "grid" fill=grid color=yellow
   f4: box "solid" fill=solid accent
   f5: box "accent" fill=accent
+  f6: box "lines" fill=lines size=[3.2, 2.8] color=magenta
 }
 ```
+
+### Window Chrome, Monospace Pills, Dividers & Shadows
+
+Combine declarative card polish attributes on `box`, `plate`, `group`, `chip`, `cards`, and `store`:
+
+- **`chrome=window`** (`box`, `plate`, `group`): Adds a minimalist 3-dot window titlebar and hairline separator; pairs naturally with `fill=lines` or nested children.
+- **`mono`** (all shapes): Sets the primary label in `--lf-mono` for code symbols, timestamps, and API calls.
+- **`radius=default | sharp | pill | <px>`** (`box`, `plate`, `group`, `chip`): Switches corner geometry to crisp CAD corners (`sharp`), full capsules (`pill`), or explicit pixel radii.
+- **`divider`** (`box`, `plate`, `cards`): Draws a hairline divider between `label` and `sub`.
+- **`shadow=none | dots | soft`** (`box`, `plate`, `group`, `cards`, `store`): Adds either a stippled dot offset footprint or soft Gaussian drop shadow.
+
+```lineform
+@title "Window Chrome, Skeleton Lines, Mono Pills, Dividers & Shadows"
+
+row gap=2 align=center {
+  win: box "editor.ts" chrome=window fill=lines shadow=dots size=[4.8, 3.6] color=blue
+  pill: box ".timeWindow(9, 0)" mono radius=pill shadow=soft color=magenta
+  card: box "09:00" sub="Tokyo · UTC+9" divider mono shadow=dots color=green
+}
+
+pill --> win style=dotted color=blue
+pill --> card style=dotted color=green
+```
+
+## Zero-Bundle Icons & Artwork (`icon=`, `art=`, and `@symbol`)
+
+Lineform ships **zero bundled icon packs** so the core library stays tiny and dependency-free. Instead, attach `icon="<key>"` (compact glyph beside or above the label) or `art="<key>"` (full padded interior SVG artwork) to `box`, `plate`, `group`, `chip`, `circle`, `store`, `cards`, `bar`, or `region`, and supply vectors in either of two ways:
+
+1. **Pure-DSL `@symbol` directive (zero host setup)**: Declare safe SVG `<path d="...">` glyphs right at the top of your diagram. Paths are strictly validated against `[MmLlHhVvCcSsQqTtAaZz0-9.,+\-\s]` (unsafe markup emits :hl[`LF1016`]):
+
+```lineform
+@title "Pure-DSL @symbol Icons"
+@symbol clock path="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 4v6l4 2" view_box="0 0 24 24"
+@symbol bolt path="M13 2L3 14h9l-1 8 10-12h-9l1-8Z" view_box="0 0 24 24"
+@symbol shield path="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4Z" view_box="0 0 24 24"
+
+row gap=2 align=center {
+  sched: box "Scheduler" sub="09:00 UTC" divider icon="clock" color=blue
+  worker: box "Worker" sub="Serverless" divider icon="bolt" accent
+  guard: box "Policy" sub="mTLS" divider icon="shield" color=green
+}
+
+sched -> worker style=dotted mid=dot
+worker -> guard mid=chevron color=green
+```
+
+2. **Host-injected `AssetResolver` (`icons` & `art` options)**: Pass a static map or dynamic callback (e.g. Lucide or Simple Icons adapter) via `compile(src, { icons, art })` or `<Lineform {source} {icons} {art} />`. Host resolvers take priority over `@symbol` and project seamlessly onto 2D, isometric `xy`, and upright `xz`/`yz` planes. See [Core TypeScript API](/reference/core-api) and [Svelte 5 API](/reference/svelte-api).
 
 ## Structured `record` Blocks
 

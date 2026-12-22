@@ -51,21 +51,23 @@ row gap=2.4 align=center {
 src.out -> dst.in "events"
 ```
 
-| Directive      | Syntax                                                                                                | Default       | Purpose                                                       |
-| :------------- | :---------------------------------------------------------------------------------------------------- | :------------ | :------------------------------------------------------------ |
-| `@title`       | `@title "..."`                                                                                        | —             | Accessible `<title>` and fullscreen dialog heading            |
-| `@caption`     | `@caption "..."`                                                                                      | —             | Accessible fallback title and diagram caption metadata        |
-| `@variant`     | `@variant draft \| sketch \| technical \| minimal`                                                    | `draft`       | Visual rendering preset                                       |
-| `@theme`       | `@theme cosmofi \| catppuccin \| tokyo-night \| nord \| gruvbox \| rose-pine \| dracula \| solarized` | `cosmofi`     | Dual-scheme ANSI color theme (or registered custom theme)     |
-| `@accent`      | `@accent <ansi-or-css>`                                                                               | theme default | Overrides the diagram's `accent` color token                  |
-| `@projection`  | `@projection plan \| iso`                                                                             | `plan`        | Switches between 2D orthographic (`plan`) and 2.5D (`iso`)    |
-| `@canvas`      | `@canvas [cols, rows]`                                                                                | auto-fit      | Minimum canvas floor in grid units                            |
-| `@origin`      | `@origin [x, y]`                                                                                      | `[0, 0]`      | Manual coordinate origin offset (especially for `iso` stacks) |
-| `@seed`        | `@seed <number>`                                                                                      | `1`           | Deterministic PRNG seed for `sketch` jitter                   |
-| `@port_labels` | `@port_labels` or `@port_labels true \| false`                                                        | `true`        | Toggles display of port pin labels globally                   |
-| `@style`       | `@style <name> { key=value ... }`                                                                     | —             | Declares a reusable style preset applied via `use=`           |
-| `@layer`       | `@layer <id> ["Label"] [visible=true \| false]`                                                       | —             | Declares a toggleable visibility layer chip                   |
-| `@step`        | `@step [id] "<title>" focus=[...] wires=[...] layers=[...] caption="..."`                             | —             | Declares a walkthrough presentation slide                     |
+| Directive      | Syntax                                                                                                | Default       | Purpose                                                                  |
+| :------------- | :---------------------------------------------------------------------------------------------------- | :------------ | :----------------------------------------------------------------------- |
+| `@title`       | `@title "..."`                                                                                        | —             | Accessible `<title>` and fullscreen dialog heading                       |
+| `@caption`     | `@caption "..."`                                                                                      | —             | Accessible fallback title and diagram caption metadata                   |
+| `@variant`     | `@variant draft \| sketch \| technical \| minimal`                                                    | `draft`       | Visual rendering preset                                                  |
+| `@theme`       | `@theme cosmofi \| catppuccin \| tokyo-night \| nord \| gruvbox \| rose-pine \| dracula \| solarized` | `cosmofi`     | Dual-scheme ANSI color theme (or registered custom theme)                |
+| `@accent`      | `@accent <ansi-or-css>`                                                                               | theme default | Overrides the diagram's `accent` color token                             |
+| `@projection`  | `@projection plan \| iso`                                                                             | `plan`        | Switches between 2D orthographic (`plan`) and 2.5D (`iso`)               |
+| `@grid`        | `@grid plan \| iso \| none [dashed]`                                                                  | variant-based | Controls background paper grid (`@grid iso dashed` renders 30° diamonds) |
+| `@symbol`      | `@symbol <name> path="<d>" [view_box="0 0 24 24"]`                                                    | —             | Declares a safe pure-DSL vector glyph for `icon=` / `art=` (`LF1016`)    |
+| `@canvas`      | `@canvas [cols, rows]`                                                                                | auto-fit      | Minimum canvas floor in grid units                                       |
+| `@origin`      | `@origin [x, y]`                                                                                      | `[0, 0]`      | Manual coordinate origin offset (especially for `iso` stacks)            |
+| `@seed`        | `@seed <number>`                                                                                      | `1`           | Deterministic PRNG seed for `sketch` jitter                              |
+| `@port_labels` | `@port_labels` or `@port_labels true \| false`                                                        | `true`        | Toggles display of port pin labels globally                              |
+| `@style`       | `@style <name> { key=value ... }`                                                                     | —             | Declares a reusable style preset applied via `use=`                      |
+| `@layer`       | `@layer <id> ["Label"] [visible=true \| false]`                                                       | —             | Declares a toggleable visibility layer chip                              |
+| `@step`        | `@step [id] "<title>" focus=[...] wires=[...] layers=[...] caption="..."`                             | —             | Declares a walkthrough presentation slide                                |
 
 ::callout
 +++
@@ -80,7 +82,7 @@ Old bare directives (`title "..."`, `variant ...`, `grid [...]`, `label "..."`, 
 Define shared styling once with `@style <name> { ... }` and apply one or more presets to any shape, container, wire, `dim`, `mark`, or `phase` using `use=<name>` or `use=[a, b]`:
 
 - **Merge order**: Presets apply left-to-right (`use=[base, override]`), and any explicit attribute on the element always wins over preset values.
-- **Supported preset keys**: `color`, `accent`, `fill`, `border`, `badge`, `style`, `curve`, `arrow`, `align`, `justify`, `gap`, `col_gap`, `row_gap`, `padding`, `layer`, and `port_labels`.
+- **Supported preset keys**: `color`, `accent`, `fill`, `border`, `badge`, `style`, `curve`, `arrow`, `mid`, `start`, `end`, `align`, `justify`, `gap`, `col_gap`, `row_gap`, `padding`, `layer`, `port_labels`, `depth`, `wall`, `shadow`, `chrome`, `mono`, `radius`, and `divider`.
 - **Safe validation**: Unknown preset names emit :hl[`LF2010`] with a per-item quick-fix that patches only the misspelled name inside `use=[...]`.
 
 ```lineform
@@ -143,7 +145,7 @@ Inside any named container (`group`, `row`, `col`, `lane`, etc.) or `plate`, chi
 
 ## Attributes, Flags & Casing
 
-- **One syntax**: Space-separated `key=value` pairs (commas optional) and bare boolean flags (`accent`, `wrap`, `visible`, `port_labels`). Bracketed `[key=value]` wrappers are removed — brackets `[...]` always mean a list or `[x, y]` point.
+- **One syntax**: Space-separated `key=value` pairs (commas optional) and bare boolean flags (`accent`, `wrap`, `visible`, `port_labels`, `mono`, `divider`, `dashed`). Bracketed `[key=value]` wrappers are removed — brackets `[...]` always mean a list or `[x, y]` point.
 - **Strict `snake_case`**: Multi-word keys are always `snake_case` (`col_span`, `row_span`, `col_gap`, `row_gap`, `port_labels`, `right_of`, `left_of`, `anchor_align`, `anchor_gap`). Writing camelCase emits :hl[`LF1013`] with a quick-fix to the `snake_case` key.
 - **Per-kind validation**: Every shape and container validates its own allowed attributes (`LF1013`), and `{ ... }` bodies are only allowed on containers, `plate`, `record`, and `packet` (`LF1010`). See the complete [Grammar & Attribute Matrix](/reference).
 

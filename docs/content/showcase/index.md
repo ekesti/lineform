@@ -5,7 +5,7 @@ description = "Live production-scale systems architecture diagrams: microservice
 
 # Architecture & Systems
 
-Every diagram on this page renders live from plain Lineform DSL. Use them as authoring templates or as a visual workbench for inspecting alignment, corridor pills, glyph halos, 2.5D isometric slabs, and hover/trace fidelity.
+Every diagram on this page renders live from plain Lineform DSL. Use them as authoring templates or as a visual workbench for inspecting alignment, corridor pills, glyph halos, 2.5D isometric slabs, and hover/trace fidelity. Also explore [Isometric Scenes & Calibrated Axes](/showcase/isometric-and-axes) for upright `xz`/`yz` screens, 3D pedestals, `@symbol` icons, and 1D `axis` rulers.
 
 ## Multi-Tier Edge & Data Platform
 

@@ -9,7 +9,7 @@ description = "Complete component, prop, i18n label, and CSS token reference for
 
 ## Exports
 
-- `@lineform/svelte` — `Lineform`, `Shot`, `VERSION`, plus TypeScript prop & IR types (`LineformProps`, `LineformLabels`, `ShotProps`, `ShotNote`, `Spec`, `Scene`, `Options`, `Result`, `Diagnostic`, `Theme`, `Variant`, `VariantConfig`, etc.).
+- `@lineform/svelte` — `Lineform`, `Shot`, `VERSION`, plus TypeScript prop & IR types (`LineformProps`, `LineformLabels`, `ShotProps`, `ShotNote`, `AssetResolver`, `SvgAsset`, `SymbolDef`, `GridSpec`, `Spec`, `Scene`, `Options`, `Result`, `Diagnostic`, `Theme`, `Variant`, `VariantConfig`, etc.).
 - `@lineform/svelte/lineform` — direct `<Lineform>` Svelte component entrypoint.
 - `@lineform/svelte/shot` — direct `<Shot>` Svelte component entrypoint.
 
@@ -45,7 +45,11 @@ Overrides the diagram's `--lf-accent` color (ANSI name or safe CSS color literal
 Optional map of custom themes created with `theme(...)`, keyed by theme name.
 ::
 
-::param-field{name="projection / canvas / origin / seed / styles" type="Projection | Point | number | StylePresetSpec[]"}
+::param-field{name="icons / art" type="AssetResolver"}
+Zero-bundle SVG asset resolvers (static map or `(name) => SvgAsset | undefined` callback) forwarded to SSR rendering, fullscreen pan/zoom, and WYSIWYG SVG copy. Resolves `icon="..."` and `art="..."` attributes before falling back to pure-DSL `@symbol` definitions.
+::
+
+::param-field{name="projection / grid / symbols / canvas / origin / seed / styles" type="Projection | GridSpec | Record<string, SymbolDef> | Point | number | StylePresetSpec[]"}
 Inline spec overrides when composing a diagram via props instead of `source` or `spec`.
 ::
 
@@ -77,10 +81,72 @@ Optional callbacks fired when the pinned part ID or active walkthrough step inde
 Additional CSS class names applied to the outer `<figure>` wrapper.
 ::
 
+## Injecting Icons & Artwork in Svelte 5
+
+Pass any static map or dynamic icon-library adapter (such as Lucide or Simple Icons) straight into `<Lineform>` without inflating the core `lineform` bundle:
+
+:::code-group
+
+```svelte [Static Icon & Art Map]
+<script lang="ts">
+  import { Lineform } from '@lineform/svelte'
+  import type { AssetResolver } from '@lineform/svelte'
+
+  const icons: AssetResolver = {
+    clock:
+      '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>',
+    bolt: {
+      viewBox: '0 0 24 24',
+      body: '<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8Z" />',
+    },
+  }
+
+  const diagram = `
+    row gap=2 align=center {
+      sched: box "09:00" sub="UTC" icon="clock" divider mono
+      fn: box "Worker" icon="bolt" accent
+    }
+    sched -> fn style=dotted mid=dot
+  `
+</script>
+
+<Lineform source={diagram} {icons} />
+```
+
+```svelte [Dynamic Library Adapter]
+<script lang="ts">
+  import { Lineform } from '@lineform/svelte'
+  import type { AssetResolver } from '@lineform/svelte'
+  import * as simpleIcons from 'simple-icons'
+
+  const icons: AssetResolver = (name) => {
+    if (!name.startsWith('si:')) return undefined
+    const key = `si${name.slice(3, 4).toUpperCase()}${name.slice(4)}`
+    const entry = (
+      simpleIcons as Record<string, { path: string } | undefined>
+    )[key]
+    return entry
+      ? {
+          viewBox: '0 0 24 24',
+          body: `<path d="${entry.path}" fill="currentColor" />`,
+        }
+      : undefined
+  }
+</script>
+
+<Lineform source={diagram} {icons} />
+```
+
+:::
+
 ## `<Shot>` Props
 
 ::param-field{name="src" type="string"}
-Image URL to render inside the drafting frame. When omitted, renders a calibrated hatched placeholder.
+Image URL to render inside the drafting frame. When omitted (and `art` is not set), renders a calibrated hatched placeholder.
+::
+
+::param-field{name="art" type="SvgAsset"}
+Optional inline SVG artwork (`string` or `{ viewBox?, body }`) rendered directly inside the `<Shot>` frame instead of an external raster `src`.
 ::
 
 ::param-field{name="alt / defaultAlt" type="string"}
