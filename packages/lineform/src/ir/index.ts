@@ -20,7 +20,7 @@ import {
 import { applyFix, formatDiagnostic, hasErrors } from './diagnostics'
 import { LineIndex, mergeSpans } from './span'
 
-export const IR_SCHEMA_VERSION = 1 as const
+export const IR_SCHEMA_VERSION = 2 as const
 
 export {
   ANSI_COLORS,
@@ -86,13 +86,16 @@ export type {
   PortSpec,
   Projection,
   RelativeAnchor,
+  SequenceBranchSpec,
   SequenceFrameKind,
   SequenceFrameSpec,
+  SequenceItemSpec,
   ShapeKind,
   ShapeNodeSpec,
   Side,
   StateKind,
   StepSpec,
+  StylePresetSpec,
   Variant,
   WireCurve,
   WireSpec,
@@ -127,6 +130,7 @@ export type {
   ResolvedNodeCommon,
   ResolvedNote,
   ResolvedPortSpec,
+  ResolvedSequenceBranch,
   ResolvedSequenceFrame,
   ResolvedShapeNode,
   ResolvedStep,

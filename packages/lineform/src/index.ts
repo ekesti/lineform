@@ -60,7 +60,7 @@ import {
   resolveVariant,
 } from './svg'
 
-export const LINEFORM_VERSION = '0.1.1'
+export const LINEFORM_VERSION = '0.2.0'
 
 export {
   ANSI_COLORS,
@@ -171,12 +171,14 @@ export type {
   Rect,
   ResolvedContainerNode,
   ResolvedDim,
+  ResolvedLanePhase,
   ResolvedLayer,
   ResolvedMark,
   ResolvedNode,
   ResolvedNodeCommon,
   ResolvedNote,
   ResolvedPortSpec,
+  ResolvedSequenceBranch,
   ResolvedSequenceFrame,
   ResolvedShapeNode,
   ResolvedStep,
@@ -201,6 +203,7 @@ export type {
   Fill,
   GroupBorder,
   Justify,
+  LanePhaseSpec,
   LayerSpec,
   LayoutKind,
   MarkKind,
@@ -214,13 +217,16 @@ export type {
   PortSpec,
   Projection,
   RelativeAnchor,
+  SequenceBranchSpec,
   SequenceFrameKind,
   SequenceFrameSpec,
+  SequenceItemSpec,
   ShapeKind,
   ShapeNodeSpec,
   Side,
   StateKind,
   StepSpec,
+  StylePresetSpec,
   Variant,
   WireCurve,
   WireSpec,

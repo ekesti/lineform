@@ -20,7 +20,7 @@ export type WireCurve = 'ortho' | 'smooth'
 
 export type StateKind = 'initial' | 'terminal'
 
-export type SequenceFrameKind = 'alt' | 'else' | 'loop' | 'opt'
+export type SequenceFrameKind = 'alt' | 'loop' | 'opt'
 
 export type ShapeKind =
   | 'box'
@@ -94,30 +94,78 @@ export interface PortObjectSpec {
 export type PortSpec = string | PortObjectSpec
 
 /**
- * A parsed structured field entry on a `record` (`"id: uuid"`) or `packet`
- * (`"magic:16"`) shape.
+ * A structured field entry on a `record` (`id: "uuid" badge="PK"`) or
+ * `packet` (`ver: 4 color=yellow`) shape.
  */
 export interface FieldEntry {
   readonly name: string
   readonly type?: string
   readonly bits?: number
   readonly color?: ColorValue
-}
-
-/**
- * A combined fragment block (`alt`, `else`, `loop`, `opt`) inside a
- * `sequence` container.
- */
-export interface SequenceFrameSpec {
-  readonly kind: SequenceFrameKind
-  readonly label?: string
-  readonly wires?: readonly WireSpec[]
-  readonly frames?: readonly SequenceFrameSpec[]
+  readonly badge?: string
+  readonly detail?: string
   readonly span?: Span
 }
 
 /**
- * A top interval/phase header (`phase "8.3 ms" from=0 to=4 [accent]`)
+ * Reusable `@style <name> { ... }` preset applied via `use=<name>` or
+ * `use=[a, b]` on nodes, containers, wires, dims, marks, and phases.
+ */
+export interface StylePresetSpec {
+  readonly name: string
+  readonly color?: ColorValue
+  readonly accent?: boolean
+  readonly fill?: Fill
+  readonly border?: GroupBorder
+  readonly badge?: string
+  readonly style?: WireStyle
+  readonly curve?: WireCurve
+  readonly arrow?: ArrowKind
+  readonly align?: Align
+  readonly justify?: Justify
+  readonly gap?: number
+  readonly colGap?: number
+  readonly rowGap?: number
+  readonly padding?: number
+  readonly layer?: string
+  readonly portLabels?: boolean
+  readonly span?: Span
+}
+
+/**
+ * A single chronological item inside a `sequence` container or combined
+ * fragment body.
+ */
+export type SequenceItemSpec =
+  | { readonly itemType: 'wire'; readonly wire: WireSpec }
+  | { readonly itemType: 'frame'; readonly frame: SequenceFrameSpec }
+  | { readonly itemType: 'note'; readonly note: NoteSpec }
+
+/**
+ * A single branch inside a multi-branch `alt ... else ...` combined
+ * fragment.
+ */
+export interface SequenceBranchSpec {
+  readonly label?: string
+  readonly items: readonly SequenceItemSpec[]
+  readonly span?: Span
+}
+
+/**
+ * A combined fragment block (`alt`, `loop`, `opt`) inside a `sequence`
+ * container. Multi-branch `alt ... else ...` blocks populate
+ * {@link branches}; single-body frames populate {@link items}.
+ */
+export interface SequenceFrameSpec {
+  readonly kind: SequenceFrameKind
+  readonly label?: string
+  readonly items?: readonly SequenceItemSpec[]
+  readonly branches?: readonly SequenceBranchSpec[]
+  readonly span?: Span
+}
+
+/**
+ * A top interval/phase header (`phase "8.3 ms" from=0 to=4 accent`)
  * declared inside a `lanes` timeline container.
  */
 export interface LanePhaseSpec {
@@ -127,6 +175,7 @@ export interface LanePhaseSpec {
   readonly accent?: boolean
   readonly color?: ColorValue
   readonly layer?: string
+  readonly use?: readonly string[]
   readonly span?: Span
 }
 
@@ -136,10 +185,11 @@ export interface LanePhaseSpec {
 export interface NodeCommonSpec {
   readonly id?: string
   readonly label?: string
-  readonly note?: string
+  readonly sub?: string
   readonly detail?: string
   readonly href?: string
   readonly layer?: string
+  readonly use?: readonly string[]
   readonly at?: Point
   readonly size?: Point
   readonly nudge?: Point
@@ -162,7 +212,8 @@ export interface NodeCommonSpec {
 /**
  * A visual primitive node (`box`, `plate`, `store`, `bus`, `chip`,
  * `circle`, `bar`, `label`, `region`, `diamond`, `cards`, `record`, or
- * `packet`). Isometric `plate` nodes may host nested 2D children.
+ * `packet`). Isometric `plate` nodes may host nested 2D children and scoped
+ * wires.
  */
 export interface ShapeNodeSpec extends NodeCommonSpec {
   readonly nodeType: 'shape'
@@ -180,19 +231,40 @@ export interface ShapeNodeSpec extends NodeCommonSpec {
    */
   readonly to?: number
   /**
-   * Structured field definitions on `record` (`"id: uuid"`) or `packet`
-   * (`"magic:16"`) shapes.
+   * Optional subset of lane IDs spanned by a `region` inside a `lanes`
+   * container.
    */
-  readonly fields?: readonly string[]
+  readonly lanes?: readonly string[]
+  /**
+   * Structured field definitions on `record` or `packet` shapes.
+   */
+  readonly fields?: readonly FieldEntry[]
   /**
    * State-machine marker variant (`initial` filled dot or `terminal`
-   * double-ring) on `circle` shapes.
+   * double-ring) on `circle` shapes (canonical aliases `start` / `end`).
    */
   readonly state?: StateKind
   /**
    * Optional nested layout children (for isometric `plate` surfaces).
    */
   readonly children?: readonly NodeSpec[]
+  /**
+   * Optional scoped wires declared inside an isometric `plate`.
+   */
+  readonly wires?: readonly WireSpec[]
+  /**
+   * Optional scoped dimensions declared inside an isometric `plate`.
+   */
+  readonly dims?: readonly DimSpec[]
+  /**
+   * Optional scoped notes declared inside an isometric `plate`.
+   */
+  readonly notes?: readonly NoteSpec[]
+  /**
+   * Optional scoped construction marks declared inside an isometric
+   * `plate`.
+   */
+  readonly marks?: readonly MarkSpec[]
 }
 
 /**
@@ -224,14 +296,26 @@ export interface ContainerNodeSpec extends NodeCommonSpec {
    */
   readonly wires?: readonly WireSpec[]
   /**
-   * Combined fragment blocks (`alt`, `else`, `loop`, `opt`) inside a
-   * `sequence` container.
+   * Ordered chronological items (wires, combined fragments, and notes)
+   * declared inside a `sequence` container.
    */
-  readonly frames?: readonly SequenceFrameSpec[]
+  readonly items?: readonly SequenceItemSpec[]
   /**
    * Top phase/interval header brackets declared inside a `lanes` container.
    */
   readonly phases?: readonly LanePhaseSpec[]
+  /**
+   * Scoped dimension callouts declared inside this container.
+   */
+  readonly dims?: readonly DimSpec[]
+  /**
+   * Scoped annotation callouts declared inside this container.
+   */
+  readonly notes?: readonly NoteSpec[]
+  /**
+   * Scoped geometric construction marks declared inside this container.
+   */
+  readonly marks?: readonly MarkSpec[]
 }
 
 /**
@@ -258,6 +342,7 @@ export interface WireSpec {
   readonly layer?: string
   readonly accent?: boolean
   readonly color?: ColorValue
+  readonly use?: readonly string[]
   readonly span?: Span
 }
 
@@ -272,6 +357,7 @@ export interface DimSpec {
   readonly accent?: boolean
   readonly color?: ColorValue
   readonly layer?: string
+  readonly use?: readonly string[]
   readonly span?: Span
 }
 
@@ -302,6 +388,7 @@ export interface MarkSpec {
   readonly accent?: boolean
   readonly color?: ColorValue
   readonly layer?: string
+  readonly use?: readonly string[]
   readonly span?: Span
 }
 
@@ -335,15 +422,16 @@ export interface LayerSpec {
  */
 export interface LineformSpec {
   readonly title?: string
-  readonly label?: string
+  readonly caption?: string
   readonly variant?: Variant
   readonly theme?: string
   readonly accent?: ColorValue
   readonly projection?: Projection
-  readonly grid?: Point
+  readonly canvas?: Point
   readonly origin?: Point
   readonly seed?: number
   readonly portLabels?: boolean
+  readonly styles?: readonly StylePresetSpec[]
   readonly nodes: readonly NodeSpec[]
   readonly wires?: readonly WireSpec[]
   readonly dims?: readonly DimSpec[]

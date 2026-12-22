@@ -99,7 +99,7 @@ export interface ResolvedNodeCommon {
   readonly shortId?: string
   readonly parentId?: string
   readonly label?: string
-  readonly note?: string
+  readonly sub?: string
   readonly detail?: string
   readonly href?: string
   readonly layer?: string
@@ -131,21 +131,36 @@ export interface ResolvedShapeNode extends ResolvedNodeCommon {
   readonly z?: number
   readonly from?: number
   readonly to?: number
+  readonly lanes?: readonly string[]
   readonly state?: StateKind
   readonly parsedFields?: readonly FieldEntry[]
   readonly children: readonly ResolvedNode[]
 }
 
 /**
- * Semantically resolved combined fragment block inside a `sequence`
- * container.
+ * Semantically resolved branch inside a multi-branch `alt ... else ...`
+ * combined fragment.
+ */
+export interface ResolvedSequenceBranch {
+  readonly label?: string
+  readonly wireIds: readonly string[]
+  readonly noteIds?: readonly string[]
+  readonly frames: readonly ResolvedSequenceFrame[]
+  readonly span?: Span
+}
+
+/**
+ * Semantically resolved combined fragment block (`alt`, `loop`, `opt`)
+ * inside a `sequence` container.
  */
 export interface ResolvedSequenceFrame {
   readonly id: string
   readonly kind: SequenceFrameKind
   readonly label?: string
   readonly wireIds: readonly string[]
+  readonly noteIds?: readonly string[]
   readonly frames: readonly ResolvedSequenceFrame[]
+  readonly branches?: readonly ResolvedSequenceBranch[]
   readonly span?: Span
 }
 
@@ -290,8 +305,8 @@ export interface AnalyzedLineform {
   readonly projection: Projection
   readonly seed: number
   readonly title?: string
-  readonly label?: string
-  readonly grid?: Point
+  readonly caption?: string
+  readonly canvas?: Point
   readonly origin?: Point
   readonly portLabels?: boolean
   readonly nodes: readonly ResolvedNode[]
@@ -354,7 +369,7 @@ export interface PlannedPart {
   readonly accent: boolean
   readonly color?: ColorValue
   readonly label?: string
-  readonly note?: string
+  readonly sub?: string
   readonly detail?: string
   readonly href?: string
   readonly layer?: string
@@ -470,9 +485,8 @@ export interface PlannedLifeline {
 }
 
 /**
- * Laid-out combined fragment frame (`alt`, `else`, `loop`, `opt`) in a
- * `sequence` diagram, with optional dashed divider Y coordinates for `else`
- * branches.
+ * Laid-out combined fragment frame (`alt`, `loop`, `opt`) in a `sequence`
+ * diagram, with optional dashed divider Y coordinates for `else` branches.
  */
 export interface PlannedSequenceFrame {
   readonly key: string
@@ -521,7 +535,7 @@ export interface LineformScene {
   readonly iso: boolean
   readonly seed: number
   readonly title?: string
-  readonly label?: string
+  readonly caption?: string
   readonly portLabels?: boolean
   readonly parts: readonly PlannedPart[]
   readonly groups: readonly PlannedPart[]
