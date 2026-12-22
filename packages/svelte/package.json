@@ -1,6 +1,6 @@
 {
   "name": "@lineform/svelte",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Svelte 5 interactive viewer and components for Lineform.",
   "keywords": [
     "diagram",

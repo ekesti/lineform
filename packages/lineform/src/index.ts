@@ -22,7 +22,7 @@ import {
   resolveVariant,
 } from './svg'
 
-export const VERSION = '0.3.0'
+export const VERSION = '0.3.1'
 
 export {
   CSS,

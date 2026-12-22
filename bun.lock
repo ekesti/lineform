@@ -22,11 +22,11 @@
     },
     "packages/lineform": {
       "name": "lineform",
-      "version": "0.3.0",
+      "version": "0.3.1",
     },
     "packages/svelte": {
       "name": "@lineform/svelte",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "lineform": "workspace:^",
       },
