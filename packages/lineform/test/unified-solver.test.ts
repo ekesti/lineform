@@ -3,11 +3,17 @@ import { describe, expect, test } from 'bun:test'
 import { compile } from '#src/compile'
 import type { LineformScene, Rect } from '#src/ir'
 import {
+  PART_BORDER_CLEARANCE,
   auditSceneCollisions,
+  collectPortLabelObstacles,
   dimLabelRect,
   groupBadgeRect,
+  inflateRect,
   plannedNoteRect,
   rectsOverlap,
+  sampleWireSegments,
+  segmentIntersectsRect,
+  segmentRidesPartBorder,
   sequenceFrameChromeRects,
   wirePillRect,
 } from '#src/route'
@@ -29,6 +35,9 @@ function audit_full_scene(scene: LineformScene) {
       ...(scene.frames ? { frames: scene.frames } : {}),
       marks: scene.marks,
       iso: scene.iso,
+      ...(scene.portLabels !== undefined
+        ? { portLabels: scene.portLabels }
+        : {}),
     },
   )
 }
@@ -503,5 +512,363 @@ leaf#w --> hover#e "GPU spring, no rebuild"
       scene.groups,
     )
     expect(report.totalSeverity).toBe(0)
+  })
+})
+
+describe('unified spatial collision solver — Images 1, 2, 4, 8 & stress regressions', () => {
+  test('Image 1: wire pills strictly clear structured port pin labels (443, gRPC, NATS, 9090)', () => {
+    const dsl = `
+@title "Explicit Structured Port Pins"
+@port_labels
+
+row gap=2.8 align=center {
+  client: box "Client" color=blue
+  gw: box "API Gateway" size=[4.5, 3.6] accent ports=[
+    { id="https", side=w, label="443" },
+    { id="grpc", side=e, label="gRPC", along=0.3 },
+    { id="events", side=e, label="NATS", along=0.72 },
+    { id="metrics", side=s, label="9090" }
+  ]
+  col gap=1.2 {
+    svc: box "Core Service" color=green
+    bus: bus "Event Bus" color=magenta
+  }
+}
+
+client -> gw.https "TLS 1.3"
+gw.grpc -> svc "RPC" color=green
+gw.events --> bus "publish" color=magenta
+`
+    const { scene } = compile(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    expect(report.collidingWires).toEqual([])
+
+    const portLabels = collectPortLabelObstacles(
+      scene.parts,
+      scene.portLabels,
+    )
+    expect(portLabels).toHaveLength(4)
+    for (const wire of scene.wires) {
+      const pill = wirePillRect(must(wire.labelAt, wire.id), wire.label)
+      for (const lbl of portLabels) {
+        expect(rectsOverlap(pill, lbl, 0)).toBe(false)
+      }
+    }
+
+    const client = must(
+      scene.parts.find((p) => p.scopedId === 'client'),
+      'client',
+    )
+    const gw = must(
+      scene.parts.find((p) => p.scopedId === 'gw'),
+      'gw',
+    )
+    const svc = must(
+      scene.parts.find((p) => p.scopedId === 'svc'),
+      'svc',
+    )
+    const gap01 = gw.rect.x - (client.rect.x + client.rect.w)
+    const gap12 = svc.rect.x - (gw.rect.x + gw.rect.w)
+    expect(gap01).toBeCloseTo(gap12, 1)
+  })
+
+  test('Image 2: smooth curve and poison pill badge clear Subscribers cards and fan-out pill', () => {
+    const dsl = `
+@title "Signal Pulses, Smooth Curves & Explicit IDs"
+
+row gap=2.6 align=center {
+  pub: box "Publisher" color=blue
+  broker: bus "Broker" accent
+  col gap=1.2 {
+    sub: cards "Subscribers" color=green
+    dlq: chip "DLQ" color=red
+  }
+}
+
+pub -> broker "events" style=signal color=cyan id=ingest
+broker -> sub "fan-out" style=signal color=green
+broker --> dlq "poison pill" curve=smooth color=red
+`
+    const { scene } = compile(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    expect(report.collidingWires).toEqual([])
+
+    const sub = must(
+      scene.parts.find((p) => p.scopedId === 'sub'),
+      'sub',
+    )
+    const fanOut = must(
+      scene.wires.find((w) => w.label === 'fan-out'),
+      'fan-out wire',
+    )
+    const poison = must(
+      scene.wires.find((w) => w.label === 'poison pill'),
+      'poison pill wire',
+    )
+    const fanOutPill = wirePillRect(
+      must(fanOut.labelAt, 'fan-out labelAt'),
+      fanOut.label,
+    )
+    const poisonPill = wirePillRect(
+      must(poison.labelAt, 'poison pill labelAt'),
+      poison.label,
+    )
+
+    expect(rectsOverlap(poisonPill, sub.rect, -2)).toBe(false)
+    expect(rectsOverlap(poisonPill, fanOutPill, -2)).toBe(false)
+    for (const [a, b] of sampleWireSegments(poison)) {
+      expect(segmentIntersectsRect(a, b, sub.rect, 0.5)).toBe(false)
+      expect(
+        segmentIntersectsRect(a, b, inflateRect(fanOutPill, 2), 0),
+      ).toBe(false)
+    }
+  })
+
+  test('Image 4: traces pill clears WAL vertical wire and column gaps are balanced', () => {
+    const dsl = `
+@title "Interactive Steps & Optional Layers"
+
+@layer obs "Observability" visible=false
+@layer failover "Failover" visible=true
+
+row gap=2.4 align=center {
+  client: box "Client" color=blue
+  api: box "API" accent
+  col gap=1.2 {
+    primary: store "Primary" fill=hatch color=green
+    replica: store "Replica" fill=dots color=cyan layer=failover
+  }
+  otel: chip "OTel Collector" color=magenta layer=obs
+}
+
+client -> api "HTTPS"
+api -> primary "SQL"
+primary --> replica "WAL" color=yellow layer=failover
+api --> otel "traces" curve=smooth color=magenta layer=obs
+`
+    const { scene } = compile(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    expect(report.collidingWires).toEqual([])
+
+    const client = must(
+      scene.parts.find((p) => p.scopedId === 'client'),
+      'client',
+    )
+    const api = must(
+      scene.parts.find((p) => p.scopedId === 'api'),
+      'api',
+    )
+    const primary = must(
+      scene.parts.find((p) => p.scopedId === 'primary'),
+      'primary',
+    )
+    const otel = must(
+      scene.parts.find((p) => p.scopedId === 'otel'),
+      'otel',
+    )
+    const gap01 = api.rect.x - (client.rect.x + client.rect.w)
+    const gap12 = primary.rect.x - (api.rect.x + api.rect.w)
+    const gap23 = otel.rect.x - (primary.rect.x + primary.rect.w)
+    expect(gap01).toBeCloseTo(gap12, 1)
+    expect(gap12).toBeCloseTo(gap23, 1)
+
+    const wal = must(
+      scene.wires.find((w) => w.label === 'WAL'),
+      'WAL wire',
+    )
+    const traces = must(
+      scene.wires.find((w) => w.label === 'traces'),
+      'traces wire',
+    )
+    const tracesPill = wirePillRect(
+      must(traces.labelAt, 'traces labelAt'),
+      traces.label,
+    )
+    const walPill = wirePillRect(
+      must(wal.labelAt, 'WAL labelAt'),
+      wal.label,
+    )
+    expect(rectsOverlap(tracesPill, walPill, -2)).toBe(false)
+    for (const [a, b] of sampleWireSegments(wal)) {
+      expect(
+        segmentIntersectsRect(a, b, inflateRect(tracesPill, 6), 0),
+      ).toBe(false)
+    }
+    for (const [a, b] of sampleWireSegments(traces)) {
+      expect(segmentIntersectsRect(a, b, inflateRect(walPill, 2), 0)).toBe(
+        false,
+      )
+    }
+  })
+
+  test('Image 8: Layout -> Buffer Upload clears Wire Router top border with zero border riding', () => {
+    const dsl = `
+@title "Render Pipeline Frame Trace (0–16ms)"
+
+lanes {
+  phase "CPU Work" from=0 to=10.5 color=blue
+  phase "GPU Pass" from=10.5 to=16 accent
+  handoff: region "Sync Window" from=9.5 to=12 lanes=[worker, gpu] color=yellow
+
+  main: lane "Main Thread" {
+    poll: bar "Poll IO" from=0 to=2 color=blue
+    diff: bar "Tree Diff" from=2 to=5.5 color=cyan
+    layout: bar "Layout" from=5.5 to=9 accent
+  }
+  worker: lane "Worker Pool" {
+    shape: bar "Text Shaping" from=3 to=7.5 color=magenta
+    route: bar "Wire Router" from=6.5 to=10.5 color=yellow
+  }
+  gpu: lane "GPU Queue" {
+    upload: bar "Buffer Upload" from=9.5 to=12 color=green
+    draw: bar "Render Pass" from=12 to=15 color=green
+    present: region "Present" from=15 to=16 accent
+  }
+}
+
+main.diff -> worker.shape
+[worker.route, main.layout] -> gpu.upload
+`
+    const { scene } = compile(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    expect(report.collidingWires).toEqual([])
+
+    const wireRouter = must(
+      scene.parts.find((p) => p.scopedId === 'worker.route'),
+      'worker.route',
+    )
+    const textShaping = must(
+      scene.parts.find((p) => p.scopedId === 'worker.shape'),
+      'worker.shape',
+    )
+    const layoutToUpload = must(
+      scene.wires.find(
+        (w) => w.ends[0] === 'main.layout' && w.ends[1] === 'gpu.upload',
+      ),
+      'main.layout -> gpu.upload',
+    )
+    for (const [a, b] of sampleWireSegments(layoutToUpload)) {
+      expect(
+        segmentRidesPartBorder(
+          a,
+          b,
+          wireRouter.rect,
+          PART_BORDER_CLEARANCE,
+        ),
+      ).toBe(false)
+      expect(
+        segmentRidesPartBorder(
+          a,
+          b,
+          textShaping.rect,
+          PART_BORDER_CLEARANCE,
+        ),
+      ).toBe(false)
+    }
+  })
+
+  test('stress: port labels on all 4 sides clear labeled wires on all 4 sides', () => {
+    const dsl = `
+@port_labels
+grid cols=3 col_gap=3 row_gap=3 align=center {
+  top: box "North" col=2 row=1
+  left: box "West" col=1 row=2
+  hub: box "Hub" col=2 row=2 size=[5, 4] accent ports=[
+    { id="pn", side=n, label="DNS" },
+    { id="pe", side=e, label="gRPC" },
+    { id="ps", side=s, label="9090" },
+    { id="pw", side=w, label="443" }
+  ]
+  right: box "East" col=3 row=2
+  bot: box "South" col=2 row=3
+}
+hub.pn -> top "resolve"
+hub.pe -> right "stream"
+hub.ps -> bot "scrape"
+left -> hub.pw "ingress"
+`
+    const { scene } = compile(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    const portLabels = collectPortLabelObstacles(
+      scene.parts,
+      scene.portLabels,
+    )
+    expect(portLabels).toHaveLength(4)
+    for (const wire of scene.wires) {
+      const pill = wirePillRect(must(wire.labelAt, wire.id), wire.label)
+      for (const lbl of portLabels) {
+        expect(rectsOverlap(pill, lbl, 0)).toBe(false)
+      }
+    }
+  })
+
+  test('stress: smooth curve deflects cleanly around an inline obstacle node and avoids peer pills', () => {
+    const dsl = `
+row gap=2.4 align=center {
+  a: box "Producer" color=blue
+  b: box "Middle Blocker" accent
+  c: box "Consumer" color=green
+}
+a -> b "sync"
+b -> c "next"
+a --> c "bypass" curve=smooth color=red
+`
+    const { scene } = compile(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    const blocker = must(
+      scene.parts.find((p) => p.scopedId === 'b'),
+      'middle blocker',
+    )
+    const bypass = must(
+      scene.wires.find((w) => w.label === 'bypass'),
+      'bypass smooth wire',
+    )
+    for (const [p1, p2] of sampleWireSegments(bypass)) {
+      expect(segmentIntersectsRect(p1, p2, blocker.rect, 0.5)).toBe(false)
+    }
+  })
+
+  test('stress: auto DAG harmonizes sibling rank gaps consistently', () => {
+    const dsl = `
+auto dir=lr gap=2 {
+  a: box "Ingest"
+  b: box "Validate"
+  c: box "Persist"
+  d: box "Notify"
+}
+a -> b "HTTPS"
+b -> c "SQL"
+c -> d
+`
+    const { scene } = compile(dsl)
+    const report = audit_full_scene(scene)
+    expect(report.totalSeverity).toBe(0)
+    const a = must(
+      scene.parts.find((p) => p.scopedId === 'a'),
+      'a',
+    )
+    const b = must(
+      scene.parts.find((p) => p.scopedId === 'b'),
+      'b',
+    )
+    const c = must(
+      scene.parts.find((p) => p.scopedId === 'c'),
+      'c',
+    )
+    const d = must(
+      scene.parts.find((p) => p.scopedId === 'd'),
+      'd',
+    )
+    const g1 = b.rect.x - (a.rect.x + a.rect.w)
+    const g2 = c.rect.x - (b.rect.x + b.rect.w)
+    const g3 = d.rect.x - (c.rect.x + c.rect.w)
+    expect(g1).toBeCloseTo(g2, 1)
+    expect(g2).toBeCloseTo(g3, 1)
   })
 })
