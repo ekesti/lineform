@@ -58,11 +58,11 @@ Prophecy `0.2+` bundles `lineform` and `@lineform/svelte` out of the box. Write 
 Compose containers (`row`, `col`, `group`, `auto`) with typed shapes (`box`, `store`, `chip`, `record`) and connect them with arrows (`->`):
 
 ```lineform [pipeline.lf]
-title "Ingestion Pipeline"
+@title "Ingestion Pipeline"
 
 row gap=2 align=center {
   edge: box "Edge Collector" color=blue detail="Terminates TLS and batches events"
-  group proc "Processing" badge="ASYNC" {
+  proc: group "Processing" badge="ASYNC" {
     col gap=1 {
       norm: box "Normalizer" accent
       enrich: box "Enricher" color=cyan
@@ -122,11 +122,11 @@ Pass the same DSL string (or a typed `LineformSpec`) to `<Lineform>` from `@line
 Here is that exact diagram rendered live — hover any node to trace connected edges, click a node to pin and inspect its metadata, or click the corner expand button to open the fullscreen zoom stage:
 
 ```lineform inspector
-title "Ingestion Pipeline"
+@title "Ingestion Pipeline"
 
 row gap=2 align=center {
   edge: box "Edge Collector" color=blue detail="Terminates TLS and batches events"
-  group proc "Processing" badge="ASYNC" {
+  proc: group "Processing" badge="ASYNC" {
     col gap=1 {
       norm: box "Normalizer" accent
       enrich: box "Enricher" color=cyan

@@ -16,14 +16,24 @@ actions = [
 +++
 
 ```lineform
-title "Lineform Pipeline"
+@title "Lineform Pipeline"
 
 col gap=2.4 align=center {
   row gap=1.8 align=stretch {
-    dsl: record "DSL / Spec" color=blue badge="INPUT" fields=["syntax: drafting DSL", "spec: LineformSpec", "theme: 8 dual palettes", "variant: 4 styles"] detail="Human- and agent-friendly plain-text grammar or typed IR input"
-    ir: record "Semantic IR" color=cyan badge="ANALYZE" fields=["scope: nested IDs", "fixes: FixSuggestion", "hints: complexity", "layout: 8 engines"] detail="Error-recovering lexer/parser with caret diagnostics and auto-fix patches"
+    dsl: record "DSL / Spec" color=blue badge="INPUT" detail="Human- and agent-friendly plain-text grammar or typed IR input" {
+      syntax: "drafting DSL" color=blue
+      spec: "LineformSpec"
+      theme: "8 dual palettes"
+      variant: "4 styles"
+    }
+    ir: record "Semantic IR" color=cyan badge="ANALYZE" detail="Error-recovering lexer/parser with caret diagnostics and auto-fix patches" {
+      scope: "nested IDs" color=cyan
+      fixes: "FixSuggestion" badge="AUTO"
+      hints: "complexity"
+      layout: "8 engines"
+    }
   }
-  group out "Rendered Output" badge="ZERO DEPS" {
+  out: group "Rendered Output" badge="ZERO DEPS" {
     row gap=1.2 align=center {
       svg: box "Standalone SVG" accent detail="Deterministic SSR markup with glyph-tight halos and corridor routing"
       svelte: box "@lineform/svelte" color=green detail="60fps hover, path trace, steppers, layers, inspector, and pan/zoom"
@@ -32,9 +42,9 @@ col gap=2.4 align=center {
   }
 }
 
-dsl.s -> out.svg.n "compile"
-ir.s -> out.svelte.n "interact"
-ir.s -> out.tokens.n "theme"
+dsl::s -> out.svg::n "compile"
+ir::s -> out.svelte::n "interact"
+ir::s -> out.tokens::n "theme"
 ```
 
 ::
@@ -46,27 +56,26 @@ lead = "Every stage produces inspectable IR, actionable diagnostics, and byte-re
 +++
 
 ```lineform inspector
-title "Compiler Architecture"
-variant draft
+@title "Compiler Architecture"
+@variant draft
 
 row gap=2 align=center {
-  group front "Frontend" badge="PARSE" {
+  front: group "Frontend" badge="PARSE" {
     col gap=1 align=stretch {
       lex: box "Lexer" color=blue detail="charCodeAt single-pass scanner with O(log N) line spans"
       parse: box "Parser" color=cyan detail="Error-recovering recursive descent into canonical LineformSpec"
       analyze: box "Analyzer" color=magenta detail="Scoped IDs, cycle detection, Levenshtein fixes, and IR hints"
-      lex -> parse
-      parse -> analyze
+      lex -> parse -> analyze
     }
   }
-  group geom "Geometry" badge="SOLVE" {
+  geom: group "Geometry" badge="SOLVE" {
     auto dir=tb gap=1 {
       layout: box "Recursive Layout" accent detail="row, col, grid, group, auto, lanes, sequence, stack, manual"
       route: box "Multi-Pass Router" color=yellow detail="A* obstacle avoidance, corridor alignment, and smooth curves"
       layout -> route
     }
   }
-  group emit "Render & View" badge="SSR" {
+  emit: group "Render & View" badge="SSR" {
     col gap=1 align=stretch {
       svg: store "SVG Emitter" fill=hatch color=green detail="4 variants, 8 dual-scheme ANSI themes, unified 2.5D iso"
       view: box "Svelte 5 Viewer" color=blue detail="Zero-reserialization DOM class sync, trace, and fullscreen zoom"
@@ -78,11 +87,11 @@ row gap=2 align=center {
 front.analyze -> geom.layout "IR"
 geom.route -> emit.svg "scene"
 geom.route -> emit.view "graph"
-front.analyze -> emit.diag "fixes"
+front.analyze --> emit.diag "fixes"
 
-step "1. Parse & Analyze" focus=[front.lex, front.parse, front.analyze] wires=[front.lex->front.parse, front.parse->front.analyze] caption="Single-pass lexer and error-recovering parser resolve scoped IDs, anchor dependencies, and fix suggestions"
-step "2. Layout & Route" focus=[geom.layout, geom.route] wires=[front.analyze->geom.layout, geom.layout->geom.route] caption="Recursive containers measure bottom-up while the multi-pass router avoids obstacles and aligns wire pills"
-step "3. Render & Explore" focus=[emit.svg, emit.view, emit.diag] wires=[geom.route->emit.svg, geom.route->emit.view, front.analyze->emit.diag] caption="Emit self-contained SSR SVG with optional Svelte 5 path tracing, steppers, layers, and fullscreen zoom"
+@step "1. Parse & Analyze" focus=[front.lex, front.parse, front.analyze] wires=[front.lex->front.parse, front.parse->front.analyze] caption="Single-pass lexer and error-recovering parser resolve scoped IDs, anchor dependencies, and fix suggestions"
+@step "2. Layout & Route" focus=[geom.layout, geom.route] wires=[front.analyze->geom.layout, geom.layout->geom.route] caption="Recursive containers measure bottom-up while the multi-pass router avoids obstacles and aligns wire pills"
+@step "3. Render & Explore" focus=[emit.svg, emit.view, emit.diag] wires=[geom.route->emit.svg, geom.route->emit.view, front.analyze->emit.diag] caption="Emit self-contained SSR SVG with optional Svelte 5 path tracing, steppers, layers, and fullscreen zoom"
 ```
 
 ::
@@ -119,17 +128,17 @@ columns = 2
 :::code-group
 
 ```lineform [stack.lf]
-title "Compute & Storage Stack"
-projection iso
+@title "Compute & Storage Stack"
+@projection iso
 
 stack {
-  plate storage "Storage Plane" color=blue {
+  storage: plate "Storage Plane" color=blue {
     row gap=1.8 {
       pg: store "Postgres" fill=hatch color=yellow
       obj: store "Object Store" color=green
     }
   }
-  plate compute "Compute Plane" accent {
+  compute: plate "Compute Plane" accent {
     row gap=1.5 {
       web: box "Web SSR" accent
       jobs: box "Workers" color=cyan
@@ -170,17 +179,17 @@ if (result.ok) {
 :::
 
 ```lineform
-title "Compute & Storage Stack"
-projection iso
+@title "Compute & Storage Stack"
+@projection iso
 
 stack {
-  plate storage "Storage Plane" color=blue {
+  storage: plate "Storage Plane" color=blue {
     row gap=1.8 {
       pg: store "Postgres" fill=hatch color=yellow
       obj: store "Object Store" color=green
     }
   }
-  plate compute "Compute Plane" accent {
+  compute: plate "Compute Plane" accent {
     row gap=1.5 {
       web: box "Web SSR" accent
       jobs: box "Workers" color=cyan
@@ -203,26 +212,26 @@ columns = 2
 +++
 
 ```lineform
-title "Job Lifecycle"
+@title "Job Lifecycle"
 
 auto dir=lr gap=2 {
-  start: circle "" state=initial
+  s: start
   queued: box "Queued" color=blue
   running: box "Running" accent
-  done: circle "" state=terminal color=green
+  done: end color=green
   failed: box "Failed" color=red
 }
 
-start -> queued
+s -> queued
 queued -> running "claim"
 running -> running "heartbeat" curve=smooth
 running -> done "ok" color=green
 running -> failed "timeout" color=red
-failed -> queued "retry" curve=smooth style=dashed color=yellow
+failed --> queued "retry" curve=smooth color=yellow
 ```
 
 ```lineform
-title "Token Exchange"
+@title "Token Exchange"
 
 sequence gap=2.5 {
   client: box "Client" color=blue
@@ -236,7 +245,7 @@ sequence gap=2.5 {
     api -> api "verify"
     api -> client "200 OK" color=green
   } else "expired" {
-    auth -> client "401" color=red style=dashed
+    auth --> client "401" color=red
   }
 }
 ```

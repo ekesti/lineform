@@ -9,11 +9,13 @@ description = "Complete component, prop, i18n label, CSS token, and helper refer
 
 ## Exports
 
-- `@lineform/svelte` — `Lineform`, `Shot`, `LINEFORM_SVELTE_VERSION`, DOM/hover/motion/scrollFade helpers, plus re-exported core helpers (`compileLineform`, `renderSvg`, `LINEFORM_CSS`, etc.).
+- `@lineform/svelte` — `Lineform`, `Shot`, `LINEFORM_SVELTE_VERSION`, DOM/hover/motion/scrollFade helpers, plus re-exported core helpers and IR types (`compileLineform`, `renderSvg`, `LINEFORM_CSS`, `LineformSpec`, `StylePresetSpec`, `FieldEntry`, etc.).
 - `@lineform/svelte/lineform` — direct `<Lineform>` Svelte component entrypoint.
 - `@lineform/svelte/shot` — direct `<Shot>` Svelte component entrypoint.
 
 ## `<Lineform>` Props
+
+Provide diagram content via `source` (Lineform DSL), `spec` (structured `LineformSpec`), or inline top-level spec props (`nodes`, `wires`, `styles`, `steps`, `layers`, `dims`, `notes`, `marks`).
 
 ::param-field{name="source" type="string"}
 Lineform DSL source string to compile and render.
@@ -23,32 +25,56 @@ Lineform DSL source string to compile and render.
 Structured TypeScript `LineformSpec` alternative to `source`.
 ::
 
-::param-field{name="variant" type="'draft' | 'sketch' | 'technical' | 'minimal'"}
-Overrides the diagram's style variant.
+::param-field{name="title / caption" type="string"}
+Optional accessible title and diagram caption (mirrors `@title` / `@caption`).
 ::
 
-::param-field{name="theme" type="BuiltinThemeName | LineformTheme"}
-Overrides the diagram's dual-scheme ANSI color theme (defaults to `'cosmofi'`).
+::param-field{name="variant" type="Variant | StyleVariantConfig"}
+Overrides the diagram's style variant (`'draft' | 'sketch' | 'technical' | 'minimal'` or custom config).
 ::
 
-::param-field{name="accent" type="string"}
-Overrides the diagram's `--lf-accent` color (ANSI name or CSS color).
+::param-field{name="theme" type="string"}
+Overrides the diagram's dual-scheme ANSI color theme (defaults to `'cosmofi'`). Register custom themes via `customThemes`.
+::
+
+::param-field{name="accent" type="ColorValue"}
+Overrides the diagram's `--lf-accent` color (ANSI name or safe CSS color literal).
+::
+
+::param-field{name="customThemes" type="Readonly<Record<string, LineformTheme>>"}
+Optional map of custom themes created with `createTheme`, keyed by theme name.
+::
+
+::param-field{name="projection / canvas / origin / seed / styles" type="Projection | Point | number | StylePresetSpec[]"}
+Inline spec overrides when composing a diagram via props instead of `source` or `spec`.
+::
+
+::param-field{name="interactive" type="boolean" default="true"}
+Enables pointer hover tracing, click-to-pin, keyboard walkthrough navigation, and fullscreen inspection.
+::
+
+::param-field{name="showControls" type="boolean" default="true"}
+Displays interactive toolbar controls (fullscreen expand button, layer chips, and walkthrough stepper bar).
 ::
 
 ::param-field{name="showInspector" type="boolean" default="false"}
-Enables the integrated Trace & Part Inspector card when a part is pinned or keyboard-focused.
+Enables the integrated Trace & Part Inspector card (showing `sub`, `detail`, `ports`, `fields` with badges, and `href`) when a part is pinned or keyboard-focused.
 ::
 
-::param-field{name="initialStep" type="number" default="0"}
-Zero-based index of the active walkthrough step on mount (when `step` blocks are declared).
-::
-
-::param-field{name="expandable" type="boolean" default="true"}
-Shows the corner expand trigger for the frameless translucent fullscreen pan/zoom modal.
+::param-field{name="initialStep" type="number"}
+Zero-based index of the active walkthrough step on mount (when `@step` directives are declared).
 ::
 
 ::param-field{name="labels" type="LineformLabels"}
 Optional i18n overrides for accessible dialog titles, toolbar buttons, trace mode names, and copy confirmations.
+::
+
+::param-field{name="onSelect / onStepChange" type="(value: string | number | undefined) => void"}
+Optional callbacks fired when the pinned part ID or active walkthrough step index changes.
+::
+
+::param-field{name="class" type="string"}
+Additional CSS class names applied to the outer `<figure>` wrapper.
 ::
 
 ## `<Shot>` Props
@@ -57,16 +83,24 @@ Optional i18n overrides for accessible dialog titles, toolbar buttons, trace mod
 Image URL to render inside the drafting frame. When omitted, renders a calibrated hatched placeholder.
 ::
 
-::param-field{name="alt" type="string"}
-Accessible image alt text (defaults to `label`).
+::param-field{name="alt / defaultAlt" type="string"}
+Accessible image alt text (`alt` falls back to `label` or `defaultAlt`).
 ::
 
 ::param-field{name="label" type="string"}
 Caption text rendered below the frame.
 ::
 
+::param-field{name="ratio" type="string"}
+Optional CSS aspect-ratio override for the shot frame.
+::
+
 ::param-field{name="notes" type="ShotNote[]"}
-Array of `{ at: [xPercent, yPercent], n?: number, text: string }` callout pins positioned cleanly over the image.
+Array of `{ at: [xPercent, yPercent], n?: number | string, text: string }` callout pins positioned cleanly over the image.
+::
+
+::param-field{name="class" type="string"}
+Additional CSS class names applied to the `<figure>` wrapper.
 ::
 
 ## CSS Custom Properties (`--lf-*`)

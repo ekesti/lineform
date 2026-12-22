@@ -13,7 +13,7 @@ Toggle light and dark mode in the header to verify contrast, glyph halos, corrid
 
 ```lineform draft
 row gap=2 align=center {
-  group edge "Edge" badge="DRAFT" {
+  edge: group "Edge" badge="DRAFT" {
     a: box "Ingress" color=blue
     b: box "Router" accent
     a -> b
@@ -26,9 +26,9 @@ edge.b -> c "persist" color=cyan
 ### `sketch`
 
 ```lineform sketch
-seed 17
+@seed 17
 row gap=2 align=center {
-  group edge "Edge" badge="SKETCH" {
+  edge: group "Edge" badge="SKETCH" {
     a: box "Ingress" color=blue
     b: box "Router" accent
     a -> b
@@ -42,7 +42,7 @@ edge.b -> c "persist" color=cyan
 
 ```lineform technical
 row gap=2 align=center {
-  group edge "Edge" badge="CAD" {
+  edge: group "Edge" badge="CAD" {
     a: box "Ingress" color=blue
     b: box "Router" accent
     a -> b
@@ -56,7 +56,7 @@ edge.b -> c "persist" color=cyan
 
 ```lineform minimal
 row gap=2 align=center {
-  group edge "Edge" badge="MIN" {
+  edge: group "Edge" badge="MIN" {
     a: box "Ingress" color=blue
     b: box "Router" accent
     a -> b
@@ -79,7 +79,7 @@ row gap=1.5 align=center {
   n5: chip "red" color=red
 }
 n1 -> n2 -> n3 -> n4
-n3 -> n5 style=dashed color=yellow
+n3 --> n5 color=yellow
 ```
 
 ### `catppuccin`
@@ -93,7 +93,7 @@ row gap=1.5 align=center {
   n5: chip "red" color=red
 }
 n1 -> n2 -> n3 -> n4
-n3 -> n5 style=dashed color=yellow
+n3 --> n5 color=yellow
 ```
 
 ### `tokyo-night`
@@ -107,7 +107,7 @@ row gap=1.5 align=center {
   n5: chip "red" color=red
 }
 n1 -> n2 -> n3 -> n4
-n3 -> n5 style=dashed color=yellow
+n3 --> n5 color=yellow
 ```
 
 ### `nord`
@@ -121,7 +121,7 @@ row gap=1.5 align=center {
   n5: chip "red" color=red
 }
 n1 -> n2 -> n3 -> n4
-n3 -> n5 style=dashed color=yellow
+n3 --> n5 color=yellow
 ```
 
 ### `gruvbox`
@@ -135,7 +135,7 @@ row gap=1.5 align=center {
   n5: chip "red" color=red
 }
 n1 -> n2 -> n3 -> n4
-n3 -> n5 style=dashed color=yellow
+n3 --> n5 color=yellow
 ```
 
 ### `rose-pine`
@@ -149,7 +149,7 @@ row gap=1.5 align=center {
   n5: chip "red" color=red
 }
 n1 -> n2 -> n3 -> n4
-n3 -> n5 style=dashed color=yellow
+n3 --> n5 color=yellow
 ```
 
 ### `dracula`
@@ -163,7 +163,7 @@ row gap=1.5 align=center {
   n5: chip "red" color=red
 }
 n1 -> n2 -> n3 -> n4
-n3 -> n5 style=dashed color=yellow
+n3 --> n5 color=yellow
 ```
 
 ### `solarized`
@@ -177,5 +177,5 @@ row gap=1.5 align=center {
   n5: chip "red" color=red
 }
 n1 -> n2 -> n3 -> n4
-n3 -> n5 style=dashed color=yellow
+n3 --> n5 color=yellow
 ```

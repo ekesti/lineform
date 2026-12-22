@@ -1,11 +1,11 @@
 +++
 title = "Core TypeScript API"
-description = "Complete API reference for the zero-dependency lineform package and all 7 subpath exports."
+description = "Complete API reference for the zero-dependency lineform package, canonical v0.2 IR types, and all 7 subpath exports."
 +++
 
 # Core TypeScript API (`lineform`)
 
-The main `lineform` package has **zero runtime dependencies** and ships ESM `.js` + `.d.ts` bundles for `.` and every compiler stage subpath.
+The main `lineform` package has **zero runtime dependencies** and ships ESM `.js` + `.d.ts` bundles for `.` and every compiler stage subpath (`IR_SCHEMA_VERSION = 2`).
 
 ## High-Level Compilation
 
@@ -21,15 +21,81 @@ Convenience wrapper returning the rendered standalone `<svg>...</svg>` markup di
 
 ```ts
 export interface CompileOptions {
-  readonly sourceName?: string
-  readonly variant?: 'draft' | 'sketch' | 'technical' | 'minimal'
-  readonly theme?: BuiltinThemeName | LineformTheme
-  readonly accent?: string
+  readonly variant?: Variant | StyleVariantConfig
+  readonly theme?: string
+  readonly accent?: ColorValue
+  readonly customThemes?: Readonly<Record<string, LineformTheme>>
   readonly idPrefix?: string
   readonly inlineStyles?: boolean
-  readonly seed?: number
+  readonly activeState?: InteractionSnapshot
+  readonly className?: string
+  readonly armed?: boolean
+  readonly live?: boolean
 }
 ```
+
+## Canonical IR Types (`lineform/ir`)
+
+Programmatic callers can construct a typed `LineformSpec` directly and pass it to `compileLineform` or `<Lineform spec={...} />`, or serialize it back to canonical DSL with `formatLineform(spec)`:
+
+```ts
+export interface LineformSpec {
+  readonly title?: string
+  readonly caption?: string
+  readonly variant?: Variant
+  readonly theme?: string
+  readonly accent?: ColorValue
+  readonly projection?: Projection
+  readonly canvas?: Point
+  readonly origin?: Point
+  readonly seed?: number
+  readonly portLabels?: boolean
+  readonly styles?: readonly StylePresetSpec[]
+  readonly nodes: readonly NodeSpec[]
+  readonly wires?: readonly WireSpec[]
+  readonly dims?: readonly DimSpec[]
+  readonly notes?: readonly NoteSpec[]
+  readonly marks?: readonly MarkSpec[]
+  readonly steps?: readonly StepSpec[]
+  readonly layers?: readonly LayerSpec[]
+}
+
+export interface StylePresetSpec {
+  readonly name: string
+  readonly color?: ColorValue
+  readonly accent?: boolean
+  readonly fill?: Fill
+  readonly border?: GroupBorder
+  readonly badge?: string
+  readonly style?: WireStyle
+  readonly curve?: WireCurve
+  readonly arrow?: ArrowKind
+  readonly align?: Align
+  readonly justify?: Justify
+  readonly gap?: number
+  readonly colGap?: number
+  readonly rowGap?: number
+  readonly padding?: number
+  readonly layer?: string
+  readonly portLabels?: boolean
+}
+
+export interface FieldEntry {
+  readonly name: string
+  readonly type?: string
+  readonly bits?: number
+  readonly color?: ColorValue
+  readonly badge?: string
+  readonly detail?: string
+}
+```
+
+Key v0.2 IR highlights:
+
+- `LineformSpec.caption` and `LineformSpec.canvas` (mapped from `@caption` and `@canvas`).
+- `NodeCommonSpec.sub` for shape subtitles and `use?: readonly string[]` on nodes, containers, wires, dims, marks, and lane phases.
+- `ShapeNodeSpec.fields?: readonly FieldEntry[]` for structured `record` / `packet` blocks, `ShapeNodeSpec.lanes?: readonly string[]` for partial-lane `region` bands, and scoped `wires` / `dims` / `notes` / `marks` on `plate` and container nodes.
+- Ordered `ContainerNodeSpec.items?: readonly SequenceItemSpec[]` and `SequenceFrameSpec.branches?: readonly SequenceBranchSpec[]` for chronological `sequence` layouts and `alt ... else ...` fragments.
 
 ## DSL Frontend (`lineform/dsl`)
 
@@ -42,13 +108,13 @@ Error-recovering recursive-descent parser returning `{ spec: LineformSpec, diagn
 ::
 
 ::param-field{name="formatLineform(spec)" type="string"}
-Canonical idempotent formatter turning any `LineformSpec` into idiomatic Lineform DSL source.
+Canonical idempotent formatter turning any `LineformSpec` into idiomatic Lineform v0.2 DSL source.
 ::
 
 ## Semantic Analysis & Diagnostics (`lineform/analyze` & `lineform/ir`)
 
-::param-field{name="analyzeLineform(spec, sourceName?)" type="AnalyzedLineform"}
-Resolves scoped/short IDs, ports, layers, relative-anchor cycles, wire endpoints, and emits `LineformAnalysis` hints + `LF2xxx`/`LF3xxx` diagnostics.
+::param-field{name="analyzeLineform(spec, initialDiagnostics?, customThemeNames?)" type="AnalyzedLineform"}
+Resolves `@style` presets, scoped/short IDs, `.` ports/fields vs. `::` geometric sides, `@layer` refs, relative-anchor cycles, wire endpoints, and emits `LineformAnalysis` hints + `LF2xxx`/`LF3xxx` diagnostics.
 ::
 
 ::param-field{name="formatDiagnostic(diagnostic, source?)" type="string"}
@@ -87,12 +153,13 @@ Derives a custom rendering variant from `draft`, `sketch`, `technical`, or `mini
 
 ## Interaction State Machine (`lineform/interact`)
 
-Pure, immutable state transitions powering hover previews, path tracing, walkthroughs, layer filtering, inspector data, and pan/zoom viewports:
+Pure, immutable state transitions powering hover previews, path tracing, walkthroughs, layer filtering, inspector data (`InspectorInfo.sub`), and pan/zoom viewports:
 
 ```ts
 import {
   clearHover,
   clearPin,
+  clearStep,
   createInteractionState,
   fitToBox,
   getInspectorInfo,
@@ -108,9 +175,12 @@ import {
   resetViewport,
   setLayerVisible,
   setTraceMode,
+  setViewport,
   toggleLayer,
   togglePinPart,
   viewportTransform,
   zoomAt,
+  zoomIn,
+  zoomOut,
 } from 'lineform/interact'
 ```

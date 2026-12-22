@@ -19,16 +19,16 @@ Every error and warning includes:
 
 ### Lexical & Parse Errors (`LF1xxx`)
 
-| Code     | Meaning                                                                 | Typical Fix Suggestion                  |
-| :------- | :---------------------------------------------------------------------- | :-------------------------------------- |
-| `LF1001` | Unterminated string literal                                             | Close missing `"` quote                 |
-| `LF1002` | Unexpected character / malformed token                                  | Remove or escape invalid token          |
-| `LF1010` | Unknown keyword or node kind                                            | Closest valid shape or layout keyword   |
-| `LF1011` | Missing expected token (target, title, coordinate)                      | Insert required argument                |
-| `LF1012` | Invalid enum value (`variant`, `theme`, `fill`, `dir`, `side`, `color`) | Closest valid enum or alias replacement |
-| `LF1013` | Unknown attribute name on node or wire                                  | Closest valid attribute name            |
-| `LF1014` | Attribute value type mismatch (string, number, boolean, list, port)     | Show expected literal shape             |
-| `LF1015` | Unclosed `{ ... }` block                                                | Insert closing `}`                      |
+| Code     | Meaning                                                                 | Typical Fix Suggestion                      |
+| :------- | :---------------------------------------------------------------------- | :------------------------------------------ |
+| `LF1001` | Unterminated string literal                                             | Close missing `"` quote                     |
+| `LF1002` | Unexpected character / malformed token                                  | Remove or escape invalid token              |
+| `LF1010` | Unknown keyword or node kind                                            | Closest valid shape or layout keyword       |
+| `LF1011` | Missing expected token (target, title, coordinate)                      | Insert required argument                    |
+| `LF1012` | Invalid enum value (`variant`, `theme`, `fill`, `dir`, `side`, `color`) | Closest valid enum or alias replacement     |
+| `LF1013` | Unknown, camelCase, or disallowed attribute for a shape/container       | Suggest `snake_case`, `sub`, or allowed key |
+| `LF1014` | Attribute value type mismatch (string, number, boolean, list, port)     | Show expected literal shape                 |
+| `LF1015` | Unclosed `{ ... }` block                                                | Insert closing `}`                          |
 
 ### Semantic & Graph Errors (`LF2xxx`)
 
@@ -37,12 +37,15 @@ Every error and warning includes:
 | `LF2001` | Duplicate node ID in the same scope (includes related first-declaration span) | Rename duplicate node                            |
 | `LF2002` | Ambiguous short ID shared across multiple groups                              | Replace with fully scoped ID (e.g. `primary.db`) |
 | `LF2003` | Unknown node reference in wire, dim, note, mark, or step                      | Closest declared node ID via Levenshtein         |
-| `LF2004` | Unknown port ID on target node                                                | Closest declared port on that node               |
-| `LF2005` | Unknown layer ID referenced by node or wire                                   | Closest declared `layer` ID                      |
+| `LF2004` | Unknown port/field ID, or legacy `node.e` side syntax instead of `::e`        | Closest port/field ID or `node::side` fix        |
+| `LF2005` | Unknown layer ID referenced by node or wire                                   | Closest declared `@layer` ID                     |
 | `LF2006` | Cyclic relative-anchor dependency in `manual` layout                          | Break cycle in `right_of` / `below` chain        |
 | `LF2007` | Unknown relative-anchor target node                                           | Closest sibling node ID                          |
-| `LF2008` | Invalid `sequence` participant or message reference                           | Declare participant in sequence block            |
-| `LF2009` | Invalid `lanes` `bar`/`region` range (`from >= to`)                           | Ensure `from < to` within domain                 |
+| `LF2008` | Invalid enum, theme, wire curve, state, or field color value                  | Closest valid enum or color name                 |
+| `LF2009` | Invalid `record` or `packet` field (missing name or invalid bit count)        | Provide `<name>: "<type>"` or `<name>: <bits>`   |
+| `LF2010` | Duplicate `@style` declaration or unknown style preset in `use=...`           | Closest declared `@style` name                   |
+| `LF2011` | Non-empty `label` or `sub` on `start`/`end` state marker                      | Remove text or use `chip`                        |
+| `LF2012` | Unknown lane ID or misplaced `lanes=[...]` on a partial-lane `region`         | Closest sibling `lane` ID                        |
 
 ### IR Optimization & Layout Hints (`LF3xxx`)
 
@@ -52,7 +55,7 @@ Non-fatal warnings emitted to help keep large schematics clean and fast:
 | :------- | :------------------------------------------------------------ |
 | `LF3001` | Disconnected wireable node with no incoming or outgoing wires |
 | `LF3002` | Empty container with no child nodes                           |
-| `LF3003` | Unused declared `layer` (no nodes or wires assigned)          |
+| `LF3003` | Unused declared `@layer` (no nodes or wires assigned)         |
 | `LF3004` | Overlapping non-group siblings in `manual` layout             |
 | `LF3005` | Duplicate wire between the same endpoints and layer           |
 
@@ -64,7 +67,7 @@ Because every auto-fixable diagnostic carries exact `{ start, end, replacement }
 import { applyFix, compileLineform, formatDiagnostic } from 'lineform'
 
 let source = `
-variant technicl
+@variant technicl
 row gap=2 {
   api: box "API" ports=[in, db]
   postgres: store "Postgres"
@@ -89,12 +92,13 @@ Formatted diagnostic output looks like:
 
 ```text
 error[LF1012]: invalid variant 'technicl'
- --> diagram.lf:2:9
+ --> diagram.lf:2:10
   |
-2 | variant technicl
-  |         ^^^^^^^^
+2 | @variant technicl
+  |          ^^^^^^^^
   = hint: did you mean 'technical'?
-  = fix: replace with 'technical'
+  = fix: replace 'technicl' with 'technical'
+2 | @variant technical
 ```
 
 ## Semantic IR Analysis Metadata
@@ -102,21 +106,23 @@ error[LF1012]: invalid variant 'technicl'
 Even before layout runs, `analyzeLineform` computes a structured `LineformAnalysis` summary on every diagram so hosts and bundlers can optimize CSS, hydration, and routing:
 
 ```lineform
-title "IR Analysis Flow"
+@title "IR Analysis Flow"
 
-row gap=2 align=center {
-  ir: record "LineformAnalysis" color=blue badge="IR HINTS" fields=[
-    "staticOnly: skip hydration",
-    "usedPatterns: emit only used defs",
-    "usedMarkers: minimal <defs>",
-    "routingComplexity: fast vs A*"
-  ]
-  svg: box "Minimal SVG" accent
-  hyd: box "Zero-JS or Svelte 5" color=green
+row gap=2.2 align=center {
+  ir: record "LineformAnalysis" color=blue badge="IR HINTS" {
+    staticOnly: "skip hydration" color=green
+    usedPatterns: "emit only used defs" color=cyan
+    usedMarkers: "minimal <defs>"
+    routingComplexity: "fast vs A*" color=yellow
+  }
+  col gap=1.2 align=stretch {
+    hyd: box "Zero-JS or Svelte 5" color=green
+    svg: box "Minimal SVG" accent
+  }
 }
 
-ir.e -> svg "prune defs"
-ir.e -> hyd "tree-shake"
+ir.staticOnly::e -> hyd::w "tree-shake" color=green
+ir.usedPatterns::e -> svg::w "prune defs" color=cyan
 ```
 
 ::callout

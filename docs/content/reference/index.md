@@ -1,19 +1,19 @@
 +++
 title = "Shapes & Attributes"
-description = "Complete visual and attribute reference for all 13 Lineform shapes, state markers, fills, wires, ports, and container options."
+description = "Complete visual and attribute reference for all Lineform shapes, start/end state markers, fills, wires, ports, @style presets, and container options."
 +++
 
 # Shapes & Attributes
 
-Lineform provides **13 built-in shapes** (plus `state=initial` / `state=terminal` markers on `circle`) covering systems architecture, data schemas, binary packets, state machines, and timelines. Every shape respects `color`, `accent`, `fill`, `badge`, `detail`, `href`, `layer`, and explicit `ports`.
+Lineform provides **13 built-in shapes** plus canonical `start` and `end` state-machine markers covering systems architecture, data schemas, binary packets, state machines, and timelines. Every shape respects `color`, `accent`, `fill`, `badge`, `sub`, `detail`, `href`, `layer`, `use`, and explicit `ports`.
 
 ## Core Architecture Shapes
 
 ```lineform inspector
-title "Core Architecture Shapes"
+@title "Core Architecture Shapes"
 
 grid cols=4 gap=1.4 {
-  b: box "box" color=blue detail="Standard rectangular node"
+  b: box "box" sub="rectangular" color=blue detail="Standard rectangular node"
   s: store "store" fill=hatch color=green detail="Cylinder database or bucket"
   c: chip "chip" color=cyan detail="Compact tag, metric, or sidecar"
   ci: circle "circle" color=magenta detail="Junction, hub, or actor"
@@ -27,42 +27,41 @@ grid cols=4 gap=1.4 {
 ## Schema, Protocol, State & Timeline Shapes
 
 ```lineform inspector
-title "Specialized Technical Shapes"
+@title "Specialized Technical Shapes"
 
 row gap=2.2 align=center {
-  rec: record "users" color=blue badge="TABLE" fields=[
-    "id: uuid PK",
-    "email: text",
-    "role: enum",
-    "created: timestamptz"
-  ] detail="Field-level east/west ports align automatically to row centers"
+  rec: record "users" color=blue badge="TABLE" detail="Field-level east/west ports align automatically to row centers" {
+    id: "uuid" badge="PK" color=yellow
+    email: "text" badge="UQ"
+    role: "enum" color=cyan
+    created: "timestamptz"
+  }
 
-  pkt: packet "Frame Header" color=cyan fields=[
-    "ver: 4",
-    "flags: 4",
-    "stream_id: 8",
-    "length: 16"
-  ] detail="Bit-calibrated protocol header layout"
+  pkt: packet "Frame Header" color=cyan detail="Bit-calibrated protocol header layout" {
+    ver: 4
+    flags: 4 color=yellow
+    stream_id: 8 color=blue
+    length: 16
+  }
 
   col gap=1 align=center {
-    s0: circle "" state=initial
+    s0: start
     s1: box "Active" accent
-    s2: circle "" state=terminal color=green
-    s0 -> s1
-    s1 -> s2
+    s2: end color=green
+    s0 -> s1 -> s2
   }
 }
 
-rec.e -> pkt.w "encode" color=cyan
-pkt.e -> s1.w "dispatch" color=blue
+rec.id::e -> pkt::w "encode" color=cyan
+pkt::e -> s1::w "dispatch" color=blue
 ```
 
 ## Fill Textures
 
-Every enclosed shape accepts `fill=none|hatch|dots|grid|solid`:
+Every enclosed shape accepts `fill=none|hatch|dots|grid|solid|accent`:
 
 ```lineform
-title "Fill Textures"
+@title "Fill Textures"
 
 row gap=1.5 align=center {
   f0: box "none" fill=none color=blue
@@ -75,8 +74,18 @@ row gap=1.5 align=center {
 
 ## Common Node Attributes
 
+All attribute keys use `snake_case`, are space-separated without `[...]` wrappers, and boolean flags (`accent`, `wrap`, `visible`, `port_labels`) can be written bare.
+
 ::param-field{name="label" type="string"}
-Primary display text inside the shape. Quoted right after the shape keyword (`api: box "Gateway"`).
+Primary display text inside the shape. Quoted right after the shape keyword (`api: box "Gateway"`). Disallowed on `start` / `end` state markers (use `chip` for a labeled terminator).
+::
+
+::param-field{name="sub" type="string"}
+Optional secondary subtitle line rendered below the primary label (`api: box "Gateway" sub="HTTP/3 · TLS 1.3"`).
+::
+
+::param-field{name="use" type="string | string[]"}
+Applies one or more top-level `@style <name> { ... }` presets in order (`use=svc` or `use=[svc, durable]`). Explicit attributes on the element always override preset values.
 ::
 
 ::param-field{name="color" type="AnsiColor | string"}
@@ -84,10 +93,10 @@ ANSI color name (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `
 ::
 
 ::param-field{name="accent" type="boolean" default="false"}
-Shorthand flag applying the active theme or host accent color.
+Bare boolean shorthand flag applying the active theme or host accent color.
 ::
 
-::param-field{name="fill" type="'none' | 'hatch' | 'dots' | 'grid' | 'solid'" default="'none'"}
+::param-field{name="fill" type="'none' | 'hatch' | 'dots' | 'grid' | 'solid' | 'accent'" default="'none'"}
 Interior pattern texture. Patterns are emitted into `<defs>` only when referenced.
 ::
 
@@ -104,17 +113,21 @@ Safe external or internal URL (`https://`, `/...`). Wraps the shape in an access
 ::
 
 ::param-field{name="ports" type="(string | PortObjectSpec)[]"}
-Named attachment pins (`ports=[in, out]` or `ports=[{ id: "sql", side: "s", label: "5432" }]`).
+Named attachment pins (`ports=[in, out]` or `ports=[{ id="sql", side=s, label="5432", along=0.5 }]`). Toggle visible port pin labels per node with `port_labels` or globally with `@port_labels`.
 ::
 
 ::param-field{name="layer" type="string"}
-Assigns the node, group, or wire to a declared `layer <id> "<label>"` for interactive visibility toggling.
+Assigns the node, group, or wire to a declared `@layer <id> "<label>"` for interactive visibility toggling.
 ::
 
-::param-field{name="colSpan / rowSpan" type="number" default="1"}
-Track spans for children inside a `grid` container.
+::param-field{name="col_span / row_span / row / col" type="number"}
+Track spans (`col_span`, `row_span`) and explicit 1-based cell pinning (`row`, `col`) for children inside a `grid` container.
 ::
 
-::param-field{name="at / right_of / left_of / above / below / between / nudge" type="Point | string"}
+::param-field{name="lanes" type="string[]"}
+Optional subset of sibling `lane` IDs for a direct `region` child inside a `lanes` timeline container (`lanes=[layout, gpu]`).
+::
+
+::param-field{name="at / right_of / left_of / above / below / between / anchor_align / anchor_gap / nudge" type="Point | string | number"}
 Explicit coordinates and relative anchor positioning for children inside a `manual` container.
 ::

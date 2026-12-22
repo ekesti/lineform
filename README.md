@@ -78,14 +78,15 @@ Svelte 5 (`@lineform/svelte`):
 ### DSL Overview
 
 ```lineform
-title "Request Lifecycle"
-variant draft
+@title "Request Lifecycle"
+@variant draft
 
-layer obs "Observability" visible=false
+@layer obs "Observability" visible=false
+@style telemetry { color=magenta layer=obs }
 
 row gap=2 align=center {
   client: box "Client" href="https://example.com"
-  group edge "Edge Layer" badge="TLS" {
+  edge: group "Edge Layer" badge="TLS" {
     auto dir=tb gap=1 {
       waf: box "WAF"
       auth: box "Auth"
@@ -93,22 +94,22 @@ row gap=2 align=center {
     }
   }
   col gap=1.5 align=center {
-    api: box "API" ports=[in, db] detail="REST gateway"
+    api: box "API" sub="REST gateway" ports=[in, db] detail="REST gateway"
     db: store "Postgres" fill=hatch
-    metrics: chip "Metrics" layer=obs
+    metrics: chip "Metrics" use=telemetry
   }
 }
 
 client -> edge.waf "HTTPS"
 edge.auth -> api.in "JWT"
 api.db -> db "SQL"
-api -> metrics layer=obs
+api --> metrics use=telemetry
 
-dim client.w .. api.e "request path"
+dim client::w .. api::e "request path"
 note api side=n "Primary handler" n=1
 
-step "Ingress" focus=[client, edge.waf] wires=[client->edge.waf] caption="TLS termination at edge"
-step "Persistence" focus=[api, db] wires=[api.db->db] caption="Query execution"
+@step "Ingress" focus=[client, edge.waf] wires=[client->edge.waf] caption="TLS termination at edge"
+@step "Persistence" focus=[api, db] wires=[api.db->db] caption="Query execution"
 ```
 
 ### Layouts & Shapes
@@ -119,22 +120,25 @@ inside `manual`, etc.):
 
 - **`row` / `col`** — Horizontal and vertical flex flows (`gap`, `align`,
   `justify`, `wrap`).
-- **`grid`** — CSS-Grid-style tracks (`cols`, `gap`, `colSpan`, `rowSpan`).
-- **`group`** — Framed region with title, `badge`, `border`
+- **`grid`** — CSS-Grid-style tracks (`cols`, `gap`, `col_gap`, `row_gap`,
+  `col_span`, `row_span`, `row`, `col`).
+- **`group`** — Framed region (`id: group "Title"`) with `badge`, `border`
   (`dashed` | `solid` | `none`), and scoped IDs (`edge.waf`).
 - **`auto`** — Layered Sugiyama DAG layout (`dir=lr|tb|rl|bt`, cycle
   breaking, barycenter crossing reduction).
-- **`lanes`** — Swimlane timelines with calibrated axis ticks and stacked
-  `bar` / `region` spans (`from`, `to`).
+- **`lanes`** — Swimlane timelines with calibrated axis ticks, `phase`
+  headers, and stacked `bar` / `region` spans (`from`, `to`, optional
+  `lanes=[...]`).
 - **`sequence`** — Message sequence diagrams with lifelines, self-calls,
-  and `alt` / `opt` / `loop` frames.
-- **`stack`** — Exploded 2.5D isometric stacks (`projection iso`, `dz`,
+  and structured `alt ... else ...` / `opt` / `loop` frames.
+- **`stack`** — Exploded 2.5D isometric stacks (`@projection iso`, `dz`,
   nested 2D layouts projected onto `plate` surfaces, vertical risers).
 - **`manual`** — Explicit grid coordinates (`at=[x, y]`), relative anchors
   (`right_of`, `left_of`, `above`, `below`, `between`), and `nudge`.
 
-Shapes: `box` · `plate` · `store` · `bus` · `chip` · `circle` · `diamond` ·
-`cards` · `record` · `packet` · `bar` · `region` · `label`.
+Shapes: `box` · `plate` · `store` · `bus` · `chip` · `circle` · `start` ·
+`end` · `diamond` · `cards` · `record` · `packet` · `bar` · `region` ·
+`label`.
 
 ### Variants & Themes
 

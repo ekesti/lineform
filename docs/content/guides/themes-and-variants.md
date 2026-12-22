@@ -9,7 +9,7 @@ Lineform separates **visual style** (`variant`), **color palette** (`theme` + `a
 
 ## Four Style Variants
 
-Set `variant` via top-level DSL directive (`variant sketch`), compiler options, `<Lineform variant="technical" />`, or fenced block meta (` ```lineform sketch `):
+Set `variant` via top-level DSL directive (`@variant sketch`), compiler options, `<Lineform variant="technical" />`, or fenced block meta (` ```lineform sketch `):
 
 :::tabs{default="draft"}
 
@@ -17,7 +17,7 @@ Set `variant` via top-level DSL directive (`variant sketch`), compiler options, 
 Clean technical drafting strokes over subtle fading graph paper. Balanced line weights and rounded corners for engineering documentation.
 
 ```lineform draft
-title "Draft Variant"
+@title "Draft Variant"
 
 row gap=2 align=center {
   client: box "Client" color=blue
@@ -25,18 +25,17 @@ row gap=2 align=center {
   db: store "Postgres" fill=hatch color=green
 }
 
-client -> api "HTTPS"
-api -> db "SQL"
+client -> api "HTTPS" -> db "SQL"
 ```
 
 ::
 
 ::tab{label="Sketch" value="sketch"}
-Deterministic, seed-reproducible hand-drawn ink strokes and organic hatching (`seed 42`). Byte-identical across SSR and client hydration.
+Deterministic, seed-reproducible hand-drawn ink strokes and organic hatching (`@seed 42`). Byte-identical across SSR and client hydration.
 
 ```lineform sketch
-title "Sketch Variant"
-seed 42
+@title "Sketch Variant"
+@seed 42
 
 row gap=2 align=center {
   client: box "Client" color=blue
@@ -44,8 +43,7 @@ row gap=2 align=center {
   db: store "Postgres" fill=hatch color=green
 }
 
-client -> api "HTTPS"
-api -> db "SQL"
+client -> api "HTTPS" -> db "SQL"
 ```
 
 ::
@@ -54,7 +52,7 @@ api -> db "SQL"
 Monospace CAD aesthetic with perimeter ruler frames, tick marks, and sharp architectural corners.
 
 ```lineform technical
-title "Technical Variant"
+@title "Technical Variant"
 
 row gap=2 align=center {
   client: box "Client" color=blue
@@ -62,8 +60,7 @@ row gap=2 align=center {
   db: store "Postgres" fill=hatch color=green
 }
 
-client -> api "HTTPS"
-api -> db "SQL"
+client -> api "HTTPS" -> db "SQL"
 ```
 
 ::
@@ -72,7 +69,7 @@ api -> db "SQL"
 Paperless editorial styling with quiet line weights — blends directly into long-form prose and print layouts.
 
 ```lineform minimal
-title "Minimal Variant"
+@title "Minimal Variant"
 
 row gap=2 align=center {
   client: box "Client" color=blue
@@ -80,8 +77,7 @@ row gap=2 align=center {
   db: store "Postgres" fill=hatch color=green
 }
 
-client -> api "HTTPS"
-api -> db "SQL"
+client -> api "HTTPS" -> db "SQL"
 ```
 
 ::
@@ -104,7 +100,7 @@ Lineform intentionally models color by **ANSI color names** rather than rigid `o
 | `accent`          | Active theme or host accent            | `var(--lf-accent)`    | `var(--lf-accent)`    |
 
 ```lineform
-title "Cosmofi ANSI Palette"
+@title "Cosmofi ANSI Palette"
 
 grid cols=4 gap=1.2 {
   c1: box "blue" color=blue
@@ -128,7 +124,7 @@ When hovering or tracing paths, Lineform strengthens the element's own color and
 
 ## Eight Built-In Dual-Scheme Themes
 
-All 8 themes ship built into `lineform` with zero external theme packages and full light/dark parity. Switch themes with `theme <name>` or fenced block meta (`theme=nord`):
+All 8 themes ship built into `lineform` with zero external theme packages and full light/dark parity. Switch themes with `@theme <name>` or fenced block meta (`theme=nord`):
 
 :::tabs{default="cosmofi"}
 
@@ -144,7 +140,7 @@ row gap=1.8 align=center {
 }
 a -> b "events" color=cyan
 b -> c "commit" color=green
-b -> d "fault" style=dashed color=yellow
+b --> d "fault" color=yellow
 ```
 
 ::
@@ -160,7 +156,7 @@ row gap=1.8 align=center {
 }
 a -> b "events" color=cyan
 b -> c "commit" color=green
-b -> d "fault" style=dashed color=yellow
+b --> d "fault" color=yellow
 ```
 
 ::
@@ -176,7 +172,7 @@ row gap=1.8 align=center {
 }
 a -> b "events" color=cyan
 b -> c "commit" color=green
-b -> d "fault" style=dashed color=yellow
+b --> d "fault" color=yellow
 ```
 
 ::
@@ -192,7 +188,7 @@ row gap=1.8 align=center {
 }
 a -> b "events" color=cyan
 b -> c "commit" color=green
-b -> d "fault" style=dashed color=yellow
+b --> d "fault" color=yellow
 ```
 
 ::
@@ -208,7 +204,7 @@ row gap=1.8 align=center {
 }
 a -> b "events" color=cyan
 b -> c "commit" color=green
-b -> d "fault" style=dashed color=yellow
+b --> d "fault" color=yellow
 ```
 
 ::
@@ -224,7 +220,7 @@ row gap=1.8 align=center {
 }
 a -> b "events" color=cyan
 b -> c "commit" color=green
-b -> d "fault" style=dashed color=yellow
+b --> d "fault" color=yellow
 ```
 
 ::
@@ -240,7 +236,7 @@ row gap=1.8 align=center {
 }
 a -> b "events" color=cyan
 b -> c "commit" color=green
-b -> d "fault" style=dashed color=yellow
+b --> d "fault" color=yellow
 ```
 
 ::
@@ -256,7 +252,7 @@ row gap=1.8 align=center {
 }
 a -> b "events" color=cyan
 b -> c "commit" color=green
-b -> d "fault" style=dashed color=yellow
+b --> d "fault" color=yellow
 ```
 
 ::

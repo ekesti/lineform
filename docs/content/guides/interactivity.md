@@ -18,14 +18,15 @@ Try all interactive capabilities on the diagram below:
 5. Click the top-right expand button to enter the **frameless translucent fullscreen stage** with drag-to-pan, cursor-anchored scroll zoom, and WYSIWYG SVG copy.
 
 ```lineform inspector
-title "Interactive Edge-to-Core Service"
-port_labels true
+@title "Interactive Edge-to-Core Service"
+@port_labels
 
-layer obs "Observability" visible=false
+@layer obs "Observability" visible=false
+@style telemetry { color=magenta layer=obs }
 
 row gap=2.4 align=center {
   client: box "Client" color=blue detail="Web & mobile clients over HTTP/3"
-  group edge "Edge Layer" badge="TLS 1.3" {
+  edge: group "Edge Layer" badge="TLS 1.3" {
     auto dir=tb gap=1 {
       waf: box "WAF" color=yellow detail="Rate limits & OWASP rules"
       auth: box "Auth" color=cyan detail="Ed25519 JWT verification"
@@ -35,19 +36,19 @@ row gap=2.4 align=center {
   col gap=1.2 align=stretch {
     api: box "Core API" accent ports=[in, sql] detail="Stateless JSON & gRPC handlers"
     db: store "Postgres" fill=hatch color=green detail="Primary transactional cluster"
-    metrics: chip "OTel Collector" color=magenta layer=obs detail="Traces, histograms, and structured logs"
+    metrics: chip "OTel Collector" use=telemetry detail="Traces, histograms, and structured logs"
   }
 }
 
 client -> edge.waf "HTTPS"
 edge.auth -> api.in "JWT"
 api.sql -> db "SQL" color=green
-edge.waf -> metrics "spans" style=dashed color=magenta layer=obs
-api -> metrics "metrics" style=dashed color=magenta layer=obs
+edge.waf --> metrics "spans" use=telemetry
+api --> metrics "metrics" use=telemetry
 
-step "1. Edge Ingress" focus=[client, edge.waf, edge.auth] wires=[client->edge.waf, edge.waf->edge.auth] caption="Terminate TLS 1.3, filter abuse at the WAF, and verify JWT signatures"
-step "2. Core Execution" focus=[edge.auth, api, db] wires=[edge.auth->api.in, api.sql->db] caption="Route authenticated requests to the core API and commit transactions to Postgres"
-step "3. Telemetry" focus=[api, metrics] wires=[api->metrics] caption="Export traces and metrics asynchronously when the Observability layer is enabled"
+@step "1. Edge Ingress" focus=[client, edge.waf, edge.auth] wires=[client->edge.waf, edge.waf->edge.auth] caption="Terminate TLS 1.3, filter abuse at the WAF, and verify JWT signatures"
+@step "2. Core Execution" focus=[edge.auth, api, db] wires=[edge.auth->api.in, api.sql->db] caption="Route authenticated requests to the core API and commit transactions to Postgres"
+@step "3. Telemetry" focus=[api, metrics] wires=[api->metrics] caption="Export traces and metrics asynchronously when the Observability layer is enabled"
 ```
 
 ## Keyboard & Pointer Controls
@@ -57,7 +58,7 @@ step "3. Telemetry" focus=[api, metrics] wires=[api->metrics] caption="Export tr
 | Hover part / wire         | Preview adjacent subgraph with `45ms` enter / `110ms` exit grace              |
 | Click part                | Pin selection and open integrated Trace & Inspector controls                  |
 | :kbd[Esc]                 | Clear pinned selection or close fullscreen modal                              |
-| :kbd[←] / :kbd[→]         | Step backward / forward through walkthrough `step` slides                     |
+| :kbd[←] / :kbd[→]         | Step backward / forward through walkthrough `@step` slides                    |
 | Drag (fullscreen)         | Pan canvas smoothly                                                           |
 | Scroll wheel (fullscreen) | Cursor-anchored zoom in/out (`+` / `−` / `Fit` buttons also available)        |
 | Copy SVG (fullscreen)     | Copies a standalone, self-styled WYSIWYG SVG reflecting active layers & steps |
@@ -82,9 +83,6 @@ api -> db "SQL"
 ```
 ````
 
-```
-
-```
 :::
 
 ## Annotated Screenshots with `<Shot>`
