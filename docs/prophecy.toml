@@ -26,6 +26,7 @@ branch = "main"
 dir = "docs"
 
 [theme]
+brand = "@ekesti/brand/prophecy"
 scheme = "auto"
 accent = "#4C7663"
 accent_dark = "#7DAD96"
