@@ -25,22 +25,26 @@ import type {
 } from '#src/ir'
 
 import {
-  ISO_STORE_LIFT,
   UNIT,
   estimateTextWidthPx,
   formatPoint,
+  invertAffinePt,
+  isoPartLiftPx,
   isoPoint,
   optional,
+  parsePlaneAffine,
   rectsOverlap,
   segmentsMidpoint,
 } from './geom'
 
 /**
  * Spatial record of a previously placed isometric riser used to separate
- * concurrent risers with overlapping Z intervals.
+ * concurrent or vertically adjacent risers across parallel screen-X lanes.
  */
 export interface PlacedRiser {
   readonly screenX: number
+  readonly syTop: number
+  readonly syBot: number
   readonly zLo: number
   readonly zHi: number
   readonly at: Point
@@ -53,14 +57,20 @@ export interface RiserCollisionAudit {
   readonly wireIndex: number
   readonly wireId: string
   readonly textHits: number
+  readonly riserHits: number
+  readonly anchorHits: number
   readonly severity: number
 }
 
 type _Quad = readonly [Point, Point, Point, Point]
 type _Projector = (uPx: number, vPx: number) => Point
 
-const PLATE_RIM_INSET_U = 0.75
+const PLATE_RIM_INSET_U = 0.55
 const MIN_RISER_SX_GAP = 26
+const RISER_PIN_Y_GAP = 12
+const AUDIT_RISER_SX_GAP = 16
+const AUDIT_RISER_PIN_Y_GAP = 10
+const MIN_RISER_OVERLAP_PX = 0.5 * UNIT
 const RISER_TEXT_PAD_X = 5
 const RISER_TEXT_PAD_Y = 5
 const MIN_VISIBLE_SHAFT_PX = 12
@@ -74,8 +84,15 @@ const WEIGHT_SLOT_ORDER = 25
 const WEIGHT_EXPLICIT_DRIFT = 600
 const WEIGHT_RISER_AUDIT = 60_000
 
-const FRONT_RIGHT_FYS: readonly number[] = [0.55, 0.3, 0.8, 0.14]
-const FRONT_LEFT_FXS: readonly number[] = [0.76, 0.54, 0.32]
+const FRONT_RIGHT_FYS: readonly number[] = [
+  0.5, 0.27, 0.05, 0.73, 0.38, 0.62, 0.16,
+]
+const INNER_RIGHT_COLS: readonly (readonly [number, readonly number[]])[] =
+  [
+    [0.72, [0.1, 0.34, 0.56, 0.7]],
+    [0.54, [0.1, 0.34, 0.56, 0.7]],
+  ]
+const FRONT_LEFT_FXS: readonly number[] = [0.78, 0.56, 0.34, 0.16]
 const LEAF_CANDIDATE_FRACS: readonly Point[] = [
   [0.88, 0.14],
   [0.14, 0.14],
@@ -162,7 +179,7 @@ function is_leaf_iso_target(
 /* ---------- Plane Projection & Text Parallelograms ----------------------- */
 
 function lower_part_lift(part: PlannedPart): number {
-  return part.shape === 'store' && Boolean(part.plane) ? ISO_STORE_LIFT : 0
+  return isoPartLiftPx(part) / UNIT
 }
 
 function make_plane_projector(
@@ -429,18 +446,68 @@ function z_intervals_overlap(
   return aLo < bHi - 0.01 && bLo < aHi - 0.01
 }
 
+/**
+ * Returns `true` when two horizontal isometric parts genuinely overlap in
+ * `(x, y)` plane footprint by at least `0.5u x 0.5u` and can be connected
+ * via a vertical riser without creating a floating mid-air arrow.
+ */
+export function hasRiserFootprintOverlap(
+  a: PlannedPart,
+  b: PlannedPart,
+): boolean {
+  if (!is_horizontal_iso_plane(a) || !is_horizontal_iso_plane(b)) {
+    return false
+  }
+  const shared = overlap_rect(a.rect, b.rect)
+  return Boolean(
+    shared &&
+    shared.w >= MIN_RISER_OVERLAP_PX &&
+    shared.h >= MIN_RISER_OVERLAP_PX,
+  )
+}
+
+function screen_y_spans_close(
+  aTop: number,
+  aBot: number,
+  bTop: number,
+  bBot: number,
+  gap: number,
+): boolean {
+  return aTop < bBot + gap && bTop < aBot + gap
+}
+
+function riser_pair_conflicts(
+  screenX: number,
+  syTop: number,
+  syBot: number,
+  zLo: number,
+  zHi: number,
+  prev: PlacedRiser,
+): boolean {
+  if (Math.abs(screenX - prev.screenX) >= MIN_RISER_SX_GAP) return false
+  return (
+    z_intervals_overlap(zLo, zHi, prev.zLo, prev.zHi) ||
+    screen_y_spans_close(
+      syTop,
+      syBot,
+      prev.syTop,
+      prev.syBot,
+      RISER_PIN_Y_GAP,
+    )
+  )
+}
+
 function count_riser_conflicts(
   screenX: number,
+  syTop: number,
+  syBot: number,
   zLo: number,
   zHi: number,
   placed: readonly PlacedRiser[],
 ): number {
   let hits = 0
   for (const prev of placed) {
-    if (
-      z_intervals_overlap(zLo, zHi, prev.zLo, prev.zHi) &&
-      Math.abs(screenX - prev.screenX) < MIN_RISER_SX_GAP
-    ) {
+    if (riser_pair_conflicts(screenX, syTop, syBot, zLo, zHi, prev)) {
       hits += 1
     }
   }
@@ -482,22 +549,36 @@ interface _RiserCandidate {
   readonly penalty: number
 }
 
+function push_inner_right_candidates(
+  region: Rect,
+  out: _RiserCandidate[],
+): void {
+  for (const [fx, fys] of INNER_RIGHT_COLS) {
+    const u = (region.x + region.w * fx) / UNIT
+    for (const fy of fys) {
+      out.push({ at: [u, (region.y + region.h * fy) / UNIT], penalty: 12 })
+    }
+  }
+}
+
 function build_plate_rim_candidates(region: Rect): _RiserCandidate[] {
-  const insetX = Math.min(PLATE_RIM_INSET_U * UNIT, region.w * 0.22)
-  const insetY = Math.min(PLATE_RIM_INSET_U * UNIT, region.h * 0.22)
+  const insetX = Math.min(PLATE_RIM_INSET_U * UNIT, region.w * 0.16)
+  const insetY = Math.min(PLATE_RIM_INSET_U * UNIT, region.h * 0.16)
   const rightX = region.x + region.w - insetX
   const frontY = region.y + region.h - insetY
   const out: _RiserCandidate[] = []
   for (const fy of FRONT_RIGHT_FYS) {
-    out.push({
-      at: [rightX / UNIT, (region.y + region.h * fy) / UNIT],
-      penalty: 0,
-    })
+    const vy = Math.max(
+      region.y + 6,
+      Math.min(region.y + region.h - 6, region.y + region.h * fy),
+    )
+    out.push({ at: [rightX / UNIT, vy / UNIT], penalty: 0 })
   }
+  push_inner_right_candidates(region, out)
   for (const fx of FRONT_LEFT_FXS) {
     out.push({
       at: [(region.x + region.w * fx) / UNIT, frontY / UNIT],
-      penalty: 0,
+      penalty: 6,
     })
   }
   return out
@@ -576,6 +657,7 @@ function candidate_shaft(
   env: _RiserScoreEnv,
 ): {
   readonly sx: number
+  readonly syTop: number
   readonly visTop: number
   readonly syBot: number
 } {
@@ -589,7 +671,7 @@ function candidate_shaft(
   const syBot = Math.max(start[1], end[1])
   const occPx = occluded_units(at[0], at[1], env.upperPlate) * UNIT
   const visTop = Math.min(syBot, syTop + occPx)
-  return { sx: start[0], visTop, syBot }
+  return { sx: start[0], syTop, visTop, syBot }
 }
 
 function score_riser_candidate(
@@ -597,9 +679,16 @@ function score_riser_candidate(
   slotIndex: number,
   env: _RiserScoreEnv,
 ): number {
-  const { sx, visTop, syBot } = candidate_shaft(cand.at, env)
+  const { sx, syTop, visTop, syBot } = candidate_shaft(cand.at, env)
   const textHits = count_text_poly_hits(sx, visTop, syBot, env.textPolys)
-  const riserHits = count_riser_conflicts(sx, env.zLo, env.zHi, env.placed)
+  const riserHits = count_riser_conflicts(
+    sx,
+    syTop,
+    syBot,
+    env.zLo,
+    env.zHi,
+    env.placed,
+  )
   const buried =
     syBot - visTop < MIN_VISIBLE_SHAFT_PX ? WEIGHT_BURIED_SHAFT : 0
   return (
@@ -670,10 +759,19 @@ function resolve_explicit_riser_at(
   parts: readonly PlannedPart[],
   env: _RiserScoreEnv,
 ): Point {
-  const { sx, visTop, syBot } = candidate_shaft(authored, env)
-  if (count_text_poly_hits(sx, visTop, syBot, env.textPolys) === 0) {
-    return authored
-  }
+  const { sx, syTop, visTop, syBot } = candidate_shaft(authored, env)
+  const textOk =
+    count_text_poly_hits(sx, visTop, syBot, env.textPolys) === 0
+  const riserOk =
+    count_riser_conflicts(
+      sx,
+      syTop,
+      syBot,
+      env.zLo,
+      env.zHi,
+      env.placed,
+    ) === 0
+  if (textOk && riserOk) return authored
   const region = overlap_rect(fromPart.rect, toPart.rect) ?? toPart.rect
   const candidates = [
     ...build_explicit_nudges(authored, region),
@@ -774,12 +872,20 @@ function riser_z_range(
 
 function record_placed_riser(
   placedRisers: PlacedRiser[] | undefined,
-  screenX: number,
+  start: Point,
+  end: Point,
   zLo: number,
   zHi: number,
   at: Point,
 ): void {
-  placedRisers?.push({ screenX, zLo, zHi, at })
+  placedRisers?.push({
+    screenX: start[0],
+    syTop: Math.min(start[1], end[1]),
+    syBot: Math.max(start[1], end[1]),
+    zLo,
+    zHi,
+    at,
+  })
 }
 
 /**
@@ -816,7 +922,7 @@ export function planRiser(
   const at = resolve_riser_at(wire, fromPart, toPart, sceneParts, env)
   const start = isoPoint(at, part_riser_z(fromPart, upper), origin)
   const end = isoPoint(at, part_riser_z(toPart, upper), origin)
-  record_placed_riser(placedRisers, start[0], zLo, zHi, at)
+  record_placed_riser(placedRisers, start, end, zLo, zHi, at)
   const labelAt = compute_visible_label_at(start, end, at, upperPlate)
   return build_riser_wire(
     wire,
@@ -861,47 +967,164 @@ function resolve_wire_upper_plate(
   return { ...optional('upperPlate', upperPlate), zHi }
 }
 
-function audit_single_riser(
+interface _RiserSpan {
+  readonly index: number
+  readonly sx: number
+  readonly syTop: number
+  readonly syBot: number
+}
+
+function riser_span_of(
   wire: PlannedWire,
-  wireIndex: number,
-  partMap: ReadonlyMap<string, PlannedPart>,
-  parts: readonly PlannedPart[],
-): RiserCollisionAudit | undefined {
+  index: number,
+): _RiserSpan | undefined {
   if (!wire.under || wire.points.length < 2) return undefined
   const start = wire.points[0]!
   const end = wire.points.at(-1)!
-  const sx = (start[0] + end[0]) / 2
-  const syTop = Math.min(start[1], end[1])
-  const syBot = Math.max(start[1], end[1])
-  const { upperPlate, zHi } = resolve_wire_upper_plate(wire, partMap, parts)
-  const visTop = upper_slab_vis_top(sx, syTop, syBot, upperPlate)
-  const textPolys = collect_under_text_polys(parts, zHi)
-  const textHits = count_text_poly_hits(sx, visTop, syBot, textPolys)
-  if (textHits === 0) return undefined
   return {
-    wireIndex,
+    index,
+    sx: (start[0] + end[0]) / 2,
+    syTop: Math.min(start[1], end[1]),
+    syBot: Math.max(start[1], end[1]),
+  }
+}
+
+function collect_riser_spans(wires: readonly PlannedWire[]): _RiserSpan[] {
+  const out: _RiserSpan[] = []
+  for (let i = 0; i < wires.length; i += 1) {
+    const span = wires[i] ? riser_span_of(wires[i]!, i) : undefined
+    if (span) out.push(span)
+  }
+  return out
+}
+
+function count_peer_riser_hits(
+  self: _RiserSpan,
+  allSpans: readonly _RiserSpan[],
+): number {
+  let hits = 0
+  for (const other of allSpans) {
+    if (other.index === self.index) continue
+    if (
+      Math.abs(self.sx - other.sx) < AUDIT_RISER_SX_GAP &&
+      screen_y_spans_close(
+        self.syTop,
+        self.syBot,
+        other.syTop,
+        other.syBot,
+        AUDIT_RISER_PIN_Y_GAP,
+      )
+    ) {
+      hits += 1
+    }
+  }
+  return hits
+}
+
+function local_pt_inside_rect(pt: Point, rect: Rect, pad: number): boolean {
+  return (
+    pt[0] >= rect.x - pad &&
+    pt[0] <= rect.x + rect.w + pad &&
+    pt[1] >= rect.y - pad &&
+    pt[1] <= rect.y + rect.h + pad
+  )
+}
+
+function endpoint_contained_in_part(
+  screenPt: Point,
+  part: PlannedPart,
+  isUpper: boolean,
+): boolean {
+  const affine = parsePlaneAffine(part.plane)
+  if (!affine) return true
+  const dyOffset = isUpper ? -(part.drop ?? 0) : isoPartLiftPx(part)
+  const local = invertAffinePt(screenPt[0], screenPt[1] + dyOffset, affine)
+  return local ? local_pt_inside_rect(local, part.rect, 2) : true
+}
+
+function count_riser_anchor_hits(
+  wire: PlannedWire,
+  partMap: ReadonlyMap<string, PlannedPart>,
+): number {
+  const fromPart = partMap.get(wire.ends[0])
+  const toPart = partMap.get(wire.ends[1])
+  if (!fromPart || !toPart) return 0
+  const upper = pick_upper_part(fromPart, toPart)
+  let hits = 0
+  if (
+    !endpoint_contained_in_part(
+      wire.points[0]!,
+      fromPart,
+      fromPart === upper,
+    )
+  ) {
+    hits += 1
+  }
+  if (
+    !endpoint_contained_in_part(
+      wire.points.at(-1)!,
+      toPart,
+      toPart === upper,
+    )
+  ) {
+    hits += 1
+  }
+  return hits
+}
+
+function audit_single_riser(
+  wire: PlannedWire,
+  span: _RiserSpan,
+  allSpans: readonly _RiserSpan[],
+  partMap: ReadonlyMap<string, PlannedPart>,
+  parts: readonly PlannedPart[],
+): RiserCollisionAudit | undefined {
+  const { upperPlate, zHi } = resolve_wire_upper_plate(wire, partMap, parts)
+  const visTop = upper_slab_vis_top(
+    span.sx,
+    span.syTop,
+    span.syBot,
+    upperPlate,
+  )
+  const textPolys = collect_under_text_polys(parts, zHi)
+  const textHits = count_text_poly_hits(
+    span.sx,
+    visTop,
+    span.syBot,
+    textPolys,
+  )
+  const riserHits = count_peer_riser_hits(span, allSpans)
+  const anchorHits = count_riser_anchor_hits(wire, partMap)
+  const total = textHits + riserHits + anchorHits
+  if (total === 0) return undefined
+  return {
+    wireIndex: span.index,
     wireId: wire.id,
     textHits,
-    severity: textHits * WEIGHT_RISER_AUDIT,
+    riserHits,
+    anchorHits,
+    severity: total * WEIGHT_RISER_AUDIT,
   }
 }
 
 /**
- * Audits all isometric vertical risers (`wire.under`) against the projected
- * screen-space text parallelograms of every underlying isometric part using
- * each part's final `plane` transform (accurate both before and after
- * `fitSceneBounds`).
+ * Audits all isometric vertical risers (`wire.under`) against:
+ *
+ * 1. Projected screen-space text parallelograms of underlying parts,
+ * 2. Collinear/overlapping peer vertical risers and landing pins, and
+ * 3. Footprint containment of both endpoints on `from` and `to`.
  */
 export function auditIsoRisers(
   wires: readonly PlannedWire[],
   parts: readonly PlannedPart[],
 ): RiserCollisionAudit[] {
   const partMap = new Map(parts.map((p) => [p.scopedId, p]))
+  const spans = collect_riser_spans(wires)
   const out: RiserCollisionAudit[] = []
-  for (let i = 0; i < wires.length; i += 1) {
-    const wire = wires[i]
+  for (const span of spans) {
+    const wire = wires[span.index]
     if (!wire) continue
-    const hit = audit_single_riser(wire, i, partMap, parts)
+    const hit = audit_single_riser(wire, span, spans, partMap, parts)
     if (hit) out.push(hit)
   }
   return out

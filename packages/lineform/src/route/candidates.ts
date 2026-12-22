@@ -30,6 +30,8 @@ import {
   simplifyPolyline,
   wirePillRect,
 } from './geom'
+import { findBestPassUnderRoute, isBetterPassUnder } from './pass-under'
+import type { PassUnderContext } from './pass-under'
 import type { EndpointPosition, ResolvedWireEnds } from './ports'
 import { clampAlong, computeStraightOverlapAlong } from './ports'
 
@@ -91,6 +93,7 @@ export interface ChosenRoute {
   readonly start: Point
   readonly end: Point
   readonly labelAt?: Point
+  readonly passUnder?: boolean
 }
 
 function is_horizontal(side: Side): boolean {
@@ -1570,9 +1573,75 @@ function default_fallback_route(ctx: CandidateRouteContext): ChosenRoute {
   }
 }
 
+function build_pass_under_context(
+  ctx: CandidateRouteContext,
+): PassUnderContext {
+  return {
+    fromRect: ctx.fromPart.rect,
+    toRect: ctx.toPart.rect,
+    fromFixed: !is_free_end(ctx.wire.from),
+    toFixed: !is_free_end(ctx.wire.to),
+    fromFixedAt: ctx.defaultEnds.from.at,
+    toFixedAt: ctx.defaultEnds.to.at,
+    ...(ctx.wire.label ? { label: ctx.wire.label } : {}),
+    nonEndpointParts: ctx.nonEndpointParts ?? [],
+    partRects: ctx.partRects ?? ctx.obstacles,
+    allGroups: ctx.allGroups,
+    chromeObstacles: ctx.chromeObstacles ?? [],
+    placedSegments: ctx.placedSegments,
+    placedPills: ctx.placedPills,
+    pickLabel: ctx.pickLabel,
+  }
+}
+
+function accepts_pass_under(
+  under: ChosenRoute,
+  avoid: _ScoredCandidate | undefined,
+  ctx: CandidateRouteContext,
+): boolean {
+  return isBetterPassUnder(
+    under.points,
+    avoid?.route.points,
+    Boolean(avoid?.clean),
+    ctx.fromPart.rect,
+    ctx.toPart.rect,
+  )
+}
+
+function try_pass_under_upgrade(
+  sSides: readonly Side[],
+  eSides: readonly Side[],
+  avoid: _ScoredCandidate | undefined,
+  ctx: CandidateRouteContext,
+): ChosenRoute | undefined {
+  if (!ctx.nonEndpointParts?.length) return undefined
+  const under = findBestPassUnderRoute(
+    sSides,
+    eSides,
+    build_pass_under_context(ctx),
+  )
+  return under && accepts_pass_under(under, avoid, ctx) ? under : undefined
+}
+
+function resolve_astar_or_pass_under(
+  sSides: readonly Side[],
+  eSides: readonly Side[],
+  bestAny: _ScoredCandidate | undefined,
+  ctx: CandidateRouteContext,
+): ChosenRoute {
+  const winner = pick_better(
+    bestAny,
+    evaluate_astar_fallback(sSides, eSides, ctx),
+  )
+  const under = try_pass_under_upgrade(sSides, eSides, winner, ctx)
+  return under ?? winner?.route ?? default_fallback_route(ctx)
+}
+
 /**
  * Evaluates valid `(startSide, endSide)` candidate pairs and selects the
- * highest-scoring obstacle-free, group-border-safe orthogonal route.
+ * highest-scoring obstacle-free, group-border-safe orthogonal route, or a
+ * crisp perpendicular pass-under route when obstacle avoidance requires a
+ * convoluted multi-bend or backtracking detour.
  */
 export function selectBestMultiSideRoute(
   ctx: CandidateRouteContext,
@@ -1597,10 +1666,11 @@ export function selectBestMultiSideRoute(
     firstFast,
     ctx,
   )
-  if (bestClean) return bestClean.route
-  const winner = pick_better(
-    bestAny,
-    evaluate_astar_fallback(sSides, eSides, ctx),
-  )
-  return winner ? winner.route : default_fallback_route(ctx)
+  if (bestClean) {
+    return (
+      try_pass_under_upgrade(sSides, eSides, bestClean, ctx) ??
+      bestClean.route
+    )
+  }
+  return resolve_astar_or_pass_under(sSides, eSides, bestAny, ctx)
 }

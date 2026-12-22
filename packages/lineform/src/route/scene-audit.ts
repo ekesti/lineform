@@ -31,6 +31,7 @@ import {
   plannedNoteRect,
   rectsOverlap,
   segmentIntersectsRect,
+  segmentRidesRectBorder,
   sequenceFrameChromeRects,
   wirePillRect,
 } from './geom'
@@ -374,17 +375,58 @@ function count_pill_hits(
   return pill ? count_rect_hits(pill, rects, -1) : 0
 }
 
+const SEQ_FRAME_BORDER_CLEARANCE = 8
+
+function count_seg_rides_frames(
+  a: Point,
+  b: Point,
+  frames: readonly PlannedSequenceFrame[],
+): number {
+  let hits = 0
+  for (const f of frames) {
+    if (segmentRidesRectBorder(a, b, f.rect, SEQ_FRAME_BORDER_CLEARANCE)) {
+      hits += 1
+    }
+  }
+  return hits
+}
+
+function count_wire_rides_frames(
+  points: readonly Point[],
+  frames: readonly PlannedSequenceFrame[],
+): number {
+  let hits = 0
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i]
+    const b = points[i + 1]
+    if (a && b) hits += count_seg_rides_frames(a, b, frames)
+  }
+  return hits
+}
+
+function frame_horiz_border_bands(frame: PlannedSequenceFrame): Rect[] {
+  const { x, y, w, h } = frame.rect
+  return [
+    { x, y: y - 4, w, h: 8 },
+    { x, y: y + h - 4, w, h: 8 },
+  ]
+}
+
 function audit_single_seq_wire(
   wire: PlannedWire,
   index: number,
   wires: readonly PlannedWire[],
+  frames: readonly PlannedSequenceFrame[],
   frameChrome: readonly Rect[],
+  frameBorderBands: readonly Rect[],
   partRects: readonly Rect[],
 ): SequenceCollisionAudit | undefined {
   const pill = seq_wire_pill(wire)
   const frameHits =
     count_wire_segments_vs_rects(wire.points, frameChrome) +
-    count_pill_hits(pill, frameChrome)
+    count_wire_rides_frames(wire.points, frames) +
+    count_pill_hits(pill, frameChrome) +
+    count_pill_hits(pill, frameBorderBands)
   const partHits =
     count_wire_segments_vs_rects(wire.points, partRects) +
     count_pill_hits(pill, partRects)
@@ -408,7 +450,9 @@ function push_seq_audit(
   wire: PlannedWire | undefined,
   index: number,
   wires: readonly PlannedWire[],
+  frames: readonly PlannedSequenceFrame[],
   frameChrome: readonly Rect[],
+  frameBorderBands: readonly Rect[],
   partRects: readonly Rect[],
   out: SequenceCollisionAudit[],
 ): void {
@@ -417,7 +461,9 @@ function push_seq_audit(
     wire,
     index,
     wires,
+    frames,
     frameChrome,
+    frameBorderBands,
     partRects,
   )
   if (audit) out.push(audit)
@@ -426,6 +472,7 @@ function push_seq_audit(
 /**
  * Audits sequence diagram wires and message pills against combined fragment
  * frame chrome (`alt`/`else`/`loop`/`opt` tabs, conditions, and dividers),
+ * outer frame borders (`< 8px` collinearity and pill border overlap),
  * participant boxes, and sibling message pills.
  */
 export function auditSequenceCollisions(
@@ -435,10 +482,20 @@ export function auditSequenceCollisions(
 ): SequenceCollisionAudit[] {
   if (!frames?.length) return []
   const frameChrome = frames.flatMap(sequenceFrameChromeRects)
+  const frameBorderBands = frames.flatMap(frame_horiz_border_bands)
   const partRects = parts.map((p) => p.rect)
   const out: SequenceCollisionAudit[] = []
   for (let i = 0; i < wires.length; i += 1) {
-    push_seq_audit(wires[i], i, wires, frameChrome, partRects, out)
+    push_seq_audit(
+      wires[i],
+      i,
+      wires,
+      frames,
+      frameChrome,
+      frameBorderBands,
+      partRects,
+      out,
+    )
   }
   return out
 }

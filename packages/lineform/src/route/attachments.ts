@@ -24,7 +24,6 @@ import type {
 import { resolvePlannedAxisTickAt } from './axis'
 import {
   COS,
-  ISO_STORE_LIFT,
   SIN,
   UNIT,
   dimLabelRect,
@@ -32,6 +31,7 @@ import {
   distance,
   groupBadgeRect,
   groupHeaderRect,
+  isoPartLiftPx,
   isoPoint,
   isoScreenRectForPlane,
   isoScreenRectFromPlane,
@@ -63,14 +63,13 @@ function is_point(value: EndpointRef | Point): value is Point {
 }
 
 function fallback_part_iso_rect(part: PlannedPart, origin: Point): Rect {
-  const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
   return isoScreenRectForPlane(
     part.rect,
     part.planeOrientation,
     part.z ?? 0,
     origin,
     part.drop ?? 0,
-    liftPx,
+    isoPartLiftPx(part),
     (part.depth ?? 0) * UNIT,
   )
 }
@@ -686,7 +685,7 @@ function iso_diamond_anchor(
   if (part.planeOrientation === 'xz' || part.planeOrientation === 'yz') {
     return upright_iso_anchor(part, side, origin)
   }
-  const lift = part.shape === 'store' ? ISO_STORE_LIFT : 0
+  const lift = isoPartLiftPx(part) / UNIT
   const z = (part.z ?? 0) + lift
   const x0 = part.rect.x / UNIT
   const y0 = part.rect.y / UNIT

@@ -24,9 +24,9 @@ import {
   dimLabelRect,
   dimLineBandRect,
   groupLabelObstacles,
+  isoPartLiftPx,
   isoScreenRectForPlane,
   isoScreenRectFromPlane,
-  ISO_STORE_LIFT,
   markLabelRects,
   plannedNoteRect,
   sequenceFrameChromeRects,
@@ -71,14 +71,13 @@ export interface CollectSceneObstaclesInput {
 }
 
 function fallback_iso_screen_rect(part: PlannedPart, origin: Point): Rect {
-  const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
   return isoScreenRectForPlane(
     part.rect,
     part.planeOrientation,
     part.z ?? 0,
     origin,
     part.drop ?? 0,
-    liftPx,
+    isoPartLiftPx(part),
     (part.depth ?? 0) * UNIT,
   )
 }

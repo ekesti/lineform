@@ -34,6 +34,12 @@ import {
   smoothCubicPath,
 } from './curves'
 import {
+  auditGroupCollisions,
+  auditIsoWires,
+  auditPartCollisions,
+  auditTextCollisions,
+} from './exhaustive-audit'
+import {
   CORNER,
   COS,
   GROUP_BORDER_BAND_PX,
@@ -58,7 +64,9 @@ import {
   groupHeaderRect,
   groupLabelObstacles,
   inflateRect,
+  invertAffinePt,
   isoExtrusionOffset,
+  isoPartLiftPx,
   isoPlaneTransform,
   isoPlaneTransformFor,
   isoPoint,
@@ -71,10 +79,12 @@ import {
   nodeBadgeRect,
   noteContentRect,
   optional,
+  parsePlaneAffine,
   plannedNoteRect,
   pointInRect,
   portLabelRect,
   portPinRect,
+  projectAffinePt,
   px,
   rectCenter,
   rectsOverlap,
@@ -100,7 +110,7 @@ import {
   computeStraightOverlapAlong,
   recordFieldAlong,
 } from './ports'
-import { auditIsoRisers } from './riser'
+import { auditIsoRisers, hasRiserFootprintOverlap } from './riser'
 import { pickLabelPoint, planRiser, planWires, routeWire } from './router'
 import { solveSceneAttachments } from './scene-audit'
 import { auditSceneCollisions } from './solver'
@@ -120,8 +130,12 @@ export {
   SIN,
   SLAB_DROP,
   UNIT,
+  auditGroupCollisions,
   auditIsoRisers,
+  auditIsoWires,
+  auditPartCollisions,
   auditSceneCollisions,
+  auditTextCollisions,
   axisLabelObstacles,
   axisRailGeometry,
   badgeWidthPx,
@@ -147,8 +161,11 @@ export {
   groupEnclosesEndpoint,
   groupHeaderRect,
   groupLabelObstacles,
+  hasRiserFootprintOverlap,
   inflateRect,
+  invertAffinePt,
   isoExtrusionOffset,
+  isoPartLiftPx,
   isoPlaneTransform,
   isoPlaneTransformFor,
   isoPoint,
@@ -161,6 +178,7 @@ export {
   nodeBadgeRect,
   noteContentRect,
   optional,
+  parsePlaneAffine,
   partScreenRect,
   pickLabelPoint,
   planDim,
@@ -174,6 +192,7 @@ export {
   pointInRect,
   portLabelRect,
   portPinRect,
+  projectAffinePt,
   px,
   recordFieldAlong,
   rectCenter,
@@ -210,6 +229,13 @@ export type { AStarRouteInput } from './astar'
 export type { AttachmentContext } from './attachments'
 export type { AxisRailGeometry, AxisTickLayout } from './axis'
 export type { SmoothCurveResult } from './curves'
+export type {
+  GroupCollisionAudit,
+  IsoWireCollisionAudit,
+  PartCollisionAudit,
+  TextCollisionAudit,
+} from './exhaustive-audit'
+export type { ParsedPlaneAffine } from './geom'
 export type {
   CollectSceneObstaclesInput,
   SceneObstacles,

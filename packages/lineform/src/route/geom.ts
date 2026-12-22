@@ -145,7 +145,7 @@ const PLANE_TRANSLATE_RE =
 const PLANE_MATRIX_VALUES_RE =
   /matrix\(\s*([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)/
 
-interface _ParsedPlane {
+export interface ParsedPlaneAffine {
   readonly tx: number
   readonly ty: number
   readonly a: number
@@ -162,9 +162,13 @@ function parse_matrix_part(
   return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])]
 }
 
-function parse_plane_affine(
+/**
+ * Parses an isometric `part.plane` SVG affine transform string into its
+ * translation and 2x2 matrix components.
+ */
+export function parsePlaneAffine(
   plane: string | undefined,
-): _ParsedPlane | undefined {
+): ParsedPlaneAffine | undefined {
   if (!plane) return undefined
   const t = PLANE_TRANSLATE_RE.exec(plane)
   if (!t) return undefined
@@ -172,8 +176,32 @@ function parse_plane_affine(
   return { tx: Number(t[1]), ty: Number(t[2]), a, b, c, d }
 }
 
-function project_affine_pt(lx: number, ly: number, p: _ParsedPlane): Point {
+/**
+ * Projects a plane-local pixel point `(lx, ly)` through a parsed affine
+ * plane transform into screen coordinates.
+ */
+export function projectAffinePt(
+  lx: number,
+  ly: number,
+  p: ParsedPlaneAffine,
+): Point {
   return [p.tx + p.a * lx + p.c * ly, p.ty + p.b * lx + p.d * ly]
+}
+
+/**
+ * Inverts a parsed affine plane transform, mapping a screen-space pixel
+ * point `(sx, sy)` back into plane-local pixel coordinates.
+ */
+export function invertAffinePt(
+  sx: number,
+  sy: number,
+  p: ParsedPlaneAffine,
+): Point | undefined {
+  const det = p.a * p.d - p.b * p.c
+  if (Math.abs(det) < 1e-6) return undefined
+  const dx = sx - p.tx
+  const dy = sy - p.ty
+  return [(p.d * dx - p.c * dy) / det, (-p.b * dx + p.a * dy) / det]
 }
 
 function append_extruded_corners(
@@ -206,31 +234,52 @@ function upright_part_screen_rect(
   )
 }
 
+function fallback_iso_lift(shape: PlannedPart['shape']): number {
+  return shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
+}
+
+/**
+ * Returns the upward 2.5D extrusion lift (in SVG pixels) above base `z` for
+ * a horizontal isometric volume (`part.lift` when set, falling back to
+ * `ISO_STORE_LIFT * UNIT` for isometric `store` cylinders).
+ */
+export function isoPartLiftPx(
+  part: Pick<PlannedPart, 'plane' | 'planeOrientation' | 'shape' | 'lift'>,
+): number {
+  if (!part.plane || is_upright_plane(part.planeOrientation)) return 0
+  return part.lift && part.lift > 0
+    ? part.lift
+    : fallback_iso_lift(part.shape)
+}
+
 function flat_part_screen_rect(
   part: PlannedPart,
   baseCorners: readonly Point[],
 ): Rect {
-  const liftPx = part.shape === 'store' ? ISO_STORE_LIFT * UNIT : 0
-  return points_bounding_rect(baseCorners, part.drop ?? 0, liftPx)
+  return points_bounding_rect(
+    baseCorners,
+    part.drop ?? 0,
+    isoPartLiftPx(part),
+  )
 }
 
 /**
  * Computes the screen-space bounding box of an isometric part directly from
  * its final `part.plane` transform (supporting `xy`, `xz`, and `yz` planes,
- * downward slab `drop`, upward `store` lift, and upright `depth`
+ * downward slab `drop`, upward volume `lift`, and upright `depth`
  * extrusion).
  */
 export function isoScreenRectFromPlane(
   part: PlannedPart,
 ): Rect | undefined {
-  const affine = parse_plane_affine(part.plane)
+  const affine = parsePlaneAffine(part.plane)
   if (!affine) return undefined
   const { x, y, w, h } = part.rect
   const baseCorners: Point[] = [
-    project_affine_pt(x, y, affine),
-    project_affine_pt(x + w, y, affine),
-    project_affine_pt(x, y + h, affine),
-    project_affine_pt(x + w, y + h, affine),
+    projectAffinePt(x, y, affine),
+    projectAffinePt(x + w, y, affine),
+    projectAffinePt(x, y + h, affine),
+    projectAffinePt(x + w, y + h, affine),
   ]
   return is_upright_plane(part.planeOrientation)
     ? upright_part_screen_rect(part, baseCorners)

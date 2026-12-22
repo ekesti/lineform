@@ -24,6 +24,18 @@ import { selectBestMultiSideRoute } from './candidates'
 import { alignCorridorLabels } from './corridor'
 import { sampleWireSegments } from './curves'
 import {
+  auditGroupCollisions,
+  auditIsoWires,
+  auditPartCollisions,
+  auditTextCollisions,
+} from './exhaustive-audit'
+import type {
+  GroupCollisionAudit,
+  IsoWireCollisionAudit,
+  PartCollisionAudit,
+  TextCollisionAudit,
+} from './exhaustive-audit'
+import {
   PART_BORDER_CLEARANCE,
   collectChromeObstacles,
   collectPortLabelObstacles,
@@ -41,6 +53,7 @@ import {
   segmentsMidpoint,
   wirePillRect,
 } from './geom'
+import { isValidPassUnderGeometry } from './pass-under'
 import type { ResolvedWireEnds } from './ports'
 import { auditIsoRisers } from './riser'
 import type { RiserCollisionAudit } from './riser'
@@ -87,6 +100,10 @@ export interface SceneCollisionReport {
   readonly annotationCollisions: readonly AnnotationCollisionAudit[]
   readonly sequenceCollisions: readonly SequenceCollisionAudit[]
   readonly riserCollisions: readonly RiserCollisionAudit[]
+  readonly partCollisions: readonly PartCollisionAudit[]
+  readonly groupCollisions: readonly GroupCollisionAudit[]
+  readonly textCollisions: readonly TextCollisionAudit[]
+  readonly isoWireCollisions: readonly IsoWireCollisionAudit[]
 }
 
 /**
@@ -563,6 +580,47 @@ function count_part_border_hits(
   )
 }
 
+function has_valid_pass_under(
+  wire: PlannedWire,
+  nonEndpointParts: readonly Rect[],
+  env: _AuditEnv,
+): boolean {
+  const fromRect = env.partMap.get(wire.ends[0])?.rect
+  const toRect = env.partMap.get(wire.ends[1])?.rect
+  if (!fromRect || !toRect) return false
+  return isValidPassUnderGeometry(
+    wire.points,
+    fromRect,
+    toRect,
+    nonEndpointParts,
+    env.partRects,
+  )
+}
+
+function count_rect_seg_hits(
+  segments: readonly (readonly [Point, Point])[],
+  rects: readonly Rect[],
+): number {
+  return count_seg_list_hits(segments, rects, (a, b, r) =>
+    segmentIntersectsRect(a, b, r, 0.5),
+  )
+}
+
+function count_wire_part_hits(
+  wire: PlannedWire,
+  segments: readonly (readonly [Point, Point])[],
+  obstacles: readonly Rect[],
+  nonEndpointParts: readonly Rect[],
+  nonAncGroups: readonly Rect[],
+  env: _AuditEnv,
+): number {
+  if (!wire.passUnder) return count_rect_seg_hits(segments, obstacles)
+  if (has_valid_pass_under(wire, nonEndpointParts, env)) {
+    return count_rect_seg_hits(segments, nonAncGroups)
+  }
+  return count_rect_seg_hits(segments, obstacles) + 1
+}
+
 function audit_single_wire(
   wire: PlannedWire,
   wireIndex: number,
@@ -574,8 +632,13 @@ function audit_single_wire(
   const peers = collect_peer_geometry(wires, wireIndex)
   const segments = sampleWireSegments(wire)
   const isSmooth = wire.curve === 'smooth'
-  const partHits = count_seg_list_hits(segments, obstacles, (a, b, r) =>
-    segmentIntersectsRect(a, b, r, 0.5),
+  const partHits = count_wire_part_hits(
+    wire,
+    segments,
+    obstacles,
+    nonEndpointParts,
+    nonAncGroups,
+    env,
   )
   const partBorderHits = count_part_border_hits(
     segments,
@@ -718,10 +781,12 @@ function infer_ancestors(
   parts: readonly PlannedPart[],
   groups: readonly PlannedPart[],
 ): ReadonlyMap<string, ReadonlySet<string>> {
-  const groupIds = new Set(groups.map((g) => g.scopedId))
+  const containerIds = new Set<string>()
+  for (const p of parts) containerIds.add(p.scopedId)
+  for (const g of groups) containerIds.add(g.scopedId)
   const map = new Map<string, Set<string>>()
   for (const item of [...parts, ...groups]) {
-    const chain = collect_parent_chain(item, groupIds)
+    const chain = collect_parent_chain(item, containerIds)
     if (chain.size > 0) map.set(item.scopedId, chain)
   }
   return map
@@ -749,43 +814,117 @@ function audit_plan_wires(
 }
 
 function skip_plan_wire_audit(
+  iso: boolean,
   extras: SceneAuditExtras | undefined,
 ): boolean {
+  if (iso) return true
   if (!extras) return false
-  return Boolean(extras.iso ?? extras.isSequence ?? extras.frames?.length)
+  return Boolean(extras.isSequence) || Boolean(extras.frames?.length)
 }
 
 function should_audit_risers(
   wires: readonly PlannedWire[],
-  extras: SceneAuditExtras | undefined,
+  iso: boolean,
 ): boolean {
-  return Boolean(extras?.iso) || wires.some((w) => Boolean(w.under))
+  return iso || wires.some((w) => Boolean(w.under))
 }
 
 function collect_riser_collisions(
   wires: readonly PlannedWire[],
   parts: readonly PlannedPart[],
-  extras: SceneAuditExtras | undefined,
+  iso: boolean,
 ): RiserCollisionAudit[] {
-  return should_audit_risers(wires, extras)
-    ? auditIsoRisers(wires, parts)
-    : []
+  return should_audit_risers(wires, iso) ? auditIsoRisers(wires, parts) : []
 }
 
 function collect_plan_wire_collisions(
   wires: readonly PlannedWire[],
   env: _AuditEnv,
+  iso: boolean,
   extras: SceneAuditExtras | undefined,
 ): WireCollisionAudit[] {
-  return skip_plan_wire_audit(extras) ? [] : audit_plan_wires(wires, env)
+  return skip_plan_wire_audit(iso, extras)
+    ? []
+    : audit_plan_wires(wires, env)
+}
+
+function is_iso_scene_audit(
+  parts: readonly PlannedPart[],
+  extras: SceneAuditExtras | undefined,
+): boolean {
+  return Boolean(extras?.iso) || parts.some((p) => Boolean(p.plane))
+}
+
+function collect_iso_wire_collisions(
+  wires: readonly PlannedWire[],
+  parts: readonly PlannedPart[],
+  iso: boolean,
+  origin: Point,
+): IsoWireCollisionAudit[] {
+  return iso ? auditIsoWires(wires, parts, origin) : []
+}
+
+function collect_annotation_collisions(
+  parts: readonly PlannedPart[],
+  groups: readonly PlannedPart[],
+  wires: readonly PlannedWire[],
+  extras: SceneAuditExtras | undefined,
+): AnnotationCollisionAudit[] {
+  return extras ? auditAnnotations(parts, groups, wires, extras) : []
+}
+
+function total_report_severity(
+  lists: readonly (readonly { readonly severity: number }[])[],
+): number {
+  let total = 0
+  for (const list of lists) total += sum_severities(list)
+  return total
+}
+
+function resolve_audit_origin(extras: SceneAuditExtras | undefined): Point {
+  return extras?.origin ?? [0, 0]
+}
+
+function build_scene_report(
+  collidingWires: readonly WireCollisionAudit[],
+  annotationCollisions: readonly AnnotationCollisionAudit[],
+  sequenceCollisions: readonly SequenceCollisionAudit[],
+  riserCollisions: readonly RiserCollisionAudit[],
+  partCollisions: readonly PartCollisionAudit[],
+  groupCollisions: readonly GroupCollisionAudit[],
+  textCollisions: readonly TextCollisionAudit[],
+  isoWireCollisions: readonly IsoWireCollisionAudit[],
+): SceneCollisionReport {
+  return {
+    totalSeverity: total_report_severity([
+      collidingWires,
+      annotationCollisions,
+      sequenceCollisions,
+      riserCollisions,
+      partCollisions,
+      groupCollisions,
+      textCollisions,
+      isoWireCollisions,
+    ]),
+    collidingWires,
+    annotationCollisions,
+    sequenceCollisions,
+    riserCollisions,
+    partCollisions,
+    groupCollisions,
+    textCollisions,
+    isoWireCollisions,
+  }
 }
 
 /**
- * Exhaustively audits all elements of a Lineform scene: orthogonal & smooth
- * plan wires and label pills, port pin labels, callout notes and
- * engineering dimensions, sequence message wires/pills against combined
- * fragment frames, and isometric vertical risers against projected part
- * text labels.
+ * Exhaustively audits all elements of a Lineform scene across all 12
+ * collision classes: plan & smooth wires/pills, pass-under safety, port pin
+ * labels, callout notes and dimensions, sequence wires/pills/frame chrome &
+ * borders, isometric vertical risers (text, peer collinearity, and
+ * footprint containment), non-riser isometric wires, part-vs-part overlaps
+ * (2D & 2.5D SAT), non-member part-vs-group borders, and text/icon
+ * overflow.
  */
 export function auditSceneCollisions(
   wires: readonly PlannedWire[],
@@ -795,34 +934,24 @@ export function auditSceneCollisions(
   extras?: SceneAuditExtras,
 ): SceneCollisionReport {
   const resolvedAnc = ancestors ?? infer_ancestors(parts, groups)
+  const iso = is_iso_scene_audit(parts, extras)
+  const origin = resolve_audit_origin(extras)
   const env = build_audit_env(
     parts,
     groups,
     resolvedAnc,
     extras?.portLabels,
   )
-  const collidingWires = collect_plan_wire_collisions(wires, env, extras)
-  const annotationCollisions = extras
-    ? auditAnnotations(parts, groups, wires, extras)
-    : []
-  const sequenceCollisions = auditSequenceCollisions(
-    wires,
-    parts,
-    extras?.frames,
+  return build_scene_report(
+    collect_plan_wire_collisions(wires, env, iso, extras),
+    collect_annotation_collisions(parts, groups, wires, extras),
+    auditSequenceCollisions(wires, parts, extras?.frames),
+    collect_riser_collisions(wires, parts, iso),
+    auditPartCollisions(parts, resolvedAnc, iso, origin),
+    auditGroupCollisions(parts, groups, resolvedAnc),
+    auditTextCollisions(parts),
+    collect_iso_wire_collisions(wires, parts, iso, origin),
   )
-  const riserCollisions = collect_riser_collisions(wires, parts, extras)
-  const totalSeverity =
-    sum_severities(collidingWires) +
-    sum_severities(annotationCollisions) +
-    sum_severities(sequenceCollisions) +
-    sum_severities(riserCollisions)
-  return {
-    totalSeverity,
-    collidingWires,
-    annotationCollisions,
-    sequenceCollisions,
-    riserCollisions,
-  }
 }
 
 function is_reroutable_resolved(resolved: ResolvedWire): boolean {
@@ -860,11 +989,14 @@ function with_rerouted_label(
   resolved: ResolvedWire,
   points: readonly Point[],
   labelAt: Point | undefined,
+  passUnder?: boolean,
 ): PlannedWire {
+  const { passUnder: _prevUnder, ...rest } = existing
   const base: PlannedWire = {
-    ...existing,
+    ...rest,
     points,
     d: roundedPath(points),
+    ...(passUnder ? { passUnder: true } : {}),
     ...rerouted_mid_fields(resolved, points),
   }
   return resolved.label && labelAt ? { ...base, labelAt } : base
@@ -971,7 +1103,13 @@ function try_reroute_slot(
       peers.otherPills,
       peers.otherSegments,
     )
-  return with_rerouted_label(existing, resolved, chosen.points, labelAt)
+  return with_rerouted_label(
+    existing,
+    resolved,
+    chosen.points,
+    labelAt,
+    chosen.passUnder,
+  )
 }
 
 function candidate_slots(audit: WireCollisionAudit): readonly number[] {
@@ -1082,7 +1220,13 @@ function try_nudge_trunk(
       peers.otherPills,
       peers.otherSegments,
     )
-    const next = with_rerouted_label(existing, resolved, pts, labelAt)
+    const next = with_rerouted_label(
+      existing,
+      resolved,
+      pts,
+      labelAt,
+      existing.passUnder,
+    )
     wires[wireIndex] = next
     const nextAudit = audit_single_wire(next, wireIndex, wires, env)
     if (nextAudit.severity < best.severity) {
