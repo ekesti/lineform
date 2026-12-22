@@ -50,15 +50,16 @@
     source,
     spec,
     title,
-    label,
+    caption,
     variant,
     theme,
     accent,
     customThemes,
     projection,
-    grid,
+    canvas,
     origin,
     seed,
+    styles,
     nodes,
     wires,
     dims,
@@ -86,15 +87,16 @@
         source,
         spec,
         title,
-        label,
+        caption,
         variant,
         theme,
         accent,
         customThemes,
         projection,
-        grid,
+        canvas,
         origin,
         seed,
+        styles,
         nodes,
         wires,
         dims,
@@ -149,7 +151,11 @@
 
   const snapshot = $derived(getInteractionSnapshot(interaction))
   const accessibleTitle = $derived(
-    compiled.scene.title ?? compiled.scene.label ?? label ?? title ?? '',
+    compiled.scene.title ??
+      compiled.scene.caption ??
+      caption ??
+      title ??
+      '',
   )
   const hasVisualContent = $derived(
     compiled.scene.parts.length > 0 ||

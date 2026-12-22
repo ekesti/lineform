@@ -146,16 +146,16 @@
           </div>
         </div>
 
-        {#if info.detail || info.note}
+        {#if info.detail || info.sub}
           <p class="lf-inspector-copy">
             {#if info.detail}
               <span>{info.detail}</span>
             {/if}
-            {#if info.detail && info.note}
+            {#if info.detail && info.sub}
               <span class="lf-inspector-dot" aria-hidden="true">·</span>
             {/if}
-            {#if info.note}
-              <span class="lf-inspector-note">{info.note}</span>
+            {#if info.sub}
+              <span class="lf-inspector-note">{info.sub}</span>
             {/if}
           </p>
         {/if}
@@ -176,6 +176,9 @@
                       : undefined}
                   >
                     <span class="lf-field-name">{field.name}</span>
+                    {#if field.badge}
+                      <span class="lf-field-badge">{field.badge}</span>
+                    {/if}
                     {#if field.type}
                       <span class="lf-field-meta">: {field.type}</span>
                     {:else if field.bits !== undefined}
@@ -509,6 +512,20 @@
 
   .lf-field-name {
     font-weight: 500;
+  }
+
+  .lf-field-badge {
+    margin-left: 0.25rem;
+    padding: 0 0.24rem;
+    border-radius: 2px;
+    background: color-mix(
+      in oklab,
+      var(--_chip-color, var(--_ink)) 14%,
+      var(--_paper)
+    );
+    color: var(--_chip-color, var(--_muted));
+    font-size: 0.6rem;
+    font-weight: 600;
   }
 
   .lf-field-meta {

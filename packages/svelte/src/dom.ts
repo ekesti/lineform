@@ -99,14 +99,15 @@ function build_inline_spec(props: LineformProps): LineformSpec {
     typeof props.variant === 'string' ? props.variant : undefined
   const fields = strip_undefined({
     title: props.title,
-    label: props.label,
+    caption: props.caption,
     variant,
     theme: props.theme,
     accent: props.accent,
     projection: props.projection,
-    grid: props.grid,
+    canvas: props.canvas,
     origin: props.origin,
     seed: props.seed,
+    styles: props.styles,
     wires: props.wires,
     dims: props.dims,
     notes: props.notes,
@@ -376,7 +377,7 @@ export function syncSvgClasses(
 }
 
 function has_inspector_text(info: InspectorInfo): boolean {
-  return Boolean(info.detail ?? info.note ?? info.href)
+  return Boolean(info.detail ?? info.sub ?? info.href)
 }
 
 function has_inspector_meta(info: InspectorInfo): boolean {

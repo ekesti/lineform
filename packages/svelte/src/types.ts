@@ -10,6 +10,7 @@ import type {
   Point,
   Projection,
   StepSpec,
+  StylePresetSpec,
   StyleVariantConfig,
   Variant,
   WireSpec,
@@ -74,15 +75,16 @@ export interface LineformProps {
   readonly source?: string
   readonly spec?: LineformSpec
   readonly title?: string
-  readonly label?: string
+  readonly caption?: string
   readonly variant?: Variant | StyleVariantConfig
   readonly theme?: string
   readonly accent?: ColorValue
   readonly customThemes?: Readonly<Record<string, LineformTheme>>
   readonly projection?: Projection
-  readonly grid?: Point
+  readonly canvas?: Point
   readonly origin?: Point
   readonly seed?: number
+  readonly styles?: readonly StylePresetSpec[]
   readonly nodes?: readonly NodeSpec[]
   readonly wires?: readonly WireSpec[]
   readonly dims?: readonly DimSpec[]
