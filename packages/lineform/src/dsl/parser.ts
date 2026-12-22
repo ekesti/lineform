@@ -1,18 +1,23 @@
 /**
- * Error-recovering recursive-descent parser for the Lineform DSL.
+ * Error-recovering recursive-descent parser for the Lineform v0.2.0 DSL.
  */
 
 import { findClosest } from '#src/analyze/levenshtein'
 import { setSubSpan } from '#src/analyze/spans'
 import { BUILTIN_THEME_SET, mergeSpans } from '#src/ir'
 import type {
-  LineformSpec,
+  Align,
+  ArrowKind,
   ColorValue,
   Diagnostic,
   DimSpec,
+  Fill,
+  GroupBorder,
+  Justify,
   LanePhaseSpec,
   LayerSpec,
   LayoutKind,
+  LineformSpec,
   MarkKind,
   MarkSpec,
   NodeSpec,
@@ -20,13 +25,18 @@ import type {
   NoteSpec,
   Point,
   Projection,
+  SequenceBranchSpec,
   SequenceFrameKind,
   SequenceFrameSpec,
+  SequenceItemSpec,
   ShapeKind,
   Span,
   StepSpec,
+  StylePresetSpec,
   Variant,
+  WireCurve,
   WireSpec,
+  WireStyle,
 } from '#src/ir'
 
 import { lexLineform } from './lexer'
@@ -36,9 +46,11 @@ import {
   asEnum,
   asNumber,
   asPoint,
+  asSpannedUseList,
   asString,
   asStringList,
   asTargetValue,
+  recordItemSubSpans,
   reportUnknownAttr,
 } from './parser-attrs'
 import {
@@ -55,15 +67,24 @@ import {
   parseShapeNode,
   parseWireChain,
 } from './parser-nodes'
+import type { BlockTarget } from './parser-nodes'
 import {
+  ALIGNS,
+  ARROW_KINDS,
   CONTAINER_KINDS,
+  FILLS,
+  GROUP_BORDERS,
+  JUSTIFIES,
   MARK_KINDS,
   NOTE_SIDES,
   PROJECTIONS,
   SEQUENCE_FRAME_KINDS,
   SHAPE_ALIASES,
   SHAPE_KINDS,
+  STYLE_FLAG_KEYS,
   VARIANTS,
+  WIRE_CURVES,
+  WIRE_STYLES,
 } from './tokens'
 
 /**
@@ -77,15 +98,16 @@ export interface ParseResult {
 
 interface _MutableLineform {
   title?: string
-  label?: string
+  caption?: string
   variant?: Variant
   theme?: string
   accent?: ColorValue
   projection?: Projection
-  grid?: Point
+  canvas?: Point
   origin?: Point
   seed?: number
   portLabels?: boolean
+  styles: StylePresetSpec[]
   nodes: NodeSpec[]
   wires: WireSpec[]
   dims: DimSpec[]
@@ -99,7 +121,14 @@ const ACCENT_FLAGS: ReadonlySet<string> = new Set(['accent'])
 const LAYER_FLAGS: ReadonlySet<string> = new Set(['visible'])
 const EMPTY_FLAGS: ReadonlySet<string> = new Set()
 
-const DIM_ATTRS = new Set(['label', 'offset', 'accent', 'color', 'layer'])
+const DIM_ATTRS = new Set([
+  'label',
+  'offset',
+  'accent',
+  'color',
+  'layer',
+  'use',
+])
 const PHASE_ATTRS = new Set([
   'label',
   'from',
@@ -107,6 +136,7 @@ const PHASE_ATTRS = new Set([
   'accent',
   'color',
   'layer',
+  'use',
 ])
 const NOTE_ATTRS = new Set(['at', 'side', 'dist', 'text', 'n', 'layer'])
 const MARK_ATTRS = new Set([
@@ -117,6 +147,7 @@ const MARK_ATTRS = new Set([
   'accent',
   'color',
   'layer',
+  'use',
 ])
 const STEP_ATTRS = new Set([
   'id',
@@ -138,366 +169,8 @@ function read_optional_string(cursor: ParserCursor): string | undefined {
   return cursor.at('string') ? cursor.advance().value : undefined
 }
 
-function parse_sequence_frame_body(
-  cursor: ParserCursor,
-  wires: WireSpec[],
-  frames: SequenceFrameSpec[],
-): Span {
-  const open = cursor.advance()
-  cursor.skipSeparators()
-  while (!cursor.at('rbrace') && !cursor.at('eof')) {
-    parse_sequence_frame_statement(cursor, wires, frames)
-    cursor.skipSeparators()
-  }
-  const close = cursor.match('rbrace')
-  if (!close) {
-    cursor.error('LF1015', "unclosed block: expected '}'", open.span)
-    return cursor.peek().span
-  }
-  return close.span
-}
-
-function parse_sequence_frame_statement(
-  cursor: ParserCursor,
-  wires: WireSpec[],
-  frames: SequenceFrameSpec[],
-): void {
-  if (isWireStart(cursor)) {
-    parseWireChain(cursor, wires)
-    return
-  }
-  if (try_parse_sequence_frame(cursor, frames)) return
-  const tok = cursor.peek()
-  cursor.error(
-    'LF1010',
-    `unexpected token '${tok.value || tok.kind}' inside sequence frame`,
-    tok.span,
-  )
-  cursor.syncToStmtEnd()
-}
-
-function parse_sequence_frame(
-  cursor: ParserCursor,
-  kind: SequenceFrameKind,
-  startSpan: Span,
-): SequenceFrameSpec {
-  const label = read_optional_string(cursor)
-  const wires: WireSpec[] = []
-  const nested: SequenceFrameSpec[] = []
-  let endSpan = cursor.prevSpan(startSpan)
-  if (cursor.at('lbrace')) {
-    endSpan = parse_sequence_frame_body(cursor, wires, nested)
-  } else {
-    cursor.error(
-      'LF1011',
-      `expected '{' after '${kind}' frame`,
-      cursor.peek().span,
-    )
-  }
-  return {
-    kind,
-    ...(label !== undefined ? { label } : {}),
-    ...(wires.length > 0 ? { wires } : {}),
-    ...(nested.length > 0 ? { frames: nested } : {}),
-    span: mergeSpans(startSpan, endSpan),
-  }
-}
-
-function try_parse_sequence_frame(
-  cursor: ParserCursor,
-  frames: SequenceFrameSpec[] | undefined,
-): boolean {
-  if (!frames) return false
-  const tok = cursor.peek()
-  if (
-    tok.kind !== 'ident' ||
-    !SEQUENCE_FRAME_KINDS.has(tok.value as SequenceFrameKind)
-  ) {
-    return false
-  }
-  cursor.advance()
-  frames.push(
-    parse_sequence_frame(cursor, tok.value as SequenceFrameKind, tok.span),
-  )
-  return true
-}
-
-interface _MutableLanePhase {
-  label?: string
-  from?: number
-  to?: number
-  accent?: boolean
-  color?: ColorValue
-  layer?: string
-  span?: Span
-}
-
-type _PhaseAttrHandler = (
-  cursor: ParserCursor,
-  phase: _MutableLanePhase,
-  attr: ParsedAttr,
-) => void
-
-const PHASE_HANDLERS: Readonly<Record<string, _PhaseAttrHandler>> = {
-  from: (c, p, a) => {
-    p.from = asNumber(c, a.value, a.rawKey)
-  },
-  to: (c, p, a) => {
-    p.to = asNumber(c, a.value, a.rawKey)
-  },
-  label: (c, p, a) => {
-    p.label = asString(c, a.value, a.rawKey)
-  },
-  accent: (c, p, a) => {
-    p.accent = asBoolean(c, a.value, a.rawKey)
-  },
-  color: (c, p, a) => {
-    const v = asColor(c, a.value)
-    if (v !== undefined) {
-      p.color = v
-      setSubSpan(p, 'color', a.value.span)
-    }
-  },
-  layer: (c, p, a) => {
-    const v = asString(c, a.value, a.rawKey)
-    if (v) {
-      p.layer = v
-      setSubSpan(p, 'layer', a.value.span)
-    }
-  },
-}
-
-function apply_phase_attr(
-  cursor: ParserCursor,
-  phase: _MutableLanePhase,
-  attr: ParsedAttr,
-): void {
-  const handler = PHASE_HANDLERS[attr.key]
-  if (handler) handler(cursor, phase, attr)
-  else reportUnknownAttr(cursor, attr, PHASE_ATTRS, 'phase')
-}
-
-function build_lane_phase(
-  cursor: ParserCursor,
-  startSpan: Span,
-): LanePhaseSpec | undefined {
-  const { text, attrs } = parse_inline_text_and_attrs(cursor, ACCENT_FLAGS)
-  const phase: _MutableLanePhase = text !== undefined ? { label: text } : {}
-  for (const attr of attrs) apply_phase_attr(cursor, phase, attr)
-  const span = mergeSpans(startSpan, cursor.prevSpan(startSpan))
-  if (phase.from === undefined || phase.to === undefined) {
-    cursor.error(
-      'LF1011',
-      "phase requires both 'from' and 'to' domain coordinates",
-      span,
-      'example: phase "8.3 ms" from=0 to=4 accent',
-    )
-    return undefined
-  }
-  phase.span = span
-  return phase as LanePhaseSpec
-}
-
-function try_parse_lane_phase(
-  cursor: ParserCursor,
-  phases: LanePhaseSpec[] | undefined,
-): boolean {
-  if (!phases) return false
-  const tok = cursor.peek()
-  if (tok.kind !== 'ident' || tok.value !== 'phase') return false
-  cursor.advance()
-  const parsed = build_lane_phase(cursor, tok.span)
-  if (parsed) phases.push(parsed)
-  return true
-}
-
-function parse_block_body(
-  cursor: ParserCursor,
-  nodes: NodeSpec[],
-  wires: WireSpec[],
-  platePrefix?: string,
-  frames?: SequenceFrameSpec[],
-  phases?: LanePhaseSpec[],
-): Span {
-  const open = cursor.advance()
-  cursor.skipSeparators()
-  while (!cursor.at('rbrace') && !cursor.at('eof')) {
-    parse_member_statement(
-      cursor,
-      nodes,
-      wires,
-      platePrefix,
-      frames,
-      phases,
-    )
-    cursor.skipSeparators()
-  }
-  const close = cursor.match('rbrace')
-  if (!close) {
-    cursor.error('LF1015', "unclosed block: expected '}'", open.span)
-    return cursor.peek().span
-  }
-  return close.span
-}
-
-function parse_node_by_kind(
-  cursor: ParserCursor,
-  kind: string,
-  startSpan: Span,
-  prefixId: Spanned<string> | undefined,
-  nodes: NodeSpec[],
-  wires: WireSpec[],
-): boolean {
-  if (CONTAINER_KINDS.has(kind as LayoutKind)) {
-    nodes.push(
-      parseContainerNode(
-        cursor,
-        kind as LayoutKind,
-        startSpan,
-        prefixId,
-        parse_block_body,
-      ),
-    )
-    return true
-  }
-  if (SHAPE_KINDS.has(kind as ShapeKind)) {
-    nodes.push(
-      parseShapeNode(
-        cursor,
-        kind as ShapeKind,
-        startSpan,
-        prefixId,
-        parse_block_body,
-        wires,
-      ),
-    )
-    return true
-  }
-  const alias = SHAPE_ALIASES[kind]
-  if (alias) {
-    nodes.push(
-      parseShapeNode(
-        cursor,
-        alias.shape,
-        startSpan,
-        prefixId,
-        parse_block_body,
-        wires,
-        alias.state,
-      ),
-    )
-    return true
-  }
-  return false
-}
-
-function parse_named_node(
-  cursor: ParserCursor,
-  nodes: NodeSpec[],
-  wires: WireSpec[],
-): void {
-  const idTok = cursor.advance()
-  cursor.advance() // ':'
-  const kindTok = cursor.peek()
-  const prefixId: Spanned<string> = { value: idTok.value, span: idTok.span }
-
-  if (kindTok.kind === 'ident' && ALL_NODE_KINDS.has(kindTok.value)) {
-    cursor.advance()
-    parse_node_by_kind(
-      cursor,
-      kindTok.value,
-      idTok.span,
-      prefixId,
-      nodes,
-      wires,
-    )
-    return
-  }
-  report_invalid_kind(cursor, kindTok.value, kindTok.span)
-  cursor.syncToStmtEnd()
-}
-
-function report_invalid_kind(
-  cursor: ParserCursor,
-  raw: string,
-  span: Span,
-): void {
-  const suggestion = raw ? findClosest(raw, ALL_NODE_KINDS) : undefined
-  const hint = suggestion
-    ? `did you mean '${suggestion}'?`
-    : 'expected a shape or container kind after ":"'
-  const fix = suggestion
-    ? {
-        message: `replace '${raw}' with '${suggestion}'`,
-        span,
-        replacement: suggestion,
-      }
-    : undefined
-  cursor.error('LF1010', `unknown node kind '${raw}'`, span, hint, fix)
-}
-
-function try_parse_keyword_node(
-  cursor: ParserCursor,
-  nodes: NodeSpec[],
-  wires: WireSpec[],
-): boolean {
-  const tok = cursor.peek()
-  if (tok.kind !== 'ident' || !ALL_NODE_KINDS.has(tok.value)) return false
-  cursor.advance()
-  return parse_node_by_kind(
-    cursor,
-    tok.value,
-    tok.span,
-    undefined,
-    nodes,
-    wires,
-  )
-}
-
 function is_named_node_start(cursor: ParserCursor): boolean {
   return cursor.at('ident') && cursor.peek(1).kind === 'colon'
-}
-
-function try_parse_member_node_or_frame(
-  cursor: ParserCursor,
-  nodes: NodeSpec[],
-  wires: WireSpec[],
-  frames?: SequenceFrameSpec[],
-  phases?: LanePhaseSpec[],
-): boolean {
-  if (try_parse_sequence_frame(cursor, frames)) return true
-  if (try_parse_lane_phase(cursor, phases)) return true
-  return try_parse_keyword_node(cursor, nodes, wires)
-}
-
-function parse_member_statement(
-  cursor: ParserCursor,
-  nodes: NodeSpec[],
-  wires: WireSpec[],
-  platePrefix?: string,
-  frames?: SequenceFrameSpec[],
-  phases?: LanePhaseSpec[],
-): void {
-  if (isWireStart(cursor)) {
-    parseWireChain(cursor, wires, platePrefix)
-    return
-  }
-  if (is_named_node_start(cursor)) {
-    parse_named_node(cursor, nodes, wires)
-    return
-  }
-  if (
-    try_parse_member_node_or_frame(cursor, nodes, wires, frames, phases)
-  ) {
-    return
-  }
-  const tok = cursor.peek()
-  cursor.error(
-    'LF1010',
-    `unexpected token '${tok.value || tok.kind}' inside block`,
-    tok.span,
-  )
-  cursor.syncToStmtEnd()
 }
 
 function parse_inline_text_and_attrs(
@@ -516,63 +189,9 @@ function parse_inline_text_and_attrs(
   return { text: postText, attrs: [...preAttrs, ...postAttrs] }
 }
 
-function parse_dim_stmt(cursor: ParserCursor, lf: _MutableLineform): void {
-  const kw = cursor.advance()
-  const from = parseTarget(cursor)
-  if (!from || !cursor.match('range')) {
-    cursor.error(
-      'LF1011',
-      "expected 'dim <from> .. <to>'",
-      mergeSpans(kw.span, cursor.peek().span),
-      'example: dim a.w .. b.e "12u" [offset=-1.5]',
-    )
-    cursor.syncToStmtEnd()
-    return
-  }
-  const to = parseTarget(cursor)
-  if (!to) {
-    cursor.error('LF1011', "expected target after '..'", cursor.peek().span)
-    cursor.syncToStmtEnd()
-    return
-  }
-  const { text: label, attrs } = parse_inline_text_and_attrs(
-    cursor,
-    ACCENT_FLAGS,
-  )
-  const dim = build_dim_spec(cursor, from, to, label, attrs, kw.span)
-  lf.dims.push(dim)
-}
-
-function build_dim_spec(
-  cursor: ParserCursor,
-  from: Spanned<string | Point>,
-  to: Spanned<string | Point>,
-  inlineLabel: string | undefined,
-  attrs: readonly ParsedAttr[],
-  startSpan: Span,
-): DimSpec {
-  const dim: {
-    from: string | Point
-    to: string | Point
-    label?: string
-    offset?: number
-    accent?: boolean
-    layer?: string
-    span?: Span
-  } = {
-    from: from.value,
-    to: to.value,
-    ...(inlineLabel !== undefined ? { label: inlineLabel } : {}),
-    span: mergeSpans(startSpan, to.span),
-  }
-  setSubSpan(dim, 'from', from.span)
-  setSubSpan(dim, 'to', to.span)
-
-  for (const attr of attrs) {
-    apply_dim_attr(cursor, dim, attr)
-  }
-  return dim
-}
+/* -------------------------------------------------------------------------- */
+/* Scoped annotations: dim, note, mark                                        */
+/* -------------------------------------------------------------------------- */
 
 interface _MutableDim {
   from: string | Point
@@ -582,6 +201,7 @@ interface _MutableDim {
   accent?: boolean
   color?: ColorValue
   layer?: string
+  use?: readonly string[]
   span?: Span
 }
 
@@ -611,29 +231,65 @@ const DIM_HANDLERS: Readonly<
       setSubSpan(d, 'layer', a.value.span)
     }
   },
+  use: (c, d, a) => {
+    const items = asSpannedUseList(c, a.value)
+    if (items) {
+      d.use = recordItemSubSpans('use', items, (k, sp) => {
+        setSubSpan(d, k, sp)
+      })
+      setSubSpan(d, 'use', a.value.span)
+    }
+  },
 }
 
-function apply_dim_attr(
+function build_dim_spec(
   cursor: ParserCursor,
-  dim: _MutableDim,
-  attr: ParsedAttr,
-): void {
-  const handler = DIM_HANDLERS[attr.key]
-  if (handler) handler(cursor, dim, attr)
-  else reportUnknownAttr(cursor, attr, DIM_ATTRS, 'dim')
+  from: Spanned<string | Point>,
+  to: Spanned<string | Point>,
+  inlineLabel: string | undefined,
+  attrs: readonly ParsedAttr[],
+  startSpan: Span,
+): DimSpec {
+  const dim: _MutableDim = {
+    from: from.value,
+    to: to.value,
+    ...(inlineLabel !== undefined ? { label: inlineLabel } : {}),
+    span: mergeSpans(startSpan, cursor.prevSpan(to.span)),
+  }
+  setSubSpan(dim, 'from', from.span)
+  setSubSpan(dim, 'to', to.span)
+  for (const attr of attrs) {
+    const handler = DIM_HANDLERS[attr.key]
+    if (handler) handler(cursor, dim, attr)
+    else reportUnknownAttr(cursor, attr, DIM_ATTRS, 'dim')
+  }
+  return dim
 }
 
-function parse_note_stmt(cursor: ParserCursor, lf: _MutableLineform): void {
+function parse_dim_stmt(cursor: ParserCursor, dims: DimSpec[]): void {
   const kw = cursor.advance()
-  const target = parseTarget(cursor)
-  if (!target) {
-    cursor.error('LF1011', 'expected target after note', kw.span)
+  const from = parseTarget(cursor)
+  if (!from || !cursor.match('range')) {
+    cursor.error(
+      'LF1011',
+      "expected 'dim <from> .. <to>'",
+      mergeSpans(kw.span, cursor.peek().span),
+      'example: dim a::w .. b::e "12u" offset=-1.5',
+    )
     cursor.syncToStmtEnd()
     return
   }
-  const { text, attrs } = parse_inline_text_and_attrs(cursor, EMPTY_FLAGS)
-  const note = build_note_spec(cursor, target, text, attrs, kw.span)
-  if (note) lf.notes.push(note)
+  const to = parseTarget(cursor)
+  if (!to) {
+    cursor.error('LF1011', "expected target after '..'", cursor.peek().span)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const { text: label, attrs } = parse_inline_text_and_attrs(
+    cursor,
+    ACCENT_FLAGS,
+  )
+  dims.push(build_dim_spec(cursor, from, to, label, attrs, kw.span))
 }
 
 interface _MutableNote {
@@ -688,7 +344,7 @@ function build_note_spec(
   const note: _MutableNote = {
     to: target.value,
     text: inlineText ?? '',
-    span: mergeSpans(startSpan, target.span),
+    span: mergeSpans(startSpan, cursor.prevSpan(target.span)),
   }
   setSubSpan(note, 'to', target.span)
   for (const attr of attrs) {
@@ -703,6 +359,22 @@ function build_note_spec(
   return note
 }
 
+function parse_note_stmt(
+  cursor: ParserCursor,
+  emit: (note: NoteSpec) => void,
+): void {
+  const kw = cursor.advance()
+  const target = parseTarget(cursor)
+  if (!target) {
+    cursor.error('LF1011', 'expected target after note', kw.span)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const { text, attrs } = parse_inline_text_and_attrs(cursor, EMPTY_FLAGS)
+  const note = build_note_spec(cursor, target, text, attrs, kw.span)
+  if (note) emit(note)
+}
+
 interface _MutableMark {
   kind: MarkKind
   at: string | Point
@@ -713,6 +385,7 @@ interface _MutableMark {
   accent?: boolean
   color?: ColorValue
   layer?: string
+  use?: readonly string[]
   span?: Span
 }
 
@@ -752,6 +425,15 @@ const MARK_HANDLERS: Readonly<
       setSubSpan(m, 'layer', a.value.span)
     }
   },
+  use: (c, m, a) => {
+    const items = asSpannedUseList(c, a.value)
+    if (items) {
+      m.use = recordItemSubSpans('use', items, (k, sp) => {
+        setSubSpan(m, k, sp)
+      })
+      setSubSpan(m, 'use', a.value.span)
+    }
+  },
 }
 
 function read_mark_kind(cursor: ParserCursor): MarkKind | undefined {
@@ -773,7 +455,7 @@ function read_mark_kind(cursor: ParserCursor): MarkKind | undefined {
   )
 }
 
-function parse_mark_stmt(cursor: ParserCursor, lf: _MutableLineform): void {
+function parse_mark_stmt(cursor: ParserCursor, marks: MarkSpec[]): void {
   const kw = cursor.advance()
   const kind = read_mark_kind(cursor)
   if (!kind) {
@@ -797,8 +479,518 @@ function parse_mark_stmt(cursor: ParserCursor, lf: _MutableLineform): void {
     if (handler) handler(cursor, mark, attr)
     else reportUnknownAttr(cursor, attr, MARK_ATTRS, 'mark')
   }
-  lf.marks.push(mark)
+  mark.span = mergeSpans(kw.span, cursor.prevSpan(at.span))
+  marks.push(mark)
 }
+
+/* -------------------------------------------------------------------------- */
+/* Sequence frames (`alt ... else ...`, `loop`, `opt`) & lanes `phase`        */
+/* -------------------------------------------------------------------------- */
+
+function try_parse_sequence_frame_item(
+  cursor: ParserCursor,
+  items: SequenceItemSpec[],
+): boolean {
+  if (isWireStart(cursor)) {
+    parseWireChain(cursor, (wire) => {
+      items.push({ itemType: 'wire', wire })
+    })
+    return true
+  }
+  if (cursor.atIdent('note') && !is_named_node_start(cursor)) {
+    parse_note_stmt(cursor, (note) => {
+      items.push({ itemType: 'note', note })
+    })
+    return true
+  }
+  return try_parse_sequence_frame(cursor, items)
+}
+
+function parse_sequence_frame_statement(
+  cursor: ParserCursor,
+  items: SequenceItemSpec[],
+): void {
+  if (try_parse_sequence_frame_item(cursor, items)) return
+  const tok = cursor.peek()
+  cursor.error(
+    'LF1010',
+    `unexpected token '${tok.value || tok.kind}' inside sequence frame`,
+    tok.span,
+  )
+  cursor.syncToStmtEnd()
+}
+
+function parse_sequence_frame_body(cursor: ParserCursor): {
+  readonly items: SequenceItemSpec[]
+  readonly endSpan: Span
+} {
+  const open = cursor.advance()
+  const items: SequenceItemSpec[] = []
+  cursor.skipSeparators()
+  while (!cursor.at('rbrace') && !cursor.at('eof')) {
+    const before = cursor.pos
+    parse_sequence_frame_statement(cursor, items)
+    if (cursor.pos === before) cursor.syncToStmtEnd()
+    cursor.skipSeparators()
+  }
+  const close = cursor.match('rbrace')
+  if (!close) {
+    cursor.error('LF1015', "unclosed block: expected '}'", open.span)
+    return { items, endSpan: cursor.peek().span }
+  }
+  return { items, endSpan: close.span }
+}
+
+function peek_else_after_newlines(cursor: ParserCursor): number {
+  let offset = 0
+  while (cursor.peek(offset).kind === 'newline') {
+    offset += 1
+  }
+  const tok = cursor.peek(offset)
+  return tok.kind === 'ident' && tok.value === 'else' ? offset : -1
+}
+
+function parse_frame_block_or_error(
+  cursor: ParserCursor,
+  keyword: string,
+  fallbackSpan: Span,
+): { readonly items: SequenceItemSpec[]; readonly endSpan: Span } {
+  if (cursor.at('lbrace')) return parse_sequence_frame_body(cursor)
+  cursor.error(
+    'LF1011',
+    `expected '{' after '${keyword}'`,
+    cursor.peek().span,
+  )
+  return { items: [], endSpan: fallbackSpan }
+}
+
+function parse_else_branches(
+  cursor: ParserCursor,
+  firstBranch: SequenceBranchSpec,
+): {
+  readonly branches: readonly SequenceBranchSpec[]
+  readonly endSpan: Span
+} {
+  const branches: SequenceBranchSpec[] = [firstBranch]
+  let endSpan = firstBranch.span!
+  while (true) {
+    const offset = peek_else_after_newlines(cursor)
+    if (offset === -1) break
+    for (let i = 0; i < offset; i += 1) cursor.advance()
+    const elseTok = cursor.advance()
+    const elseLabel = read_optional_string(cursor)
+    const { items, endSpan: bodyEnd } = parse_frame_block_or_error(
+      cursor,
+      'else',
+      elseTok.span,
+    )
+    branches.push({
+      ...(elseLabel !== undefined ? { label: elseLabel } : {}),
+      items,
+      span: mergeSpans(elseTok.span, bodyEnd),
+    })
+    endSpan = bodyEnd
+  }
+  return { branches, endSpan }
+}
+
+function build_alt_with_else(
+  cursor: ParserCursor,
+  label: string | undefined,
+  items: readonly SequenceItemSpec[],
+  startSpan: Span,
+  firstSpan: Span,
+): SequenceFrameSpec {
+  const firstBranch: SequenceBranchSpec = {
+    ...(label !== undefined ? { label } : {}),
+    items,
+    span: firstSpan,
+  }
+  const { branches, endSpan } = parse_else_branches(cursor, firstBranch)
+  return {
+    kind: 'alt',
+    ...(label !== undefined ? { label } : {}),
+    branches,
+    span: mergeSpans(startSpan, endSpan),
+  }
+}
+
+function parse_sequence_frame(
+  cursor: ParserCursor,
+  kind: SequenceFrameKind,
+  startSpan: Span,
+): SequenceFrameSpec {
+  const label = read_optional_string(cursor)
+  const body = parse_frame_block_or_error(cursor, kind, startSpan)
+  const firstSpan = mergeSpans(startSpan, body.endSpan)
+
+  if (kind === 'alt' && peek_else_after_newlines(cursor) !== -1) {
+    return build_alt_with_else(
+      cursor,
+      label,
+      body.items,
+      startSpan,
+      firstSpan,
+    )
+  }
+
+  return {
+    kind,
+    ...(label !== undefined ? { label } : {}),
+    items: body.items,
+    span: firstSpan,
+  }
+}
+
+function try_parse_sequence_frame(
+  cursor: ParserCursor,
+  items: SequenceItemSpec[] | undefined,
+): boolean {
+  if (!items) return false
+  const tok = cursor.peek()
+  if (tok.kind !== 'ident') return false
+  if (tok.value === 'else') {
+    cursor.advance()
+    cursor.error(
+      'LF1010',
+      "'else' must immediately follow an 'alt' block",
+      tok.span,
+      'example: alt "hit" { ... } else "miss" { ... }',
+    )
+    cursor.syncToStmtEnd()
+    return true
+  }
+  if (!SEQUENCE_FRAME_KINDS.has(tok.value as SequenceFrameKind)) {
+    return false
+  }
+  cursor.advance()
+  const frame = parse_sequence_frame(
+    cursor,
+    tok.value as SequenceFrameKind,
+    tok.span,
+  )
+  items.push({ itemType: 'frame', frame })
+  return true
+}
+
+interface _MutableLanePhase {
+  label?: string
+  from?: number
+  to?: number
+  accent?: boolean
+  color?: ColorValue
+  layer?: string
+  use?: readonly string[]
+  span?: Span
+}
+
+type _PhaseAttrHandler = (
+  cursor: ParserCursor,
+  phase: _MutableLanePhase,
+  attr: ParsedAttr,
+) => void
+
+const PHASE_HANDLERS: Readonly<Record<string, _PhaseAttrHandler>> = {
+  from: (c, p, a) => {
+    p.from = asNumber(c, a.value, a.rawKey)
+  },
+  to: (c, p, a) => {
+    p.to = asNumber(c, a.value, a.rawKey)
+  },
+  label: (c, p, a) => {
+    p.label = asString(c, a.value, a.rawKey)
+  },
+  accent: (c, p, a) => {
+    p.accent = asBoolean(c, a.value, a.rawKey)
+  },
+  color: (c, p, a) => {
+    const v = asColor(c, a.value)
+    if (v !== undefined) {
+      p.color = v
+      setSubSpan(p, 'color', a.value.span)
+    }
+  },
+  layer: (c, p, a) => {
+    const v = asString(c, a.value, a.rawKey)
+    if (v) {
+      p.layer = v
+      setSubSpan(p, 'layer', a.value.span)
+    }
+  },
+  use: (c, p, a) => {
+    const items = asSpannedUseList(c, a.value)
+    if (items) {
+      p.use = recordItemSubSpans('use', items, (k, sp) => {
+        setSubSpan(p, k, sp)
+      })
+      setSubSpan(p, 'use', a.value.span)
+    }
+  },
+}
+
+function apply_phase_attrs(
+  cursor: ParserCursor,
+  phase: _MutableLanePhase,
+  attrs: readonly ParsedAttr[],
+): void {
+  for (const attr of attrs) {
+    const handler = PHASE_HANDLERS[attr.key]
+    if (handler) handler(cursor, phase, attr)
+    else reportUnknownAttr(cursor, attr, PHASE_ATTRS, 'phase')
+  }
+}
+
+function build_lane_phase(
+  cursor: ParserCursor,
+  startSpan: Span,
+): LanePhaseSpec | undefined {
+  const { text, attrs } = parse_inline_text_and_attrs(cursor, ACCENT_FLAGS)
+  const phase: _MutableLanePhase = text !== undefined ? { label: text } : {}
+  apply_phase_attrs(cursor, phase, attrs)
+  const span = mergeSpans(startSpan, cursor.prevSpan(startSpan))
+  if (phase.from === undefined || phase.to === undefined) {
+    cursor.error(
+      'LF1011',
+      "phase requires both 'from' and 'to' domain coordinates",
+      span,
+      'example: phase "8.3 ms" from=0 to=4 accent',
+    )
+    return undefined
+  }
+  phase.span = span
+  return phase as LanePhaseSpec
+}
+
+function try_parse_lane_phase(
+  cursor: ParserCursor,
+  phases: LanePhaseSpec[] | undefined,
+): boolean {
+  if (!phases) return false
+  const tok = cursor.peek()
+  if (tok.kind !== 'ident' || tok.value !== 'phase') return false
+  cursor.advance()
+  const parsed = build_lane_phase(cursor, tok.span)
+  if (parsed) phases.push(parsed)
+  return true
+}
+
+/* -------------------------------------------------------------------------- */
+/* Block body & node dispatch                                                 */
+/* -------------------------------------------------------------------------- */
+
+function parse_block_body(cursor: ParserCursor, target: BlockTarget): Span {
+  const open = cursor.advance()
+  cursor.skipSeparators()
+  while (!cursor.at('rbrace') && !cursor.at('eof')) {
+    const before = cursor.pos
+    parse_member_statement(cursor, target)
+    if (cursor.pos === before) cursor.syncToStmtEnd()
+    cursor.skipSeparators()
+  }
+  const close = cursor.match('rbrace')
+  if (!close) {
+    cursor.error('LF1015', "unclosed block: expected '}'", open.span)
+    return cursor.peek().span
+  }
+  return close.span
+}
+
+function parse_node_by_kind(
+  cursor: ParserCursor,
+  kind: string,
+  startSpan: Span,
+  kindSpan: Span,
+  prefixId: Spanned<string> | undefined,
+  nodes: NodeSpec[],
+): boolean {
+  if (CONTAINER_KINDS.has(kind as LayoutKind)) {
+    nodes.push(
+      parseContainerNode(
+        cursor,
+        kind as LayoutKind,
+        startSpan,
+        kindSpan,
+        prefixId,
+        parse_block_body,
+      ),
+    )
+    return true
+  }
+  if (SHAPE_KINDS.has(kind as ShapeKind)) {
+    nodes.push(
+      parseShapeNode(
+        cursor,
+        kind as ShapeKind,
+        startSpan,
+        kindSpan,
+        prefixId,
+        parse_block_body,
+      ),
+    )
+    return true
+  }
+  const alias = SHAPE_ALIASES[kind]
+  if (alias) {
+    nodes.push(
+      parseShapeNode(
+        cursor,
+        alias.shape,
+        startSpan,
+        kindSpan,
+        prefixId,
+        parse_block_body,
+        alias.state,
+        kind,
+      ),
+    )
+    return true
+  }
+  return false
+}
+
+function report_invalid_kind(
+  cursor: ParserCursor,
+  raw: string,
+  span: Span,
+): void {
+  const suggestion =
+    raw === 'participant'
+      ? 'box'
+      : raw
+        ? findClosest(raw, ALL_NODE_KINDS)
+        : undefined
+  const hint = suggestion
+    ? `did you mean '${suggestion}'?`
+    : 'expected a shape or container kind after ":"'
+  const fix = suggestion
+    ? {
+        message: `replace '${raw}' with '${suggestion}'`,
+        span,
+        replacement: suggestion,
+      }
+    : undefined
+  cursor.error('LF1010', `unknown node kind '${raw}'`, span, hint, fix)
+}
+
+function parse_named_node(cursor: ParserCursor, nodes: NodeSpec[]): void {
+  const idTok = cursor.advance()
+  cursor.advance() // ':'
+  const kindTok = cursor.peek()
+  const prefixId: Spanned<string> = { value: idTok.value, span: idTok.span }
+
+  if (kindTok.kind === 'ident' && ALL_NODE_KINDS.has(kindTok.value)) {
+    cursor.advance()
+    parse_node_by_kind(
+      cursor,
+      kindTok.value,
+      idTok.span,
+      kindTok.span,
+      prefixId,
+      nodes,
+    )
+    return
+  }
+  report_invalid_kind(cursor, kindTok.value, kindTok.span)
+  cursor.syncToStmtEnd()
+}
+
+function try_parse_keyword_node(
+  cursor: ParserCursor,
+  nodes: NodeSpec[],
+): boolean {
+  const tok = cursor.peek()
+  if (tok.kind !== 'ident' || !ALL_NODE_KINDS.has(tok.value)) return false
+  cursor.advance()
+  return parse_node_by_kind(
+    cursor,
+    tok.value,
+    tok.span,
+    tok.span,
+    undefined,
+    nodes,
+  )
+}
+
+function try_parse_scoped_annotation(
+  cursor: ParserCursor,
+  target: BlockTarget,
+): boolean {
+  if (cursor.atIdent('dim')) {
+    parse_dim_stmt(cursor, target.dims)
+    return true
+  }
+  if (cursor.atIdent('note')) {
+    parse_note_stmt(cursor, (note) => {
+      if (target.items) target.items.push({ itemType: 'note', note })
+      else target.notes.push(note)
+    })
+    return true
+  }
+  if (cursor.atIdent('mark')) {
+    parse_mark_stmt(cursor, target.marks)
+    return true
+  }
+  return false
+}
+
+function emit_block_wire(target: BlockTarget, wire: WireSpec): void {
+  if (target.items) target.items.push({ itemType: 'wire', wire })
+  else target.wires.push(wire)
+}
+
+function try_parse_member_body(
+  cursor: ParserCursor,
+  target: BlockTarget,
+): boolean {
+  if (try_parse_scoped_annotation(cursor, target)) return true
+  if (try_parse_sequence_frame(cursor, target.items)) return true
+  if (try_parse_lane_phase(cursor, target.phases)) return true
+  return try_parse_keyword_node(cursor, target.nodes)
+}
+
+function try_parse_member_primary(
+  cursor: ParserCursor,
+  target: BlockTarget,
+): boolean {
+  if (isWireStart(cursor)) {
+    parseWireChain(cursor, (wire) => {
+      emit_block_wire(target, wire)
+    })
+    return true
+  }
+  if (is_named_node_start(cursor)) {
+    parse_named_node(cursor, target.nodes)
+    return true
+  }
+  return try_parse_member_body(cursor, target)
+}
+
+function parse_member_statement(
+  cursor: ParserCursor,
+  target: BlockTarget,
+): void {
+  if (cursor.at('at')) {
+    cursor.error(
+      'LF1010',
+      "directives starting with '@' are only allowed at top level",
+      cursor.peek().span,
+    )
+    cursor.syncToStmtEnd()
+    return
+  }
+  if (try_parse_member_primary(cursor, target)) return
+  const tok = cursor.peek()
+  cursor.error(
+    'LF1010',
+    `unexpected token '${tok.value || tok.kind}' inside block`,
+    tok.span,
+  )
+  cursor.syncToStmtEnd()
+}
+
+/* -------------------------------------------------------------------------- */
+/* Top-level `@` directives: @step, @layer, @style, scalar directives         */
+/* -------------------------------------------------------------------------- */
 
 interface _MutableStep {
   id?: string
@@ -840,6 +1032,22 @@ function read_optional_step_id(cursor: ParserCursor): string | undefined {
   return undefined
 }
 
+function check_removed_step_caption(cursor: ParserCursor): void {
+  if (!cursor.at('string')) return
+  const tok = cursor.advance()
+  cursor.error(
+    'LF1010',
+    'positional caption on \'@step\' was removed; use caption="..."',
+    tok.span,
+    `write caption=${JSON.stringify(tok.value)}`,
+    {
+      message: "rewrite as 'caption=...'",
+      span: tok.span,
+      replacement: `caption=${JSON.stringify(tok.value)}`,
+    },
+  )
+}
+
 function apply_step_attrs(
   cursor: ParserCursor,
   step: _MutableStep,
@@ -848,66 +1056,30 @@ function apply_step_attrs(
   for (const attr of attrs) {
     const handler = STEP_HANDLERS[attr.key]
     if (handler) handler(cursor, step, attr)
-    else reportUnknownAttr(cursor, attr, STEP_ATTRS, 'step')
+    else reportUnknownAttr(cursor, attr, STEP_ATTRS, '@step')
   }
 }
 
-function finalize_step(
+function parse_step_directive(
   cursor: ParserCursor,
-  step: _MutableStep,
-  attrs: readonly ParsedAttr[],
-  kwSpan: Span,
+  startSpan: Span,
   lf: _MutableLineform,
 ): void {
-  apply_step_attrs(cursor, step, attrs)
-  if (!step.title) {
-    cursor.error('LF1011', 'step requires a title string', kwSpan)
-    return
-  }
-  lf.steps.push(step)
-}
-
-function parse_step_stmt(cursor: ParserCursor, lf: _MutableLineform): void {
-  const kw = cursor.advance()
   const id = read_optional_step_id(cursor)
   const titleTok = cursor.match('string')
   const attrs = parseAttrs(cursor, EMPTY_FLAGS)
-  const trailingCaption = read_optional_string(cursor)
+  check_removed_step_caption(cursor)
   const step: _MutableStep = {
     title: titleTok?.value ?? '',
-    span: mergeSpans(kw.span, cursor.prevSpan(kw.span)),
+    ...(id !== undefined ? { id } : {}),
+    span: mergeSpans(startSpan, cursor.prevSpan(startSpan)),
   }
-  if (id !== undefined) step.id = id
-  if (trailingCaption !== undefined) step.caption = trailingCaption
-  finalize_step(cursor, step, attrs, kw.span, lf)
-}
-
-function parse_layer_stmt(
-  cursor: ParserCursor,
-  lf: _MutableLineform,
-): void {
-  const kw = cursor.advance()
-  const idTok =
-    cursor.at('ident') || cursor.at('string') ? cursor.advance() : undefined
-  if (!idTok) {
-    cursor.error('LF1011', 'expected layer id', kw.span)
-    cursor.syncToStmtEnd()
+  apply_step_attrs(cursor, step, attrs)
+  if (!step.title) {
+    cursor.error('LF1011', '@step requires a title string', startSpan)
     return
   }
-  const label = read_optional_string(cursor)
-  const attrs = parseAttrs(cursor, LAYER_FLAGS)
-  const layer: {
-    id: string
-    label?: string
-    visible?: boolean
-    span?: Span
-  } = {
-    id: idTok.value,
-    ...(label !== undefined ? { label } : {}),
-    span: mergeSpans(kw.span, idTok.span),
-  }
-  apply_layer_attrs(cursor, layer, attrs)
-  lf.layers.push(layer)
+  lf.steps.push(step)
 }
 
 const LAYER_HANDLERS: Readonly<
@@ -936,16 +1108,207 @@ function apply_layer_attrs(
   for (const attr of attrs) {
     const handler = LAYER_HANDLERS[attr.key]
     if (handler) handler(cursor, layer, attr)
-    else reportUnknownAttr(cursor, attr, LAYER_ATTRS, 'layer')
+    else reportUnknownAttr(cursor, attr, LAYER_ATTRS, '@layer')
   }
 }
 
-function parse_enum_directive<T extends string>(
+function read_ident_or_string(cursor: ParserCursor) {
+  return cursor.at('ident') || cursor.at('string')
+    ? cursor.advance()
+    : undefined
+}
+
+function parse_layer_directive(
+  cursor: ParserCursor,
+  startSpan: Span,
+  lf: _MutableLineform,
+): void {
+  const idTok = read_ident_or_string(cursor)
+  if (!idTok) {
+    cursor.error('LF1011', 'expected layer id after @layer', startSpan)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const label = read_optional_string(cursor)
+  const attrs = parseAttrs(cursor, LAYER_FLAGS)
+  const layer: {
+    id: string
+    label?: string
+    visible?: boolean
+    span?: Span
+  } = {
+    id: idTok.value,
+    ...(label !== undefined ? { label } : {}),
+    span: mergeSpans(startSpan, cursor.prevSpan(idTok.span)),
+  }
+  apply_layer_attrs(cursor, layer, attrs)
+  lf.layers.push(layer)
+}
+
+interface _MutableStylePreset {
+  name: string
+  color?: ColorValue
+  accent?: boolean
+  fill?: Fill
+  border?: GroupBorder
+  badge?: string
+  style?: WireStyle
+  curve?: WireCurve
+  arrow?: ArrowKind
+  align?: Align
+  justify?: Justify
+  gap?: number
+  colGap?: number
+  rowGap?: number
+  padding?: number
+  layer?: string
+  portLabels?: boolean
+  span?: Span
+}
+
+type _StyleHandler = (
+  cursor: ParserCursor,
+  preset: _MutableStylePreset,
+  attr: ParsedAttr,
+) => void
+
+const STYLE_HANDLERS: Readonly<Record<string, _StyleHandler>> = {
+  color: (c, s, a) => {
+    const v = asColor(c, a.value)
+    if (v !== undefined) {
+      s.color = v
+      setSubSpan(s, 'color', a.value.span)
+    }
+  },
+  accent: (c, s, a) => {
+    s.accent = asBoolean(c, a.value, a.rawKey) ?? s.accent
+  },
+  fill: (c, s, a) => {
+    s.fill = asEnum(c, a.value, FILLS, 'fill') ?? s.fill
+  },
+  border: (c, s, a) => {
+    s.border = asEnum(c, a.value, GROUP_BORDERS, 'border') ?? s.border
+  },
+  badge: (c, s, a) => {
+    s.badge = asString(c, a.value, a.rawKey) ?? s.badge
+  },
+  style: (c, s, a) => {
+    s.style = asEnum(c, a.value, WIRE_STYLES, 'wire style') ?? s.style
+  },
+  curve: (c, s, a) => {
+    const v = asEnum(c, a.value, WIRE_CURVES, 'wire curve')
+    if (v) {
+      s.curve = v
+      setSubSpan(s, 'curve', a.value.span)
+    }
+  },
+  arrow: (c, s, a) => {
+    s.arrow = asEnum(c, a.value, ARROW_KINDS, 'arrow kind') ?? s.arrow
+  },
+  align: (c, s, a) => {
+    s.align = asEnum(c, a.value, ALIGNS, 'align') ?? s.align
+  },
+  justify: (c, s, a) => {
+    s.justify = asEnum(c, a.value, JUSTIFIES, 'justify') ?? s.justify
+  },
+  gap: (c, s, a) => {
+    s.gap = asNumber(c, a.value, a.rawKey) ?? s.gap
+  },
+  col_gap: (c, s, a) => {
+    s.colGap = asNumber(c, a.value, a.rawKey) ?? s.colGap
+  },
+  row_gap: (c, s, a) => {
+    s.rowGap = asNumber(c, a.value, a.rawKey) ?? s.rowGap
+  },
+  padding: (c, s, a) => {
+    s.padding = asNumber(c, a.value, a.rawKey) ?? s.padding
+  },
+  layer: (c, s, a) => {
+    const v = asString(c, a.value, a.rawKey)
+    if (v) {
+      s.layer = v
+      setSubSpan(s, 'layer', a.value.span)
+    }
+  },
+  port_labels: (c, s, a) => {
+    s.portLabels = asBoolean(c, a.value, a.rawKey) ?? s.portLabels
+  },
+}
+
+const STYLE_ATTRS = new Set(Object.keys(STYLE_HANDLERS))
+
+function parse_style_block_line(
+  cursor: ParserCursor,
+  preset: _MutableStylePreset,
+): void {
+  const before = cursor.pos
+  for (const attr of parseAttrs(cursor, STYLE_FLAG_KEYS)) {
+    const handler = STYLE_HANDLERS[attr.key]
+    if (handler) handler(cursor, preset, attr)
+    else reportUnknownAttr(cursor, attr, STYLE_ATTRS, '@style')
+  }
+  if (cursor.pos === before) {
+    const tok = cursor.peek()
+    cursor.error(
+      'LF1010',
+      `unexpected token '${tok.value || tok.kind}' inside @style block`,
+      tok.span,
+    )
+    cursor.syncToStmtEnd()
+  }
+}
+
+function parse_style_block(
+  cursor: ParserCursor,
+  preset: _MutableStylePreset,
+): Span {
+  const open = cursor.advance()
+  cursor.skipSeparators()
+  while (!cursor.at('rbrace') && !cursor.at('eof')) {
+    parse_style_block_line(cursor, preset)
+    cursor.skipSeparators()
+  }
+  const close = cursor.match('rbrace')
+  if (!close) {
+    cursor.error('LF1015', "unclosed @style block: expected '}'", open.span)
+    return cursor.peek().span
+  }
+  return close.span
+}
+
+function parse_style_directive(
+  cursor: ParserCursor,
+  startSpan: Span,
+  lf: _MutableLineform,
+): void {
+  const nameTok =
+    cursor.at('ident') || cursor.at('string') ? cursor.advance() : undefined
+  if (!nameTok) {
+    cursor.error('LF1011', 'expected style name after @style', startSpan)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const preset: _MutableStylePreset = { name: nameTok.value }
+  let endSpan = nameTok.span
+  if (cursor.at('lbrace')) {
+    endSpan = parse_style_block(cursor, preset)
+  } else {
+    cursor.error(
+      'LF1011',
+      `expected '{' after '@style ${nameTok.value}'`,
+      cursor.peek().span,
+    )
+    cursor.syncToStmtEnd()
+  }
+  preset.span = mergeSpans(startSpan, endSpan)
+  lf.styles.push(preset)
+}
+
+function parse_enum_arg<T extends string>(
   cursor: ParserCursor,
   allowed: ReadonlySet<T>,
   label: string,
 ): T | undefined {
-  cursor.advance()
   cursor.match('equals')
   const tok = cursor.peek()
   if (tok.kind !== 'ident' && tok.kind !== 'string') {
@@ -962,74 +1325,55 @@ function parse_enum_directive<T extends string>(
   )
 }
 
-function parse_string_directive(
+function parse_string_arg(
   cursor: ParserCursor,
   name: string,
+  kwSpan: Span,
 ): string | undefined {
-  const kw = cursor.advance()
   cursor.match('equals')
   const tok = cursor.match('string')
   if (!tok) {
-    cursor.error('LF1011', `expected string after '${name}'`, kw.span)
+    cursor.error('LF1011', `expected string after '@${name}'`, kwSpan)
     cursor.syncToStmtEnd()
     return undefined
   }
   return tok.value
 }
 
-function parse_point_directive(
+function parse_point_arg(
   cursor: ParserCursor,
   name: string,
+  kwSpan: Span,
 ): Point | undefined {
-  const kw = cursor.advance()
   cursor.match('equals')
   const pt = parsePoint(cursor)
   if (!pt) {
-    cursor.error('LF1011', `expected [x, y] after '${name}'`, kw.span)
+    cursor.error('LF1011', `expected [x, y] after '@${name}'`, kwSpan)
     cursor.syncToStmtEnd()
     return undefined
   }
   return pt.value
 }
 
-function is_grid_directive(cursor: ParserCursor): boolean {
-  if (!cursor.atIdent('grid')) return false
-  if (cursor.peek(1).kind === 'equals') return true
-  return (
-    cursor.peek(1).kind === 'lbracket' && cursor.peek(2).kind === 'number'
-  )
-}
-
-const LABEL_DIR_END: ReadonlySet<string> = new Set([
-  'newline',
-  'semi',
-  'eof',
-])
-
-function is_label_directive(cursor: ParserCursor): boolean {
-  if (!cursor.atIdent('label')) return false
-  if (cursor.peek(1).kind === 'equals') return true
-  if (cursor.peek(1).kind !== 'string') return false
-  return LABEL_DIR_END.has(cursor.peek(2).kind)
-}
-
-function parse_seed_directive(cursor: ParserCursor): number | undefined {
-  const kw = cursor.advance()
+function parse_seed_arg(
+  cursor: ParserCursor,
+  kwSpan: Span,
+): number | undefined {
   cursor.match('equals')
   const num = parseNumber(cursor)
   if (!num) {
-    cursor.error('LF1011', "expected numeric seed after 'seed'", kw.span)
+    cursor.error('LF1011', "expected numeric seed after '@seed'", kwSpan)
     cursor.syncToStmtEnd()
     return undefined
   }
   return num.value
 }
 
-function parse_boolean_directive(
+function parse_port_labels_arg(
   cursor: ParserCursor,
-  name: string,
+  kwSpan: Span,
 ): boolean | undefined {
-  const kw = cursor.advance()
+  if (cursor.isStmtEnd()) return true
   cursor.match('equals')
   const tok = cursor.peek()
   if (
@@ -1041,18 +1385,17 @@ function parse_boolean_directive(
   }
   cursor.error(
     'LF1011',
-    `expected boolean (true or false) after '${name}'`,
-    kw.span,
+    "expected boolean (true or false) after '@port_labels'",
+    kwSpan,
   )
   cursor.syncToStmtEnd()
   return undefined
 }
 
-function parse_color_directive(
+function parse_color_arg(
   cursor: ParserCursor,
   label: string,
 ): ColorValue | undefined {
-  cursor.advance()
   cursor.match('equals')
   const tok = cursor.peek()
   if (tok.kind !== 'ident' && tok.kind !== 'string') {
@@ -1068,98 +1411,196 @@ function parse_color_directive(
   )
 }
 
-const DIRECTIVE_HANDLERS: Readonly<
-  Record<string, (c: ParserCursor, lf: _MutableLineform) => void>
-> = {
-  title: (c, lf) => {
-    lf.title = parse_string_directive(c, 'title') ?? lf.title
-  },
-  variant: (c, lf) => {
-    lf.variant = parse_enum_directive(c, VARIANTS, 'variant') ?? lf.variant
-  },
-  theme: (c, lf) => {
-    lf.theme =
-      parse_enum_directive(c, BUILTIN_THEME_SET, 'theme') ?? lf.theme
-  },
-  accent: (c, lf) => {
-    lf.accent = parse_color_directive(c, 'accent') ?? lf.accent
-  },
-  projection: (c, lf) => {
-    lf.projection =
-      parse_enum_directive(c, PROJECTIONS, 'projection') ?? lf.projection
-  },
-  origin: (c, lf) => {
-    lf.origin = parse_point_directive(c, 'origin') ?? lf.origin
-  },
-  seed: (c, lf) => {
-    lf.seed = parse_seed_directive(c) ?? lf.seed
-  },
-  port_labels: (c, lf) => {
-    lf.portLabels =
-      parse_boolean_directive(c, 'port_labels') ?? lf.portLabels
-  },
-  portLabels: (c, lf) => {
-    lf.portLabels =
-      parse_boolean_directive(c, 'portLabels') ?? lf.portLabels
-  },
+type _AtDirectiveHandler = (
+  cursor: ParserCursor,
+  startSpan: Span,
+  lf: _MutableLineform,
+) => void
+
+const AT_DIRECTIVE_HANDLERS: Readonly<Record<string, _AtDirectiveHandler>> =
+  {
+    title: (c, s, lf) => {
+      lf.title = parse_string_arg(c, 'title', s) ?? lf.title
+    },
+    caption: (c, s, lf) => {
+      lf.caption = parse_string_arg(c, 'caption', s) ?? lf.caption
+    },
+    variant: (c, _s, lf) => {
+      lf.variant = parse_enum_arg(c, VARIANTS, 'variant') ?? lf.variant
+    },
+    theme: (c, _s, lf) => {
+      lf.theme = parse_enum_arg(c, BUILTIN_THEME_SET, 'theme') ?? lf.theme
+    },
+    accent: (c, _s, lf) => {
+      lf.accent = parse_color_arg(c, 'accent') ?? lf.accent
+    },
+    projection: (c, _s, lf) => {
+      lf.projection =
+        parse_enum_arg(c, PROJECTIONS, 'projection') ?? lf.projection
+    },
+    canvas: (c, s, lf) => {
+      lf.canvas = parse_point_arg(c, 'canvas', s) ?? lf.canvas
+    },
+    origin: (c, s, lf) => {
+      lf.origin = parse_point_arg(c, 'origin', s) ?? lf.origin
+    },
+    seed: (c, s, lf) => {
+      lf.seed = parse_seed_arg(c, s) ?? lf.seed
+    },
+    port_labels: (c, s, lf) => {
+      lf.portLabels = parse_port_labels_arg(c, s) ?? lf.portLabels
+    },
+    layer: parse_layer_directive,
+    step: parse_step_directive,
+    style: parse_style_directive,
+  }
+
+const AT_DIRECTIVE_NAMES = new Set(Object.keys(AT_DIRECTIVE_HANDLERS))
+
+const AT_DIRECTIVE_RENAMES: Readonly<Record<string, string>> = {
+  label: 'caption',
+  grid: 'canvas',
+  portLabels: 'port_labels',
 }
 
-function try_parse_ambiguous_directive(
+function report_unknown_at_directive(
   cursor: ParserCursor,
-  lf: _MutableLineform,
-): boolean {
-  if (is_label_directive(cursor)) {
-    lf.label = parse_string_directive(cursor, 'label') ?? lf.label
-    return true
-  }
-  if (is_grid_directive(cursor)) {
-    lf.grid = parse_point_directive(cursor, 'grid') ?? lf.grid
-    return true
-  }
-  return false
+  name: string,
+  fullSpan: Span,
+): void {
+  const suggestion =
+    AT_DIRECTIVE_RENAMES[name] ?? findClosest(name, AT_DIRECTIVE_NAMES)
+  const hint = suggestion
+    ? `did you mean '@${suggestion}'?`
+    : `valid directives: ${[...AT_DIRECTIVE_NAMES].map((d) => `@${d}`).join(', ')}`
+  const fix = suggestion
+    ? {
+        message: `replace '@${name}' with '@${suggestion}'`,
+        span: fullSpan,
+        replacement: `@${suggestion}`,
+      }
+    : undefined
+  cursor.error(
+    'LF1010',
+    `unknown directive '@${name}'`,
+    fullSpan,
+    hint,
+    fix,
+  )
 }
 
-function try_parse_directive(
+function parse_at_directive(
   cursor: ParserCursor,
   lf: _MutableLineform,
-): boolean {
-  if (is_named_node_start(cursor)) return false
-  if (try_parse_ambiguous_directive(cursor, lf)) return true
+): void {
+  const atTok = cursor.advance()
+  const nameTok = cursor.peek()
+  if (nameTok.kind !== 'ident') {
+    cursor.error('LF1010', "expected directive name after '@'", atTok.span)
+    cursor.syncToStmtEnd()
+    return
+  }
+  cursor.advance()
+  const startSpan = mergeSpans(atTok.span, nameTok.span)
+  const handler = AT_DIRECTIVE_HANDLERS[nameTok.value]
+  if (handler) {
+    handler(cursor, startSpan, lf)
+    return
+  }
+  report_unknown_at_directive(cursor, nameTok.value, startSpan)
+  cursor.syncToStmtEnd()
+}
+
+/* -------------------------------------------------------------------------- */
+/* Removed bare top-level directive diagnostics                               */
+/* -------------------------------------------------------------------------- */
+
+const BARE_DIRECTIVE_REDIRECTS: Readonly<Record<string, string>> = {
+  title: '@title',
+  caption: '@caption',
+  variant: '@variant',
+  theme: '@theme',
+  accent: '@accent',
+  projection: '@projection',
+  canvas: '@canvas',
+  origin: '@origin',
+  seed: '@seed',
+  port_labels: '@port_labels',
+  portLabels: '@port_labels',
+  layer: '@layer',
+  step: '@step',
+  style: '@style',
+}
+
+function is_old_grid_directive(cursor: ParserCursor): boolean {
+  if (!cursor.atIdent('grid')) return false
+  if (cursor.peek(1).kind === 'equals') return true
+  return (
+    cursor.peek(1).kind === 'lbracket' && cursor.peek(2).kind === 'number'
+  )
+}
+
+function is_old_label_directive(cursor: ParserCursor): boolean {
+  return cursor.atIdent('label') && cursor.peek(1).kind === 'equals'
+}
+
+function report_bare_directive(
+  cursor: ParserCursor,
+  replacement: string,
+): void {
+  const tok = cursor.advance()
+  cursor.error(
+    'LF1010',
+    `top-level directive '${tok.value}' requires '@' prefix; use '${replacement}'`,
+    tok.span,
+    `use '${replacement}'`,
+    {
+      message: `replace '${tok.value}' with '${replacement}'`,
+      span: tok.span,
+      replacement,
+    },
+  )
+  cursor.syncToStmtEnd()
+}
+
+function try_report_removed_bare_directive(cursor: ParserCursor): boolean {
+  if (is_old_grid_directive(cursor)) {
+    report_bare_directive(cursor, '@canvas')
+    return true
+  }
+  if (is_old_label_directive(cursor)) {
+    report_bare_directive(cursor, '@caption')
+    return true
+  }
   const tok = cursor.peek()
-  const handler =
-    tok.kind === 'ident' ? DIRECTIVE_HANDLERS[tok.value] : undefined
-  if (!handler) return false
-  handler(cursor, lf)
+  const redirect =
+    tok.kind === 'ident' ? BARE_DIRECTIVE_REDIRECTS[tok.value] : undefined
+  if (!redirect) return false
+  report_bare_directive(cursor, redirect)
   return true
-}
-
-const TOP_STATEMENT_HANDLERS: Readonly<
-  Record<string, (c: ParserCursor, lf: _MutableLineform) => void>
-> = {
-  dim: parse_dim_stmt,
-  note: parse_note_stmt,
-  mark: parse_mark_stmt,
-  step: parse_step_stmt,
-  layer: parse_layer_stmt,
 }
 
 function parse_top_level_statement(
   cursor: ParserCursor,
   lf: _MutableLineform,
+  topTarget: BlockTarget,
 ): void {
+  if (cursor.at('at')) {
+    parse_at_directive(cursor, lf)
+    return
+  }
   if (isWireStart(cursor)) {
-    parseWireChain(cursor, lf.wires)
+    parseWireChain(cursor, (wire) => {
+      lf.wires.push(wire)
+    })
     return
   }
-  if (try_parse_directive(cursor, lf)) return
-  const tok = cursor.peek()
-  const special =
-    tok.kind === 'ident' ? TOP_STATEMENT_HANDLERS[tok.value] : undefined
-  if (special) {
-    special(cursor, lf)
+  if (is_named_node_start(cursor)) {
+    parse_named_node(cursor, lf.nodes)
     return
   }
-  parse_member_statement(cursor, lf.nodes, lf.wires)
+  if (try_report_removed_bare_directive(cursor)) return
+  parse_member_statement(cursor, topTarget)
 }
 
 function non_empty<T>(list: readonly T[]): readonly T[] | undefined {
@@ -1169,15 +1610,16 @@ function non_empty<T>(list: readonly T[]): readonly T[] | undefined {
 function build_spec(lf: _MutableLineform): LineformSpec {
   const raw: Record<string, unknown> = {
     title: lf.title,
-    label: lf.label,
+    caption: lf.caption,
     variant: lf.variant,
     theme: lf.theme,
     accent: lf.accent,
     projection: lf.projection,
-    grid: lf.grid,
+    canvas: lf.canvas,
     origin: lf.origin,
     seed: lf.seed,
     portLabels: lf.portLabels,
+    styles: non_empty(lf.styles),
     nodes: lf.nodes,
     wires: non_empty(lf.wires),
     dims: non_empty(lf.dims),
@@ -1205,6 +1647,7 @@ export function parseLineform(
   const diagnostics = [...lexed.diagnostics]
   const cursor = new ParserCursor(lexed.tokens, diagnostics)
   const lf: _MutableLineform = {
+    styles: [],
     nodes: [],
     wires: [],
     dims: [],
@@ -1213,11 +1656,18 @@ export function parseLineform(
     steps: [],
     layers: [],
   }
+  const topTarget: BlockTarget = {
+    nodes: lf.nodes,
+    wires: lf.wires,
+    dims: lf.dims,
+    notes: lf.notes,
+    marks: lf.marks,
+  }
 
   cursor.skipSeparators()
   while (!cursor.at('eof')) {
     const before = cursor.pos
-    parse_top_level_statement(cursor, lf)
+    parse_top_level_statement(cursor, lf, topTarget)
     if (cursor.pos === before) cursor.advance()
     cursor.skipSeparators()
   }

@@ -1,6 +1,6 @@
 /**
- * Type-safe attribute decoders and enum validators with Levenshtein fix
- * suggestions for the Lineform DSL parser.
+ * Type-safe attribute decoders and enum validators with snake_case and
+ * Levenshtein fix suggestions for the Lineform DSL parser.
  */
 
 import { findClosest } from '#src/analyze/levenshtein'
@@ -11,22 +11,48 @@ import type {
   PortObjectSpec,
   PortSpec,
   Side,
+  Span,
 } from '#src/ir'
 
-import type { AttrValue, ParsedAttr, ParserCursor } from './parser-cursor'
+import type {
+  AttrValue,
+  ParsedAttr,
+  ParserCursor,
+  Spanned,
+} from './parser-cursor'
 import { SIDES } from './tokens'
+
+const CAMEL_RE = /([a-z0-9])([A-Z])/g
+
+function to_snake_case(raw: string): string {
+  return raw.replace(CAMEL_RE, '$1_$2').toLowerCase()
+}
+
+const LEGACY_ATTR_RENAMES: Readonly<Record<string, string>> = {
+  tone: 'color',
+  note: 'sub',
+}
+
+function suggest_renamed_key(
+  key: string,
+  allowed: ReadonlySet<string>,
+): string | undefined {
+  const renamed = LEGACY_ATTR_RENAMES[key]
+  if (renamed && allowed.has(renamed)) return renamed
+  const snake = to_snake_case(key)
+  return snake !== key && allowed.has(snake) ? snake : undefined
+}
 
 function suggest_attr_key(
   key: string,
   allowed: ReadonlySet<string>,
 ): string | undefined {
-  if (key === 'tone' && allowed.has('color')) return 'color'
-  return findClosest(key, allowed)
+  return suggest_renamed_key(key, allowed) ?? findClosest(key, allowed)
 }
 
 /**
- * Reports an unknown attribute key diagnostic with a Levenshtein hint/fix
- * when a close valid key exists.
+ * Reports an unknown attribute key diagnostic (`LF1013`) with a snake_case
+ * or Levenshtein fix suggestion when a close valid key exists.
  */
 export function reportUnknownAttr(
   cursor: ParserCursor,
@@ -255,6 +281,30 @@ function item_as_string(item: AttrValue): string | undefined {
 }
 
 /**
+ * Extracts an array of spanned strings/identifiers from a list attribute.
+ */
+export function asSpannedStringList(
+  cursor: ParserCursor,
+  val: AttrValue,
+  name: string,
+): Spanned<string>[] | undefined {
+  if (val.kind !== 'list') {
+    cursor.error('LF1014', `attribute '${name}' expects a list`, val.span)
+    return undefined
+  }
+  const out: Spanned<string>[] = []
+  for (const item of val.items) {
+    const text = item_as_string(item)
+    if (text !== undefined) {
+      out.push({ value: text, span: item.span })
+    } else {
+      cursor.error('LF1014', `expected string item in '${name}'`, item.span)
+    }
+  }
+  return out
+}
+
+/**
  * Extracts an array of strings/identifiers from a list attribute.
  */
 export function asStringList(
@@ -262,20 +312,46 @@ export function asStringList(
   val: AttrValue,
   name: string,
 ): string[] | undefined {
-  if (val.kind !== 'list') {
-    cursor.error('LF1014', `attribute '${name}' expects a list`, val.span)
-    return undefined
+  return asSpannedStringList(cursor, val, name)?.map((item) => item.value)
+}
+
+/**
+ * Extracts one or more spanned `@style` preset names from `use=foo` or
+ * `use=[foo, bar]`.
+ */
+export function asSpannedUseList(
+  cursor: ParserCursor,
+  val: AttrValue,
+): Spanned<string>[] | undefined {
+  if (val.kind === 'ident' || val.kind === 'string') {
+    return [{ value: val.value, span: val.span }]
   }
-  const out: string[] = []
-  for (const item of val.items) {
-    const text = item_as_string(item)
-    if (text !== undefined) {
-      out.push(text)
-    } else {
-      cursor.error('LF1014', `expected string item in '${name}'`, item.span)
-    }
+  if (val.kind === 'list') return asSpannedStringList(cursor, val, 'use')
+  cursor.error(
+    'LF1014',
+    "attribute 'use' expects a style preset name or list of names",
+    val.span,
+    'example: use=card or use=[card, highlight]',
+  )
+  return undefined
+}
+
+/**
+ * Records per-item sub-spans (`<prefix>:0`, `<prefix>:1`, ...) and returns
+ * the extracted string values.
+ */
+export function recordItemSubSpans(
+  prefix: string,
+  items: readonly Spanned<string>[],
+  record: (key: string, span: Span) => void,
+): string[] {
+  const values: string[] = []
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]!
+    values.push(item.value)
+    record(`${prefix}:${i}`, item.span)
   }
-  return out
+  return values
 }
 
 /**
@@ -310,11 +386,35 @@ function apply_optional_port_fields(
   if (alongVal) port.along = asNumber(cursor, alongVal, 'port.along')
 }
 
+const PORT_OBJECT_KEYS: ReadonlySet<string> = new Set([
+  'id',
+  'side',
+  'label',
+  'along',
+])
+
+function validate_port_object_keys(
+  cursor: ParserCursor,
+  entries: ReadonlyMap<string, AttrValue>,
+): void {
+  for (const [k, val] of entries) {
+    if (!PORT_OBJECT_KEYS.has(k)) {
+      reportUnknownAttr(
+        cursor,
+        { key: k, rawKey: k, keySpan: val.span, value: val },
+        PORT_OBJECT_KEYS,
+        'port object',
+      )
+    }
+  }
+}
+
 function decode_port_object(
   cursor: ParserCursor,
   entries: ReadonlyMap<string, AttrValue>,
   span: AttrValue['span'],
 ): PortObjectSpec | undefined {
+  validate_port_object_keys(cursor, entries)
   const idVal = entries.get('id')
   const id = idVal ? asString(cursor, idVal, 'port.id') : undefined
   if (!id) {
@@ -322,9 +422,7 @@ function decode_port_object(
     return undefined
   }
   const port: { id: string; side?: Side; label?: string; along?: number } =
-    {
-      id,
-    }
+    { id }
   apply_optional_port_fields(cursor, entries, port)
   return port
 }
@@ -339,7 +437,7 @@ function decode_port_item(
   }
   cursor.error(
     'LF1014',
-    'port must be an identifier or { id, side?, label?, along? } object',
+    'port must be an identifier or { id=..., side=..., label=..., along=... } object',
     item.span,
   )
   return undefined

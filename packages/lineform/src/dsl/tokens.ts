@@ -31,6 +31,8 @@ export type TokenKind =
   | 'number'
   | 'arrow'
   | 'range'
+  | 'at'
+  | 'dcolon'
   | 'colon'
   | 'dot'
   | 'equals'
@@ -95,13 +97,12 @@ export interface ShapeAlias {
 }
 
 export const SHAPE_ALIASES: Readonly<Record<string, ShapeAlias>> = {
-  participant: { shape: 'box' },
   start: { shape: 'circle', state: 'initial' },
   end: { shape: 'circle', state: 'terminal' },
 }
 
 export const SEQUENCE_FRAME_KINDS: ReadonlySet<SequenceFrameKind> = new Set(
-  ['alt', 'else', 'loop', 'opt'],
+  ['alt', 'loop', 'opt'],
 )
 
 export const WIRE_CURVES: ReadonlySet<WireCurve> = new Set([
@@ -195,4 +196,10 @@ export const SIDES: ReadonlySet<Side> = new Set(['n', 'e', 's', 'w'])
 export const NODE_FLAG_KEYS: ReadonlySet<string> = new Set([
   'accent',
   'wrap',
+  'port_labels',
+])
+
+export const STYLE_FLAG_KEYS: ReadonlySet<string> = new Set([
+  'accent',
+  'port_labels',
 ])

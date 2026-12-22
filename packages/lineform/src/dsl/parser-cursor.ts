@@ -40,15 +40,6 @@ export interface Spanned<T> {
   readonly span: Span
 }
 
-const SNAKE_RE = /_([a-z])/g
-
-/**
- * Normalizes `snake_case` attribute names to `camelCase`.
- */
-export function normalizeAttrKey(raw: string): string {
-  return raw.replace(SNAKE_RE, (_, ch: string) => ch.toUpperCase())
-}
-
 /**
  * Stateful token stream cursor with diagnostic recording and recovery.
  */
@@ -139,10 +130,7 @@ export class ParserCursor {
   }
 }
 
-function skip_endpoint_segments(
-  cursor: ParserCursor,
-  start: number,
-): number {
+function skip_dot_segments(cursor: ParserCursor, start: number): number {
   let i = start
   while (
     cursor.peek(i).kind === 'dot' &&
@@ -153,23 +141,70 @@ function skip_endpoint_segments(
   return i
 }
 
-/**
- * Checks whether the current statement begins with a wire endpoint
- * immediately followed by an arrow token.
- */
-export function isWireStart(cursor: ParserCursor): boolean {
-  if (cursor.peek(0).kind !== 'ident') return false
-  let i = skip_endpoint_segments(cursor, 1)
+function skip_geom_attachment(cursor: ParserCursor, start: number): number {
   if (
-    cursor.peek(i).kind === 'colon' &&
-    cursor.peek(i + 1).kind === 'number'
+    cursor.peek(start).kind !== 'dcolon' ||
+    cursor.peek(start + 1).kind !== 'ident'
   ) {
-    i += 2
+    return start
   }
-  return cursor.peek(i).kind === 'arrow'
+  const afterSide = start + 2
+  if (
+    cursor.peek(afterSide).kind === 'colon' &&
+    cursor.peek(afterSide + 1).kind === 'number'
+  ) {
+    return afterSide + 2
+  }
+  return afterSide
 }
 
-function read_endpoint_along(
+function skip_single_endpoint(cursor: ParserCursor, start: number): number {
+  if (cursor.peek(start).kind !== 'ident') return -1
+  const afterDots = skip_dot_segments(cursor, start + 1)
+  return skip_geom_attachment(cursor, afterDots)
+}
+
+function skip_newlines_at(cursor: ParserCursor, start: number): number {
+  let i = start
+  while (cursor.peek(i).kind === 'newline') i += 1
+  return i
+}
+
+function skip_fan_in_items(cursor: ParserCursor, start: number): number {
+  let i = start
+  while (i < cursor.tokens.length) {
+    const next = skip_single_endpoint(cursor, i)
+    if (next === -1) return -1
+    i = skip_newlines_at(cursor, next)
+    if (cursor.peek(i).kind !== 'comma') return i
+    i = skip_newlines_at(cursor, i + 1)
+    if (cursor.peek(i).kind === 'rbracket') return i
+  }
+  return -1
+}
+
+function skip_fan_in_list(cursor: ParserCursor): number {
+  const first = skip_newlines_at(cursor, 1)
+  if (cursor.peek(first).kind === 'rbracket') return -1
+  const after = skip_fan_in_items(cursor, first)
+  if (after === -1) return -1
+  return cursor.peek(after).kind === 'rbracket' ? after + 1 : -1
+}
+
+/**
+ * Checks whether the current statement begins with a wire endpoint (or `[a,
+ * b]` fan-in list) immediately followed by an arrow token.
+ */
+export function isWireStart(cursor: ParserCursor): boolean {
+  if (cursor.at('lbracket')) {
+    const after = skip_fan_in_list(cursor)
+    return after !== -1 && cursor.peek(after).kind === 'arrow'
+  }
+  const after = skip_single_endpoint(cursor, 0)
+  return after !== -1 && cursor.peek(after).kind === 'arrow'
+}
+
+function read_geom_along(
   cursor: ParserCursor,
   base: Spanned<string>,
 ): Spanned<string> {
@@ -184,9 +219,25 @@ function read_endpoint_along(
   return base
 }
 
+function read_geom_attachment(
+  cursor: ParserCursor,
+  base: Spanned<string>,
+): Spanned<string> {
+  if (!cursor.at('dcolon') || cursor.peek(1).kind !== 'ident') {
+    return base
+  }
+  cursor.advance()
+  const side = cursor.advance()
+  const attached: Spanned<string> = {
+    value: `${base.value}::${side.value}`,
+    span: mergeSpans(base.span, side.span),
+  }
+  return read_geom_along(cursor, attached)
+}
+
 /**
- * Parses a dotted endpoint with optional `:along` suffix (e.g.
- * `edge.api.s:0.25`).
+ * Parses an endpoint `<ident>(.<ident>)*(::<ident>(:<number>)?)?` (e.g.
+ * `primary.db::n`, `api::e:0.25`, `users.id::w`).
  */
 export function parseEndpoint(
   cursor: ParserCursor,
@@ -203,7 +254,7 @@ export function parseEndpoint(
     span = mergeSpans(span, seg.span)
   }
 
-  return read_endpoint_along(cursor, { value: text, span })
+  return read_geom_attachment(cursor, { value: text, span })
 }
 
 /**
@@ -294,23 +345,44 @@ function read_object_key(cursor: ParserCursor): Token | undefined {
   return undefined
 }
 
+function consume_object_separator(
+  cursor: ParserCursor,
+  keyName: string,
+): boolean {
+  if (cursor.match('equals')) return true
+  const colon = cursor.match('colon')
+  if (colon) {
+    cursor.error(
+      'LF1011',
+      `object entries use '=' instead of ':' after '${keyName}'`,
+      colon.span,
+      `replace ':' with '='`,
+      {
+        message: "replace ':' with '='",
+        span: colon.span,
+        replacement: '=',
+      },
+    )
+    return true
+  }
+  cursor.error(
+    'LF1011',
+    `expected '=' after '${keyName}'`,
+    cursor.peek().span,
+  )
+  return false
+}
+
 function parse_object_entry(
   cursor: ParserCursor,
   entries: Map<string, AttrValue>,
 ): boolean {
   const keyTok = read_object_key(cursor)
   if (!keyTok) return false
-  if (!cursor.match('colon') && !cursor.match('equals')) {
-    cursor.error(
-      'LF1011',
-      `expected ':' or '=' after '${keyTok.value}'`,
-      cursor.peek().span,
-    )
-    return false
-  }
+  if (!consume_object_separator(cursor, keyTok.value)) return false
   const val = parseAttrValue(cursor)
   if (!val) return false
-  entries.set(normalizeAttrKey(keyTok.value), val)
+  entries.set(keyTok.value, val)
   return true
 }
 
@@ -329,22 +401,6 @@ function parse_object_value(cursor: ParserCursor): AttrValue {
   return { kind: 'object', entries, span: mergeSpans(open.span, endSpan) }
 }
 
-function read_ident_colon_suffix(
-  cursor: ParserCursor,
-  ep: Spanned<string>,
-): AttrValue {
-  if (cursor.at('colon') && cursor.peek(1).kind === 'ident') {
-    cursor.advance()
-    const rhs = cursor.advance()
-    return {
-      kind: 'ident',
-      value: `${ep.value}:${rhs.value}`,
-      span: mergeSpans(ep.span, rhs.span),
-    }
-  }
-  return { kind: 'ident', value: ep.value, span: ep.span }
-}
-
 function parse_ident_or_wire_attr(cursor: ParserCursor): AttrValue {
   const ep = parseEndpoint(cursor)!
   if (ep.value === 'true' || ep.value === 'false') {
@@ -361,7 +417,7 @@ function parse_ident_or_wire_attr(cursor: ParserCursor): AttrValue {
       }
     }
   }
-  return read_ident_colon_suffix(cursor, ep)
+  return { kind: 'ident', value: ep.value, span: ep.span }
 }
 
 function parse_compound_attr_value(
@@ -398,75 +454,21 @@ export function parseAttrValue(
   return parse_compound_attr_value(cursor, tok)
 }
 
-function parse_bare_string_bracket_attr(
-  cursor: ParserCursor,
-  out: ParsedAttr[],
-): boolean {
-  const strTok = cursor.advance()
-  out.push({
-    key: 'fields',
-    rawKey: 'fields',
-    keySpan: strTok.span,
-    value: { kind: 'string', value: strTok.value, span: strTok.span },
-  })
-  return true
-}
-
-function parse_named_bracket_attr(
-  cursor: ParserCursor,
-  out: ParsedAttr[],
-): void {
-  const keyTok = cursor.advance()
-  const key = normalizeAttrKey(keyTok.value)
-  if (!cursor.match('equals')) {
-    out.push({
-      key,
-      rawKey: keyTok.value,
-      keySpan: keyTok.span,
-      value: { kind: 'boolean', value: true, span: keyTok.span },
-    })
-    return
+function skip_removed_bracket_attrs(cursor: ParserCursor): void {
+  const open = cursor.advance()
+  let depth = 1
+  while (!cursor.at('eof') && depth > 0) {
+    const tok = cursor.advance()
+    if (tok.kind === 'lbracket') depth += 1
+    else if (tok.kind === 'rbracket') depth -= 1
   }
-  const value = parseAttrValue(cursor)
-  if (value) {
-    out.push({ key, rawKey: keyTok.value, keySpan: keyTok.span, value })
-  }
-}
-
-function parse_one_bracket_attr(
-  cursor: ParserCursor,
-  out: ParsedAttr[],
-): boolean {
-  if (cursor.at('string')) {
-    return parse_bare_string_bracket_attr(cursor, out)
-  }
-  if (cursor.at('ident')) {
-    parse_named_bracket_attr(cursor, out)
-    return true
-  }
-  const tok = cursor.advance()
+  const span = mergeSpans(open.span, cursor.prevSpan(open.span))
   cursor.error(
     'LF1010',
-    `expected attribute name inside '[...]', found '${tok.value || tok.kind}'`,
-    tok.span,
+    "bracketed attribute wrappers '[...]' were removed; write space-separated 'key=value' attributes instead",
+    span,
+    'example: color=blue accent',
   )
-  return true
-}
-
-function parse_bracket_attrs(
-  cursor: ParserCursor,
-  out: ParsedAttr[],
-): void {
-  const open = cursor.advance()
-  cursor.skipNewlines()
-  while (!cursor.at('rbracket') && !cursor.at('eof')) {
-    if (!parse_one_bracket_attr(cursor, out)) break
-    cursor.match('comma')
-    cursor.skipNewlines()
-  }
-  if (!cursor.match('rbracket')) {
-    cursor.error('LF1011', "expected ']' to close attributes", open.span)
-  }
 }
 
 function parse_inline_key_eq(
@@ -478,29 +480,12 @@ function parse_inline_key_eq(
   const value = parseAttrValue(cursor)
   if (value) {
     out.push({
-      key: normalizeAttrKey(tok.value),
+      key: tok.value,
       rawKey: tok.value,
       keySpan: tok.span,
       value,
     })
   }
-}
-
-function try_parse_inline_attr(
-  cursor: ParserCursor,
-  out: ParsedAttr[],
-  flagKeys: ReadonlySet<string>,
-): boolean {
-  if (cursor.at('lbracket')) {
-    parse_bracket_attrs(cursor, out)
-    return true
-  }
-  if (!cursor.at('ident')) return false
-  if (cursor.peek(1).kind === 'equals') {
-    parse_inline_key_eq(cursor, out)
-    return true
-  }
-  return try_parse_inline_flag(cursor, out, flagKeys)
 }
 
 function try_parse_inline_flag(
@@ -512,7 +497,7 @@ function try_parse_inline_flag(
   if (!flagKeys.has(tok.value)) return false
   cursor.advance()
   out.push({
-    key: normalizeAttrKey(tok.value),
+    key: tok.value,
     rawKey: tok.value,
     keySpan: tok.span,
     value: { kind: 'boolean', value: true, span: tok.span },
@@ -520,9 +505,27 @@ function try_parse_inline_flag(
   return true
 }
 
+function try_parse_inline_attr(
+  cursor: ParserCursor,
+  out: ParsedAttr[],
+  flagKeys: ReadonlySet<string>,
+): boolean {
+  if (cursor.at('lbracket')) {
+    skip_removed_bracket_attrs(cursor)
+    return true
+  }
+  if (!cursor.at('ident')) return false
+  if (cursor.peek(1).kind === 'equals') {
+    parse_inline_key_eq(cursor, out)
+    return true
+  }
+  return try_parse_inline_flag(cursor, out, flagKeys)
+}
+
 /**
- * Parses zero or more inline `key=value`, bare boolean flags, and `[...]`
- * bracketed attribute lists.
+ * Parses zero or more space-separated `key=value` attributes and bare
+ * boolean flags (optional commas tolerated). Rejects removed `[...]`
+ * attribute wrappers with a diagnostic.
  */
 export function parseAttrs(
   cursor: ParserCursor,

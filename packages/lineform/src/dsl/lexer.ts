@@ -26,6 +26,7 @@ const CH_SEMI = 59
 const CH_LT = 60
 const CH_EQ = 61
 const CH_GT = 62
+const CH_AT = 64
 const CH_A = 65
 const CH_Z = 90
 const CH_LBRACKET = 91
@@ -38,7 +39,7 @@ const CH_LBRACE = 123
 const CH_RBRACE = 125
 
 const SINGLE_CHAR_TOKENS: ReadonlyMap<number, TokenKind> = new Map([
-  [CH_COLON, 'colon'],
+  [CH_AT, 'at'],
   [CH_EQ, 'equals'],
   [CH_COMMA, 'comma'],
   [CH_LBRACE, 'lbrace'],
@@ -215,6 +216,12 @@ function scan_ident(state: _LexState): void {
   )
 }
 
+function scan_double_minus(state: _LexState, start: number): void {
+  const isDashedRight = state.src.charCodeAt(start + 2) === CH_GT
+  state.pos += isDashedRight ? 3 : 2
+  emit_token(state, 'arrow', isDashedRight ? '-->' : '--', start, state.pos)
+}
+
 function scan_minus(state: _LexState): void {
   const start = state.pos
   const next = state.src.charCodeAt(start + 1)
@@ -224,8 +231,7 @@ function scan_minus(state: _LexState): void {
     return
   }
   if (next === CH_MINUS) {
-    state.pos += 2
-    emit_token(state, 'arrow', '--', start, state.pos)
+    scan_double_minus(state, start)
     return
   }
   if (is_digit(next)) {
@@ -235,15 +241,43 @@ function scan_minus(state: _LexState): void {
   report_unexpected(state)
 }
 
+function scan_dashed_left(state: _LexState, start: number): void {
+  const isDashedBoth = state.src.charCodeAt(start + 3) === CH_GT
+  state.pos += isDashedBoth ? 4 : 3
+  emit_token(
+    state,
+    'arrow',
+    isDashedBoth ? '<-->' : '<--',
+    start,
+    state.pos,
+  )
+}
+
 function scan_less_than(state: _LexState): void {
   const start = state.pos
   if (state.src.charCodeAt(start + 1) !== CH_MINUS) {
     report_unexpected(state)
     return
   }
-  const isBoth = state.src.charCodeAt(start + 2) === CH_GT
+  const third = state.src.charCodeAt(start + 2)
+  if (third === CH_MINUS) {
+    scan_dashed_left(state, start)
+    return
+  }
+  const isBoth = third === CH_GT
   state.pos += isBoth ? 3 : 2
   emit_token(state, 'arrow', isBoth ? '<->' : '<-', start, state.pos)
+}
+
+function scan_colon(state: _LexState): void {
+  const start = state.pos
+  if (state.src.charCodeAt(start + 1) === CH_COLON) {
+    state.pos += 2
+    emit_token(state, 'dcolon', '::', start, state.pos)
+    return
+  }
+  state.pos += 1
+  emit_token(state, 'colon', ':', start, state.pos)
 }
 
 function scan_dot(state: _LexState): void {
@@ -283,18 +317,22 @@ function scan_complex_token(state: _LexState, ch: number): void {
     scan_string(state, ch)
     return
   }
-  if (ch === CH_MINUS) {
-    scan_minus(state)
+  if (ch === CH_COLON) {
+    scan_colon(state)
     return
   }
-  if (ch === CH_LT) {
-    scan_less_than(state)
+  if (ch === CH_MINUS) {
+    scan_minus(state)
     return
   }
   scan_rest_token(state, ch)
 }
 
 function scan_rest_token(state: _LexState, ch: number): void {
+  if (ch === CH_LT) {
+    scan_less_than(state)
+    return
+  }
   if (ch === CH_DOT) {
     scan_dot(state)
     return
@@ -303,6 +341,10 @@ function scan_rest_token(state: _LexState, ch: number): void {
     scan_slash(state)
     return
   }
+  scan_atom_token(state, ch)
+}
+
+function scan_atom_token(state: _LexState, ch: number): void {
   if (is_digit(ch)) {
     scan_number(state)
     return

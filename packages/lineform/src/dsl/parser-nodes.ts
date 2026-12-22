@@ -1,6 +1,7 @@
 /**
- * Node (container & shape), wire chain, and attribute builders for the
- * Lineform DSL recursive-descent parser.
+ * Node (container & shape), structured `record`/`packet` field blocks, wire
+ * chain/fan-out/fan-in, and attribute builders for the Lineform DSL
+ * recursive-descent parser.
  */
 
 import { setSubSpan } from '#src/analyze/spans'
@@ -11,15 +12,19 @@ import type {
   AutoDir,
   ColorValue,
   ContainerNodeSpec,
+  DimSpec,
+  FieldEntry,
   Fill,
   GroupBorder,
   Justify,
   LanePhaseSpec,
   LayoutKind,
+  MarkSpec,
   NodeSpec,
+  NoteSpec,
   Point,
   PortSpec,
-  SequenceFrameSpec,
+  SequenceItemSpec,
   ShapeKind,
   ShapeNodeSpec,
   Span,
@@ -38,11 +43,14 @@ import {
   asPoint,
   asPointList,
   asPortList,
+  asSpannedStringList,
+  asSpannedUseList,
   asString,
   asStringList,
+  recordItemSubSpans,
   reportUnknownAttr,
 } from './parser-attrs'
-import { parseAttrs, parseEndpoint } from './parser-cursor'
+import { parseAttrs, parseEndpoint, parseNumber } from './parser-cursor'
 import type { ParsedAttr, ParserCursor, Spanned } from './parser-cursor'
 import {
   ALIGNS,
@@ -57,6 +65,21 @@ import {
   WIRE_STYLES,
 } from './tokens'
 
+export interface BlockTarget {
+  readonly nodes: NodeSpec[]
+  readonly wires: WireSpec[]
+  readonly dims: DimSpec[]
+  readonly notes: NoteSpec[]
+  readonly marks: MarkSpec[]
+  readonly items?: SequenceItemSpec[]
+  readonly phases?: LanePhaseSpec[]
+}
+
+export type BlockBodyParser = (
+  cursor: ParserCursor,
+  target: BlockTarget,
+) => Span
+
 interface _MutableAnchor {
   rightOf?: string
   leftOf?: string
@@ -70,10 +93,11 @@ interface _MutableAnchor {
 interface _MutableNodeCommon {
   id?: string
   label?: string
-  note?: string
+  sub?: string
   detail?: string
   href?: string
   layer?: string
+  use?: readonly string[]
   at?: Point
   size?: Point
   nudge?: Point
@@ -100,9 +124,14 @@ interface _MutableShape extends _MutableNodeCommon {
   z?: number
   from?: number
   to?: number
-  fields?: string[]
+  lanes?: readonly string[]
+  fields?: readonly FieldEntry[]
   state?: StateKind
   children?: NodeSpec[]
+  wires?: WireSpec[]
+  dims?: DimSpec[]
+  notes?: NoteSpec[]
+  marks?: MarkSpec[]
 }
 
 interface _MutableContainer extends _MutableNodeCommon {
@@ -120,8 +149,11 @@ interface _MutableContainer extends _MutableNodeCommon {
   dz?: number
   ticks?: readonly string[]
   wires?: WireSpec[]
-  frames?: SequenceFrameSpec[]
+  items?: SequenceItemSpec[]
   phases?: LanePhaseSpec[]
+  dims?: DimSpec[]
+  notes?: NoteSpec[]
+  marks?: MarkSpec[]
 }
 
 interface _MutableWire {
@@ -137,6 +169,7 @@ interface _MutableWire {
   layer?: string
   accent?: boolean
   color?: ColorValue
+  use?: readonly string[]
   span?: Span
 }
 
@@ -183,18 +216,19 @@ function set_anchor_ref(
 }
 
 const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
-  id: (c, n, a) => {
+  label: (c, n, a) => {
     const v = asString(c, a.value, a.rawKey)
-    if (v) {
-      n.id = v
-      n.subSpans.set('id', a.value.span)
+    if (v !== undefined) {
+      n.label = v
+      n.subSpans.set('label', a.value.span)
     }
   },
-  label: (c, n, a) => {
-    n.label = asString(c, a.value, a.rawKey) ?? n.label
-  },
-  note: (c, n, a) => {
-    n.note = asString(c, a.value, a.rawKey) ?? n.note
+  sub: (c, n, a) => {
+    const v = asString(c, a.value, a.rawKey)
+    if (v !== undefined) {
+      n.sub = v
+      n.subSpans.set('sub', a.value.span)
+    }
   },
   detail: (c, n, a) => {
     n.detail = asString(c, a.value, a.rawKey) ?? n.detail
@@ -207,6 +241,15 @@ const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
     if (v) {
       n.layer = v
       n.subSpans.set('layer', a.value.span)
+    }
+  },
+  use: (c, n, a) => {
+    const items = asSpannedUseList(c, a.value)
+    if (items) {
+      n.use = recordItemSubSpans('use', items, (k, sp) => {
+        n.subSpans.set(k, sp)
+      })
+      n.subSpans.set('use', a.value.span)
     }
   },
   at: (c, n, a) => {
@@ -224,10 +267,10 @@ const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
   col: (c, n, a) => {
     n.col = asNumber(c, a.value, a.rawKey) ?? n.col
   },
-  colSpan: (c, n, a) => {
+  col_span: (c, n, a) => {
     n.colSpan = asNumber(c, a.value, a.rawKey) ?? n.colSpan
   },
-  rowSpan: (c, n, a) => {
+  row_span: (c, n, a) => {
     n.rowSpan = asNumber(c, a.value, a.rawKey) ?? n.rowSpan
   },
   fill: (c, n, a) => {
@@ -249,16 +292,16 @@ const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
   border: (c, n, a) => {
     n.border = asEnum(c, a.value, GROUP_BORDERS, 'border') ?? n.border
   },
-  portLabels: (c, n, a) => {
+  port_labels: (c, n, a) => {
     n.portLabels = asBoolean(c, a.value, a.rawKey) ?? n.portLabels
   },
   ports: (c, n, a) => {
     n.ports = asPortList(c, a.value) ?? n.ports
   },
-  rightOf: (c, n, a) => {
+  right_of: (c, n, a) => {
     set_anchor_ref(c, n, a, 'rightOf')
   },
-  leftOf: (c, n, a) => {
+  left_of: (c, n, a) => {
     set_anchor_ref(c, n, a, 'leftOf')
   },
   above: (c, n, a) => {
@@ -274,30 +317,14 @@ const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
       n.subSpans.set('anchor.between', a.value.span)
     }
   },
-  anchorAlign: (c, n, a) => {
+  anchor_align: (c, n, a) => {
     const v = asEnum(c, a.value, ALIGNS, 'align')
     if (v) ensure_anchor(n).align = v
   },
-  anchorGap: (c, n, a) => {
+  anchor_gap: (c, n, a) => {
     const v = asNumber(c, a.value, a.rawKey)
     if (v !== undefined) ensure_anchor(n).gap = v
   },
-}
-
-function append_shape_fields(
-  cursor: ParserCursor,
-  node: _MutableShape,
-  attr: ParsedAttr,
-): void {
-  if (attr.value.kind === 'string') {
-    node.fields = [...(node.fields ?? []), attr.value.value]
-    node.subSpans.set('fields', attr.value.span)
-    return
-  }
-  const items = asStringList(cursor, attr.value, attr.rawKey)
-  if (!items) return
-  node.fields = [...(node.fields ?? []), ...items]
-  node.subSpans.set('fields', attr.value.span)
 }
 
 const SHAPE_HANDLERS: Readonly<Record<string, _ShapeHandler>> = {
@@ -310,8 +337,14 @@ const SHAPE_HANDLERS: Readonly<Record<string, _ShapeHandler>> = {
   to: (c, n, a) => {
     n.to = asNumber(c, a.value, a.rawKey) ?? n.to
   },
-  fields: (c, n, a) => {
-    append_shape_fields(c, n, a)
+  lanes: (c, n, a) => {
+    const items = asSpannedStringList(c, a.value, a.rawKey)
+    if (items) {
+      n.lanes = recordItemSubSpans('lanes', items, (k, sp) => {
+        n.subSpans.set(k, sp)
+      })
+      n.subSpans.set('lanes', a.value.span)
+    }
   },
   state: (c, n, a) => {
     const v = asEnum(c, a.value, STATE_KINDS, 'state')
@@ -333,10 +366,10 @@ const CONTAINER_HANDLERS: Readonly<Record<string, _ContainerHandler>> = {
   gap: (c, n, a) => {
     n.gap = asNumber(c, a.value, a.rawKey) ?? n.gap
   },
-  colGap: (c, n, a) => {
+  col_gap: (c, n, a) => {
     n.colGap = asNumber(c, a.value, a.rawKey) ?? n.colGap
   },
-  rowGap: (c, n, a) => {
+  row_gap: (c, n, a) => {
     n.rowGap = asNumber(c, a.value, a.rawKey) ?? n.rowGap
   },
   padding: (c, n, a) => {
@@ -408,21 +441,103 @@ const WIRE_HANDLERS: Readonly<Record<string, _WireHandler>> = {
       sub.set('color', a.value.span)
     }
   },
+  use: (c, w, a, sub) => {
+    const items = asSpannedUseList(c, a.value)
+    if (items) {
+      w.use = recordItemSubSpans('use', items, (k, sp) => {
+        sub.set(k, sp)
+      })
+      sub.set('use', a.value.span)
+    }
+  },
 }
 
-const ALLOWED_SHAPE_ATTRS = new Set([
-  ...Object.keys(COMMON_HANDLERS),
-  ...Object.keys(SHAPE_HANDLERS),
-])
+const COMMON_KEYS = Object.keys(COMMON_HANDLERS)
+const SHAPE_BASE_KEYS = [...COMMON_KEYS, 'align', 'gap']
 
-const ALLOWED_CONTAINER_ATTRS = new Set([
-  ...Object.keys(COMMON_HANDLERS),
-  ...Object.keys(CONTAINER_HANDLERS),
-])
+function make_allowed_set(
+  base: readonly string[],
+  extra: readonly string[],
+): ReadonlySet<string> {
+  return new Set([...base, ...extra])
+}
+
+const ALLOWED_BY_SHAPE: Readonly<Record<ShapeKind, ReadonlySet<string>>> = {
+  box: make_allowed_set(SHAPE_BASE_KEYS, ['z']),
+  plate: make_allowed_set(SHAPE_BASE_KEYS, ['z']),
+  store: make_allowed_set(SHAPE_BASE_KEYS, []),
+  bus: make_allowed_set(SHAPE_BASE_KEYS, []),
+  chip: make_allowed_set(SHAPE_BASE_KEYS, []),
+  circle: make_allowed_set(SHAPE_BASE_KEYS, ['state']),
+  bar: make_allowed_set(SHAPE_BASE_KEYS, ['from', 'to']),
+  label: make_allowed_set(SHAPE_BASE_KEYS, []),
+  region: make_allowed_set(SHAPE_BASE_KEYS, ['from', 'to', 'lanes']),
+  diamond: make_allowed_set(SHAPE_BASE_KEYS, []),
+  cards: make_allowed_set(SHAPE_BASE_KEYS, []),
+  record: make_allowed_set(SHAPE_BASE_KEYS, []),
+  packet: make_allowed_set(SHAPE_BASE_KEYS, []),
+}
+
+const ALLOWED_BY_LAYOUT: Readonly<Record<LayoutKind, ReadonlySet<string>>> =
+  {
+    row: make_allowed_set(COMMON_KEYS, [
+      'gap',
+      'align',
+      'justify',
+      'wrap',
+      'padding',
+    ]),
+    col: make_allowed_set(COMMON_KEYS, [
+      'gap',
+      'align',
+      'justify',
+      'wrap',
+      'padding',
+    ]),
+    grid: make_allowed_set(COMMON_KEYS, [
+      'cols',
+      'gap',
+      'col_gap',
+      'row_gap',
+      'align',
+      'padding',
+    ]),
+    group: make_allowed_set(COMMON_KEYS, [
+      'gap',
+      'padding',
+      'align',
+      'justify',
+      'dir',
+    ]),
+    lanes: make_allowed_set(COMMON_KEYS, [
+      'gap',
+      'padding',
+      'ticks',
+      'align',
+    ]),
+    lane: make_allowed_set(COMMON_KEYS, ['gap', 'padding', 'align']),
+    stack: make_allowed_set(COMMON_KEYS, ['dz', 'gap', 'padding', 'align']),
+    auto: make_allowed_set(COMMON_KEYS, [
+      'dir',
+      'gap',
+      'col_gap',
+      'row_gap',
+      'padding',
+      'align',
+    ]),
+    manual: make_allowed_set(COMMON_KEYS, ['padding', 'align']),
+    sequence: make_allowed_set(COMMON_KEYS, ['gap', 'padding', 'align']),
+  }
 
 const ALLOWED_WIRE_ATTRS = new Set(Object.keys(WIRE_HANDLERS))
-
 const WIRE_FLAG_KEYS: ReadonlySet<string> = new Set(['accent'])
+const EMPTY_FLAGS: ReadonlySet<string> = new Set()
+
+const FIELD_ATTRS: ReadonlySet<string> = new Set([
+  'color',
+  'badge',
+  'detail',
+])
 
 function flush_sub_spans(
   target: object,
@@ -441,22 +556,100 @@ function finalize_node<T extends _MutableNodeCommon>(
   return rest
 }
 
-function maybe_read_positional_id(
+function check_removed_positional_id(
   cursor: ParserCursor,
-  existingId: Spanned<string> | undefined,
+  kindName: string,
+  kindSpan: Span,
+  prefixId: Spanned<string> | undefined,
 ): Spanned<string> | undefined {
-  if (existingId) return existingId
+  if (prefixId) return prefixId
   if (!cursor.at('ident')) return undefined
   const tok = cursor.peek()
-  if (cursor.peek(1).kind === 'equals') return undefined
-  if (NODE_FLAG_KEYS.has(tok.value)) return undefined
+  if (cursor.peek(1).kind === 'equals' || NODE_FLAG_KEYS.has(tok.value)) {
+    return undefined
+  }
   cursor.advance()
+  const fullSpan = mergeSpans(kindSpan, tok.span)
+  cursor.error(
+    'LF1010',
+    `positional node ID '${tok.value}' is not allowed; use '${tok.value}: ${kindName}'`,
+    fullSpan,
+    `use prefix ID syntax: '${tok.value}: ${kindName} ...'`,
+    {
+      message: `rewrite as '${tok.value}: ${kindName}'`,
+      span: fullSpan,
+      replacement: `${tok.value}: ${kindName}`,
+    },
+  )
   return { value: tok.value, span: tok.span }
 }
 
-function maybe_read_label(cursor: ParserCursor): string | undefined {
+function maybe_read_label(
+  cursor: ParserCursor,
+): Spanned<string> | undefined {
   if (!cursor.at('string')) return undefined
-  return cursor.advance().value
+  const tok = cursor.advance()
+  return { value: tok.value, span: tok.span }
+}
+
+function report_removed_node_attr(
+  cursor: ParserCursor,
+  attr: ParsedAttr,
+  context: string,
+  isFieldShape: boolean,
+): boolean {
+  if (attr.key === 'id') {
+    cursor.error(
+      'LF1013',
+      `attribute 'id' is not allowed on ${context}`,
+      attr.keySpan,
+      "declare node IDs with prefix syntax: '<id>: <kind> ...'",
+    )
+    return true
+  }
+  if (attr.key === 'fields' && isFieldShape) {
+    cursor.error(
+      'LF1013',
+      "attribute 'fields' was removed; declare fields inside a '{ ... }' block",
+      attr.keySpan,
+      'example: users: record "Users" { id: "uuid" badge="PK" }',
+    )
+    return true
+  }
+  return false
+}
+
+function is_field_shape(shape: ShapeKind): boolean {
+  return shape === 'record' || shape === 'packet'
+}
+
+function lookup_shape_handler(
+  key: string,
+  allowed: ReadonlySet<string>,
+): _ShapeHandler | _CommonHandler | undefined {
+  if (!allowed.has(key)) return undefined
+  return SHAPE_HANDLERS[key] ?? COMMON_HANDLERS[key]
+}
+
+function apply_one_shape_attr(
+  cursor: ParserCursor,
+  node: _MutableShape,
+  attr: ParsedAttr,
+  allowed: ReadonlySet<string>,
+): void {
+  if (
+    report_removed_node_attr(
+      cursor,
+      attr,
+      `shape '${node.shape}'`,
+      is_field_shape(node.shape),
+    )
+  ) {
+    return
+  }
+  const handler = lookup_shape_handler(attr.key, allowed)
+  if (handler) handler(cursor, node, attr)
+  else reportUnknownAttr(cursor, attr, allowed, `shape '${node.shape}'`)
 }
 
 function apply_shape_attrs(
@@ -464,19 +657,37 @@ function apply_shape_attrs(
   node: _MutableShape,
   attrs: readonly ParsedAttr[],
 ): void {
+  const allowed = ALLOWED_BY_SHAPE[node.shape]
   for (const attr of attrs) {
-    const handler = SHAPE_HANDLERS[attr.key] ?? COMMON_HANDLERS[attr.key]
+    apply_one_shape_attr(cursor, node, attr, allowed)
+  }
+}
+
+function apply_one_container_attr(
+  cursor: ParserCursor,
+  node: _MutableContainer,
+  attr: ParsedAttr,
+  allowed: ReadonlySet<string>,
+): void {
+  if (
+    report_removed_node_attr(
+      cursor,
+      attr,
+      `container '${node.layout}'`,
+      false,
+    )
+  ) {
+    return
+  }
+  if (allowed.has(attr.key)) {
+    const handler =
+      CONTAINER_HANDLERS[attr.key] ?? COMMON_HANDLERS[attr.key]
     if (handler) {
       handler(cursor, node, attr)
-    } else {
-      reportUnknownAttr(
-        cursor,
-        attr,
-        ALLOWED_SHAPE_ATTRS,
-        `shape '${node.shape}'`,
-      )
+      return
     }
   }
+  reportUnknownAttr(cursor, attr, allowed, `container '${node.layout}'`)
 }
 
 function apply_container_attrs(
@@ -484,30 +695,11 @@ function apply_container_attrs(
   node: _MutableContainer,
   attrs: readonly ParsedAttr[],
 ): void {
+  const allowed = ALLOWED_BY_LAYOUT[node.layout]
   for (const attr of attrs) {
-    const handler =
-      CONTAINER_HANDLERS[attr.key] ?? COMMON_HANDLERS[attr.key]
-    if (handler) {
-      handler(cursor, node, attr)
-    } else {
-      reportUnknownAttr(
-        cursor,
-        attr,
-        ALLOWED_CONTAINER_ATTRS,
-        `container '${node.layout}'`,
-      )
-    }
+    apply_one_container_attr(cursor, node, attr, allowed)
   }
 }
-
-export type BlockBodyParser = (
-  cursor: ParserCursor,
-  nodes: NodeSpec[],
-  wires: WireSpec[],
-  platePrefix?: string,
-  frames?: SequenceFrameSpec[],
-  phases?: LanePhaseSpec[],
-) => Span
 
 function has_anchor_target(anchor: _MutableAnchor | undefined): boolean {
   if (!anchor) return false
@@ -529,10 +721,47 @@ function reconcile_shape_align(node: _MutableShape): void {
   delete node.align
 }
 
+function reject_state_text_field(
+  cursor: ParserCursor,
+  node: _MutableShape,
+  key: 'label' | 'sub',
+  message: string,
+): void {
+  const value = node[key]
+  if (!value) return
+  cursor.error(
+    'LF1013',
+    message,
+    node.subSpans.get(key) ?? node.span,
+    "use 'chip' for a labeled terminator",
+  )
+  delete node[key]
+}
+
+function validate_state_marker_text(
+  cursor: ParserCursor,
+  node: _MutableShape,
+  displayKind: string,
+): void {
+  if (node.shape !== 'circle' || node.state === undefined) return
+  reject_state_text_field(
+    cursor,
+    node,
+    'label',
+    `'${displayKind}' cannot have a label`,
+  )
+  reject_state_text_field(
+    cursor,
+    node,
+    'sub',
+    `'${displayKind}' cannot have a subtitle ('sub')`,
+  )
+}
+
 function init_mutable_shape(
   shape: ShapeKind,
   id: Spanned<string> | undefined,
-  label: string | undefined,
+  label: Spanned<string> | undefined,
   defaultState: StateKind | undefined,
 ): _MutableShape {
   const node: _MutableShape = {
@@ -544,52 +773,303 @@ function init_mutable_shape(
     node.id = id.value
     node.subSpans.set('id', id.span)
   }
-  if (label !== undefined) node.label = label
+  if (label !== undefined) {
+    node.label = label.value
+    node.subSpans.set('label', label.span)
+  }
   if (defaultState !== undefined) node.state = defaultState
   return node
+}
+
+interface _MutableField {
+  name: string
+  type?: string
+  bits?: number
+  color?: ColorValue
+  badge?: string
+  detail?: string
+  span?: Span
+}
+
+const FIELD_HANDLERS: Readonly<
+  Record<string, (c: ParserCursor, f: _MutableField, a: ParsedAttr) => void>
+> = {
+  color: (c, f, a) => {
+    const v = asColor(c, a.value)
+    if (v !== undefined) {
+      f.color = v
+      setSubSpan(f, 'color', a.value.span)
+    }
+  },
+  badge: (c, f, a) => {
+    f.badge = asString(c, a.value, a.rawKey) ?? f.badge
+  },
+  detail: (c, f, a) => {
+    f.detail = asString(c, a.value, a.rawKey) ?? f.detail
+  },
+}
+
+function apply_field_attr(
+  cursor: ParserCursor,
+  field: _MutableField,
+  attr: ParsedAttr,
+): void {
+  const handler = FIELD_HANDLERS[attr.key]
+  if (handler) handler(cursor, field, attr)
+  else reportUnknownAttr(cursor, attr, FIELD_ATTRS, 'field')
+}
+
+function read_field_name(
+  cursor: ParserCursor,
+): Spanned<string> | undefined {
+  if (cursor.at('ident') || cursor.at('string')) {
+    const tok = cursor.advance()
+    return { value: tok.value, span: tok.span }
+  }
+  const tok = cursor.peek()
+  cursor.error(
+    'LF1010',
+    `expected field name, found '${tok.value || tok.kind}'`,
+    tok.span,
+  )
+  cursor.syncToStmtEnd()
+  return undefined
+}
+
+function read_record_field_type(cursor: ParserCursor): string | undefined {
+  if (!cursor.match('colon')) return undefined
+  if (cursor.at('string') || cursor.at('ident')) {
+    return cursor.advance().value
+  }
+  cursor.error(
+    'LF1011',
+    "expected field type string after ':'",
+    cursor.peek().span,
+    'example: id: "uuid"',
+  )
+  return undefined
+}
+
+function parse_record_field_stmt(
+  cursor: ParserCursor,
+): FieldEntry | undefined {
+  const name = read_field_name(cursor)
+  if (!name) return undefined
+  const type = read_record_field_type(cursor)
+  const field: _MutableField = {
+    name: name.value,
+    ...(type !== undefined ? { type } : {}),
+  }
+  for (const attr of parseAttrs(cursor, EMPTY_FLAGS)) {
+    apply_field_attr(cursor, field, attr)
+  }
+  field.span = mergeSpans(name.span, cursor.prevSpan(name.span))
+  return field
+}
+
+function parse_packet_field_stmt(
+  cursor: ParserCursor,
+): FieldEntry | undefined {
+  const name = read_field_name(cursor)
+  if (!name) return undefined
+  if (!cursor.match('colon')) {
+    cursor.error(
+      'LF1011',
+      `packet field '${name.value}' requires ': <bits>'`,
+      cursor.peek().span,
+      'example: ver: 4',
+    )
+    cursor.syncToStmtEnd()
+    return undefined
+  }
+  const bits = parseNumber(cursor)
+  if (!bits) {
+    cursor.error(
+      'LF1011',
+      `expected numeric bit count after '${name.value}:'`,
+      cursor.peek().span,
+      'example: ver: 4',
+    )
+    cursor.syncToStmtEnd()
+    return undefined
+  }
+  const field: _MutableField = { name: name.value, bits: bits.value }
+  for (const attr of parseAttrs(cursor, EMPTY_FLAGS)) {
+    apply_field_attr(cursor, field, attr)
+  }
+  field.span = mergeSpans(name.span, cursor.prevSpan(name.span))
+  return field
+}
+
+function parse_field_block_step(
+  cursor: ParserCursor,
+  fields: FieldEntry[],
+  parseOne: (c: ParserCursor) => FieldEntry | undefined,
+): void {
+  const before = cursor.pos
+  const entry = parseOne(cursor)
+  if (entry) fields.push(entry)
+  if (cursor.pos === before) cursor.syncToStmtEnd()
+}
+
+function parse_field_block(
+  cursor: ParserCursor,
+  parseOne: (c: ParserCursor) => FieldEntry | undefined,
+): { readonly fields: FieldEntry[]; readonly endSpan: Span } {
+  const open = cursor.advance()
+  const fields: FieldEntry[] = []
+  cursor.skipSeparators()
+  while (!cursor.at('rbrace') && !cursor.at('eof')) {
+    parse_field_block_step(cursor, fields, parseOne)
+    cursor.skipSeparators()
+  }
+  const close = cursor.match('rbrace')
+  if (!close) {
+    cursor.error('LF1015', "unclosed block: expected '}'", open.span)
+    return { fields, endSpan: cursor.peek().span }
+  }
+  return { fields, endSpan: close.span }
+}
+
+function skip_unexpected_block(
+  cursor: ParserCursor,
+  shape: ShapeKind,
+): Span {
+  const open = cursor.advance()
+  let depth = 1
+  while (!cursor.at('eof') && depth > 0) {
+    const tok = cursor.advance()
+    if (tok.kind === 'lbrace') depth += 1
+    else if (tok.kind === 'rbrace') depth -= 1
+  }
+  const endSpan = cursor.prevSpan(open.span)
+  cursor.error(
+    'LF1010',
+    `shape '${shape}' does not accept a '{ ... }' block`,
+    mergeSpans(open.span, endSpan),
+    "only containers, 'plate', 'record', and 'packet' accept '{ ... }' blocks",
+  )
+  return endSpan
+}
+
+function flush_plate_body(node: _MutableShape, target: BlockTarget): void {
+  node.children = target.nodes
+  if (target.wires.length > 0) node.wires = target.wires
+  if (target.dims.length > 0) node.dims = target.dims
+  if (target.notes.length > 0) node.notes = target.notes
+  if (target.marks.length > 0) node.marks = target.marks
+}
+
+function attach_plate_body(
+  cursor: ParserCursor,
+  node: _MutableShape,
+  parseBlock: BlockBodyParser,
+): Span {
+  const target: BlockTarget = {
+    nodes: [],
+    wires: [],
+    dims: [],
+    notes: [],
+    marks: [],
+  }
+  const endSpan = parseBlock(cursor, target)
+  flush_plate_body(node, target)
+  return endSpan
+}
+
+function attach_field_body(
+  cursor: ParserCursor,
+  node: _MutableShape,
+): Span {
+  const parseOne =
+    node.shape === 'packet'
+      ? parse_packet_field_stmt
+      : parse_record_field_stmt
+  const { fields, endSpan } = parse_field_block(cursor, parseOne)
+  if (fields.length > 0) node.fields = fields
+  return endSpan
+}
+
+function attach_shape_body(
+  cursor: ParserCursor,
+  node: _MutableShape,
+  parseBlock: BlockBodyParser,
+  fallbackEnd: Span,
+): Span {
+  if (!cursor.at('lbrace')) return fallbackEnd
+  if (node.shape === 'plate') {
+    return attach_plate_body(cursor, node, parseBlock)
+  }
+  if (node.shape === 'record' || node.shape === 'packet') {
+    return attach_field_body(cursor, node)
+  }
+  return skip_unexpected_block(cursor, node.shape)
 }
 
 /**
  * Parses a shape declaration (`box`, `plate`, `store`, `bus`, `chip`,
  * `circle`, `bar`, `label`, `region`, `diamond`, `cards`, `record`,
- * `packet`, or alias), including optional `{ children }` on `plate`.
+ * `packet`, or canonical alias `start`/`end`), including `{ ... }` bodies
+ * on `plate`, `record`, and `packet`.
  */
 export function parseShapeNode(
   cursor: ParserCursor,
   shape: ShapeKind,
   startSpan: Span,
+  kindSpan: Span,
   prefixId: Spanned<string> | undefined,
   parseBlock: BlockBodyParser,
-  enclosingWires: WireSpec[],
   defaultState?: StateKind,
+  displayKind?: string,
 ): ShapeNodeSpec {
-  const id = maybe_read_positional_id(cursor, prefixId)
+  const kindLabel = displayKind ?? shape
+  const id = check_removed_positional_id(
+    cursor,
+    kindLabel,
+    kindSpan,
+    prefixId,
+  )
   const label = maybe_read_label(cursor)
   const attrs = parseAttrs(cursor, NODE_FLAG_KEYS)
   const node = init_mutable_shape(shape, id, label, defaultState)
   apply_shape_attrs(cursor, node, attrs)
   reconcile_shape_align(node)
 
-  let endSpan = cursor.prevSpan(startSpan)
-  if (cursor.at('lbrace')) {
-    const children: NodeSpec[] = []
-    endSpan = parseBlock(cursor, children, enclosingWires, node.id)
-    node.children = children
-  }
-
+  const endSpan = attach_shape_body(
+    cursor,
+    node,
+    parseBlock,
+    cursor.prevSpan(startSpan),
+  )
   node.span = mergeSpans(startSpan, endSpan)
+  validate_state_marker_text(cursor, node, kindLabel)
   return finalize_node(node) as ShapeNodeSpec
 }
 
-function flush_container_collections(
-  node: _MutableContainer,
-  wires: WireSpec[],
-  frames: SequenceFrameSpec[],
-  phases: LanePhaseSpec[],
+function flush_block_annotations(
+  node: { dims?: DimSpec[]; notes?: NoteSpec[]; marks?: MarkSpec[] },
+  target: BlockTarget,
 ): void {
-  if (wires.length > 0) node.wires = wires
-  if (frames.length > 0) node.frames = frames
-  if (phases.length > 0) node.phases = phases
+  if (target.dims.length > 0) node.dims = target.dims
+  if (target.notes.length > 0) node.notes = target.notes
+  if (target.marks.length > 0) node.marks = target.marks
+}
+
+function non_empty_list<T>(list: T[] | undefined): T[] | undefined {
+  return list && list.length > 0 ? list : undefined
+}
+
+function flush_container_body(
+  node: _MutableContainer,
+  target: BlockTarget,
+): void {
+  const wires = non_empty_list(target.wires)
+  const items = non_empty_list(target.items)
+  const phases = non_empty_list(target.phases)
+  if (wires) node.wires = wires
+  if (items) node.items = items
+  if (phases) node.phases = phases
+  flush_block_annotations(node, target)
 }
 
 function attach_container_body(
@@ -599,33 +1079,33 @@ function attach_container_body(
   fallbackEnd: Span,
 ): Span {
   if (!cursor.at('lbrace')) return fallbackEnd
-  const wires: WireSpec[] = []
-  const frames: SequenceFrameSpec[] = []
-  const phases: LanePhaseSpec[] = []
-  const endSpan = parseBlock(
-    cursor,
-    node.children,
-    wires,
-    undefined,
-    node.layout === 'sequence' ? frames : undefined,
-    node.layout === 'lanes' ? phases : undefined,
-  )
-  flush_container_collections(node, wires, frames, phases)
+  const target: BlockTarget = {
+    nodes: node.children,
+    wires: [],
+    dims: [],
+    notes: [],
+    marks: [],
+    ...(node.layout === 'sequence' ? { items: [] } : {}),
+    ...(node.layout === 'lanes' ? { phases: [] } : {}),
+  }
+  const endSpan = parseBlock(cursor, target)
+  flush_container_body(node, target)
   return endSpan
 }
 
 /**
  * Parses a container declaration (`row`, `col`, `grid`, `group`, `lanes`,
- * `lane`, `stack`, `auto`, `manual`) with its `{ ... }` body.
+ * `lane`, `stack`, `auto`, `manual`, `sequence`) with its `{ ... }` body.
  */
 export function parseContainerNode(
   cursor: ParserCursor,
   layout: LayoutKind,
   startSpan: Span,
+  kindSpan: Span,
   prefixId: Spanned<string> | undefined,
   parseBlock: BlockBodyParser,
 ): ContainerNodeSpec {
-  const id = maybe_read_positional_id(cursor, prefixId)
+  const id = check_removed_positional_id(cursor, layout, kindSpan, prefixId)
   const label = maybe_read_label(cursor)
   const attrs = parseAttrs(cursor, NODE_FLAG_KEYS)
 
@@ -639,7 +1119,10 @@ export function parseContainerNode(
     node.id = id.value
     node.subSpans.set('id', id.span)
   }
-  if (label !== undefined) node.label = label
+  if (label !== undefined) {
+    node.label = label.value
+    node.subSpans.set('label', label.span)
+  }
   apply_container_attrs(cursor, node, attrs)
 
   const endSpan = attach_container_body(
@@ -652,49 +1135,115 @@ export function parseContainerNode(
   return finalize_node(node) as ContainerNodeSpec
 }
 
-const ARROW_TO_KIND: Readonly<Record<string, ArrowKind>> = {
-  '->': 'end',
-  '<-': 'start',
-  '<->': 'both',
-  '--': 'none',
-}
-
-interface _WireChainLink {
-  readonly from: Spanned<string>
+interface _ArrowSpec {
   readonly arrow: ArrowKind
-  readonly to: Spanned<string>
+  readonly dashed: boolean
 }
 
-function read_wire_chain(cursor: ParserCursor): _WireChainLink[] {
-  const links: _WireChainLink[] = []
-  let prev = parseEndpoint(cursor)
-  while (prev && cursor.at('arrow')) {
-    const arrowTok = cursor.advance()
-    const next = parseEndpoint(cursor)
-    if (!next) {
+const ARROW_TABLE: Readonly<Record<string, _ArrowSpec>> = {
+  '->': { arrow: 'end', dashed: false },
+  '<-': { arrow: 'start', dashed: false },
+  '<->': { arrow: 'both', dashed: false },
+  '--': { arrow: 'none', dashed: false },
+  '-->': { arrow: 'end', dashed: true },
+  '<--': { arrow: 'start', dashed: true },
+  '<-->': { arrow: 'both', dashed: true },
+}
+
+interface _WireHop {
+  readonly from: readonly Spanned<string>[]
+  readonly arrow: ArrowKind
+  readonly dashed: boolean
+  readonly to: readonly Spanned<string>[]
+  label?: string
+}
+
+function read_endpoint_list_items(cursor: ParserCursor): Spanned<string>[] {
+  const items: Spanned<string>[] = []
+  cursor.skipNewlines()
+  while (!cursor.at('rbracket') && !cursor.at('eof')) {
+    const ep = parseEndpoint(cursor)
+    if (!ep) {
       cursor.error(
         'LF1011',
-        `expected target endpoint after '${arrowTok.value}'`,
+        'expected endpoint in wire list',
         cursor.peek().span,
       )
       break
     }
-    links.push({
-      from: prev,
-      arrow: ARROW_TO_KIND[arrowTok.value] ?? 'end',
-      to: next,
-    })
-    prev = next
+    items.push(ep)
+    cursor.skipNewlines()
+    cursor.match('comma')
+    cursor.skipNewlines()
   }
-  return links
+  return items
 }
 
-function qualify_plate_ref(
-  ref: string,
-  prefix: string | undefined,
-): string {
-  if (!prefix) return ref
-  return ref.includes('.') ? ref : `${prefix}.${ref}`
+function read_endpoint_list(
+  cursor: ParserCursor,
+): readonly Spanned<string>[] | undefined {
+  const open = cursor.advance()
+  const items = read_endpoint_list_items(cursor)
+  if (!cursor.match('rbracket')) {
+    cursor.error(
+      'LF1011',
+      "expected ']' to close wire endpoint list",
+      open.span,
+    )
+  }
+  if (items.length === 0) {
+    cursor.error('LF1011', 'wire endpoint list cannot be empty', open.span)
+    return undefined
+  }
+  return items
+}
+
+function read_wire_operand(
+  cursor: ParserCursor,
+): readonly Spanned<string>[] | undefined {
+  if (cursor.at('lbracket')) return read_endpoint_list(cursor)
+  const ep = parseEndpoint(cursor)
+  return ep ? [ep] : undefined
+}
+
+function read_one_wire_hop(
+  cursor: ParserCursor,
+  from: readonly Spanned<string>[],
+): _WireHop | undefined {
+  const arrowTok = cursor.advance()
+  const next = read_wire_operand(cursor)
+  if (!next) {
+    cursor.error(
+      'LF1011',
+      `expected target endpoint after '${arrowTok.value}'`,
+      cursor.peek().span,
+    )
+    return undefined
+  }
+  const spec = ARROW_TABLE[arrowTok.value] ?? {
+    arrow: 'end',
+    dashed: false,
+  }
+  const inlineLabel = maybe_read_label(cursor)?.value
+  return {
+    from,
+    arrow: spec.arrow,
+    dashed: spec.dashed,
+    to: next,
+    ...(inlineLabel !== undefined ? { label: inlineLabel } : {}),
+  }
+}
+
+function read_wire_hops(cursor: ParserCursor): _WireHop[] {
+  const hops: _WireHop[] = []
+  let prev = read_wire_operand(cursor)
+  while (prev && cursor.at('arrow')) {
+    const hop = read_one_wire_hop(cursor, prev)
+    if (!hop) break
+    hops.push(hop)
+    prev = hop.to
+  }
+  return hops
 }
 
 function apply_wire_attrs(
@@ -714,67 +1263,84 @@ function apply_wire_attrs(
   }
 }
 
+interface _ExpandedLink {
+  readonly from: Spanned<string>
+  readonly to: Spanned<string>
+  readonly arrow: ArrowKind
+  readonly dashed: boolean
+  readonly label?: string
+}
+
+function expand_wire_hops(hops: readonly _WireHop[]): _ExpandedLink[] {
+  const out: _ExpandedLink[] = []
+  for (const hop of hops) {
+    for (const from of hop.from) {
+      for (const to of hop.to) {
+        out.push({
+          from,
+          to,
+          arrow: hop.arrow,
+          dashed: hop.dashed,
+          ...(hop.label !== undefined ? { label: hop.label } : {}),
+        })
+      }
+    }
+  }
+  return out
+}
+
 function build_wire_from_link(
   cursor: ParserCursor,
-  link: _WireChainLink,
-  inlineLabel: string | undefined,
+  link: _ExpandedLink,
   attrs: readonly ParsedAttr[],
-  chainIdx: number,
-  chainLen: number,
-  platePrefix: string | undefined,
+  index: number,
+  total: number,
 ): WireSpec {
   const wire: _MutableWire = {
-    from: qualify_plate_ref(link.from.value, platePrefix),
-    to: qualify_plate_ref(link.to.value, platePrefix),
+    from: link.from.value,
+    to: link.to.value,
     arrow: link.arrow,
+    ...(link.dashed ? { style: 'dashed' } : {}),
+    ...(link.label !== undefined ? { label: link.label } : {}),
     span: mergeSpans(link.from.span, link.to.span),
   }
-  if (inlineLabel !== undefined) wire.label = inlineLabel
   const subSpans = new Map<string, Span>([
     ['from', link.from.span],
     ['to', link.to.span],
   ])
-  apply_wire_attrs(cursor, wire, attrs, subSpans, chainIdx === 0)
-  if (wire.id && chainLen > 1) wire.id = `${wire.id}-${chainIdx + 1}`
+  apply_wire_attrs(cursor, wire, attrs, subSpans, index === 0)
+  if (wire.id && total > 1) wire.id = `${wire.id}-${index + 1}`
   flush_sub_spans(wire, subSpans)
   return wire
 }
 
-function read_wire_label_and_attrs(cursor: ParserCursor): {
-  readonly label: string | undefined
-  readonly attrs: readonly ParsedAttr[]
-} {
-  const preLabel = maybe_read_label(cursor)
-  const preAttrs = parseAttrs(cursor, WIRE_FLAG_KEYS)
-  if (preLabel !== undefined) return { label: preLabel, attrs: preAttrs }
-  const postLabel = maybe_read_label(cursor)
-  if (postLabel === undefined) return { label: undefined, attrs: preAttrs }
-  const postAttrs = parseAttrs(cursor, WIRE_FLAG_KEYS)
-  return { label: postLabel, attrs: [...preAttrs, ...postAttrs] }
+function read_trailing_wire_attrs(
+  cursor: ParserCursor,
+  hops: _WireHop[],
+): readonly ParsedAttr[] {
+  const attrs = [...parseAttrs(cursor, WIRE_FLAG_KEYS)]
+  const lastHop = hops[hops.length - 1]
+  if (lastHop && lastHop.label === undefined && cursor.at('string')) {
+    lastHop.label = cursor.advance().value
+    attrs.push(...parseAttrs(cursor, WIRE_FLAG_KEYS))
+  }
+  return attrs
 }
 
 /**
- * Parses a wire statement including chained arrows (`a -> b -> c [attrs]`)
- * and inline wire labels (`a -> b "label" [attrs]`).
+ * Parses a wire statement supporting solid/dashed arrows (`->`, `<-`,
+ * `<->`, `--`, `-->`, `<--`, `<-->`), chains with per-hop labels (`a -> b
+ * "req" -> c "sql"`), and fan-out/fan-in lists (`a -> [b, c]`, `[a, b] ->
+ * c`).
  */
 export function parseWireChain(
   cursor: ParserCursor,
-  outWires: WireSpec[],
-  platePrefix?: string,
+  emit: (wire: WireSpec) => void,
 ): void {
-  const links = read_wire_chain(cursor)
-  const { label: inlineLabel, attrs } = read_wire_label_and_attrs(cursor)
+  const hops = read_wire_hops(cursor)
+  const attrs = read_trailing_wire_attrs(cursor, hops)
+  const links = expand_wire_hops(hops)
   for (let i = 0; i < links.length; i += 1) {
-    outWires.push(
-      build_wire_from_link(
-        cursor,
-        links[i]!,
-        inlineLabel,
-        attrs,
-        i,
-        links.length,
-        platePrefix,
-      ),
-    )
+    emit(build_wire_from_link(cursor, links[i]!, attrs, i, links.length))
   }
 }
