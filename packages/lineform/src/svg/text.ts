@@ -124,7 +124,7 @@ function resolve_shape_box_builder(
 
 function compute_text_box(part: PlannedPart): _TextBox {
   if (is_iso_plate(part)) {
-    return compute_plate_text_box(part.rect, Boolean(part.note))
+    return compute_plate_text_box(part.rect, Boolean(part.sub))
   }
   const builder = resolve_shape_box_builder(part)
   return builder ? builder(part.rect) : default_text_box(part.rect)
@@ -376,26 +376,8 @@ function render_external_part_label(part: PlannedPart): string {
   })
 }
 
-function render_small_state_label(part: PlannedPart): string {
-  if (!part.label) return ''
-  const cx = part.rect.x + part.rect.w / 2
-  const y = part.rect.y + part.rect.h + 11
-  return renderGlyphText({
-    text: split_lines(part.label),
-    x: cx,
-    y,
-    lineHeight: 13,
-    className: 'lf-note',
-    anchor: 'middle',
-  })
-}
-
 function is_small_state_circle(part: PlannedPart): boolean {
-  return (
-    part.shape === 'circle' &&
-    part.state !== undefined &&
-    Math.min(part.rect.w, part.rect.h) < 36
-  )
+  return part.shape === 'circle' && part.state !== undefined
 }
 
 const STRUCTURED_SHAPES = new Set<PlannedPart['shape']>([
@@ -405,21 +387,21 @@ const STRUCTURED_SHAPES = new Set<PlannedPart['shape']>([
 
 function render_special_part_words(part: PlannedPart): string | undefined {
   if (STRUCTURED_SHAPES.has(part.shape)) return ''
-  if (is_small_state_circle(part)) return render_small_state_label(part)
+  if (is_small_state_circle(part)) return ''
   if (part.textFit?.external) return render_external_part_label(part)
   return undefined
 }
 
 /**
- * Renders a part's label and subtitle note with shape-specific optical
- * centering and multi-line `<tspan>` support.
+ * Renders a part's label and subtitle with shape-specific optical centering
+ * and multi-line `<tspan>` support.
  */
 export function renderPartWords(part: PlannedPart): string {
   const special = render_special_part_words(part)
   if (special !== undefined) return special
   return renderWordsInBox(
     part.label,
-    part.note,
+    part.sub,
     compute_text_box(part),
     resolve_align(part),
     has_pattern_fill(part.fill),

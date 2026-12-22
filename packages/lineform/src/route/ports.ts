@@ -162,6 +162,42 @@ function find_port_peer(
   return undefined
 }
 
+function wire_end_side_for_port(
+  wire: ResolvedWire,
+  partId: string,
+  portId: string,
+): Side | undefined {
+  if (wire_matches_port(wire.from, partId, portId)) return wire.from.side
+  if (wire_matches_port(wire.to, partId, portId)) return wire.to.side
+  return undefined
+}
+
+function find_port_peer_side(
+  partId: string,
+  portId: string,
+  wires: readonly ResolvedWire[],
+): Side | undefined {
+  for (const wire of wires) {
+    const side = wire_end_side_for_port(wire, partId, portId)
+    if (side) return side
+  }
+  return undefined
+}
+
+function resolve_record_port_side(
+  node: ResolvedShapeNode,
+  spec: ResolvedPortSpec,
+  index: number,
+  rects: ReadonlyMap<string, Rect>,
+  wires: readonly ResolvedWire[],
+): Side {
+  return (
+    spec.side ??
+    find_port_peer_side(node.scopedId, spec.id, wires) ??
+    infer_port_side(node.scopedId, spec.id, index, rects, wires, true)
+  )
+}
+
 function build_record_port(
   node: ResolvedShapeNode,
   rect: Rect,
@@ -171,9 +207,7 @@ function build_record_port(
   wires: readonly ResolvedWire[],
 ): PlannedPort {
   const fIdx = record_field_index(node, spec.id)
-  const side =
-    spec.side ??
-    infer_port_side(node.scopedId, spec.id, index, rects, wires, true)
+  const side = resolve_record_port_side(node, spec, index, rects, wires)
   const along =
     fIdx >= 0 ? recordFieldAlong(node, rect, fIdx) : (spec.along ?? 0.5)
   const base: PlannedPort = {
@@ -350,17 +384,49 @@ function resolve_implicit_end(
   return { at: sidePoint(selfRect, side, 0.5), side, along: 0.5 }
 }
 
+function resolve_explicit_port_along(
+  ref: EndpointRef,
+  named: PlannedPort,
+  node: ResolvedNode | undefined,
+): number {
+  const specAlong = node?.ports.find((p) => p.id === named.id)?.along
+  if (ref.along === undefined || ref.along === specAlong) return named.along
+  return ref.along
+}
+
+function resolve_explicit_port_side(
+  ref: EndpointRef,
+  named: PlannedPort,
+  node: ResolvedNode | undefined,
+  selfRect: Rect,
+): EndpointPosition | undefined {
+  if (!ref.side) return undefined
+  const along = resolve_explicit_port_along(ref, named, node)
+  return {
+    at: sidePoint(selfRect, ref.side, along),
+    side: ref.side,
+    along,
+  }
+}
+
+function is_floating_record_port(
+  node: ResolvedNode | undefined,
+  portId: string,
+): boolean {
+  if (!node || !is_record_with_fields(node)) return false
+  return !node.ports.find((p) => p.id === portId)?.side
+}
+
 function resolve_record_field_end(
+  ref: EndpointRef,
   named: PlannedPort,
   node: ResolvedNode | undefined,
   selfRect: Rect,
   otherRect: Rect,
 ): EndpointPosition {
-  if (!node || !is_record_with_fields(node)) {
-    return { at: named.at, side: named.side, along: named.along }
-  }
-  const spec = node.ports.find((p) => p.id === named.id)
-  if (spec?.side) {
+  const explicit = resolve_explicit_port_side(ref, named, node, selfRect)
+  if (explicit) return explicit
+  if (!is_floating_record_port(node, named.id)) {
     return { at: named.at, side: named.side, along: named.along }
   }
   const side = peer_horizontal_side(selfRect, otherRect)
@@ -383,6 +449,7 @@ function resolve_single_end(
   const named = find_named_port(ctx.portsByPart.get(ref.nodeId), ref.portId)
   if (named) {
     return resolve_record_field_end(
+      ref,
       named,
       ctx.nodes.get(ref.nodeId),
       selfRect,

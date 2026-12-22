@@ -1225,7 +1225,7 @@ export function renderSvg(
     plateTurns: compute_plate_turns(scene.parts),
   }
 
-  const titleText = scene.title ?? scene.label ?? 'Lineform diagram'
+  const titleText = scene.title ?? scene.caption ?? 'Lineform diagram'
   const styles = render_inline_style_tag(options.inlineStyles, theme)
   const rootAttrs = build_root_attrs(
     scene,

@@ -10,7 +10,7 @@ import type {
   ResolvedShapeNode,
   ShapeKind,
 } from '#src/ir'
-import { MARGIN, UNIT } from '#src/route'
+import { MARGIN, UNIT, badgeWidthPx } from '#src/route'
 
 import type { MeasureContext, MeasuredChild, MeasuredNode } from './types'
 
@@ -114,19 +114,18 @@ function href_pad(node: ResolvedShapeNode): number {
 
 function text_width_for_node(node: ResolvedShapeNode): number {
   const labelW = estimateTextWidth(node.label, CHAR_WIDTH)
-  const noteW = estimateTextWidth(node.note, NOTE_CHAR_WIDTH)
+  const noteW = estimateTextWidth(node.sub, NOTE_CHAR_WIDTH)
   return Math.max(labelW, noteW)
 }
 
 function is_compact_state_circle(node: ResolvedShapeNode): boolean {
-  const isMarker = node.state === 'initial' || node.state === 'terminal'
-  return isMarker && !node.label && !node.note
+  return node.state === 'initial' || node.state === 'terminal'
 }
 
 function measure_circle_size(node: ResolvedShapeNode): Point {
   if (is_compact_state_circle(node)) return [1, 1]
   const textW = text_width_for_node(node) + href_pad(node)
-  const extraH = node.note ? 0.5 : 0
+  const extraH = node.sub ? 0.5 : 0
   const diam = snapHalf(Math.max(2.5, textW + 1.0, 2.5 + extraH))
   return [diam, diam]
 }
@@ -139,7 +138,7 @@ function bar_width(node: ResolvedShapeNode): number {
 }
 
 function measure_bar_size(node: ResolvedShapeNode): Point {
-  const h = node.note ? 1.5 + SHAPE_METRICS.bar.noteExtraH : 1.5
+  const h = node.sub ? 1.5 + SHAPE_METRICS.bar.noteExtraH : 1.5
   return [snapHalf(bar_width(node)), h]
 }
 
@@ -147,7 +146,7 @@ function measure_diamond_size(node: ResolvedShapeNode): Point {
   const textW = text_width_for_node(node) + href_pad(node)
   const [portW, portH] = port_min_size(node.ports)
   const lines = line_count(node.label)
-  const noteH = node.note ? SHAPE_METRICS.diamond.noteExtraH : 0
+  const noteH = node.sub ? SHAPE_METRICS.diamond.noteExtraH : 0
   const textH = lines * 0.85 + noteH + 0.55
   const w = snapHalf(Math.max(5, textW * 1.45 + 1.2, portW))
   const h = snapHalf(Math.max(3, textH * 1.6 + 0.4, portH))
@@ -158,13 +157,17 @@ function field_row_text(field: FieldEntry): string {
   return field.type ? `${field.name}  ${field.type}` : field.name
 }
 
+function field_badge_extra_u(field: FieldEntry): number {
+  return field.badge ? (badgeWidthPx(field.badge) + 8) / UNIT : 0
+}
+
 function max_record_field_width(fields: readonly FieldEntry[]): number {
   let maxW = 0
   for (const field of fields) {
-    maxW = Math.max(
-      maxW,
-      estimateTextWidth(field_row_text(field), FIELD_CHAR_WIDTH),
-    )
+    const rowW =
+      estimateTextWidth(field_row_text(field), FIELD_CHAR_WIDTH) +
+      field_badge_extra_u(field)
+    maxW = Math.max(maxW, rowW)
   }
   return maxW
 }
@@ -208,7 +211,7 @@ function packet_needed_width(
 
 function measure_packet_size(node: ResolvedShapeNode): Point {
   const fields = node.parsedFields ?? []
-  const baseH = node.note ? 3 : 2.5
+  const baseH = node.sub ? 3 : 2.5
   if (fields.length === 0) return [12, baseH]
   const totalBits = packet_total_bits(fields)
   const labelMin =
@@ -224,7 +227,7 @@ function measure_standard_shape(node: ResolvedShapeNode): Point {
   const [portW, portH] = port_min_size(node.ports)
   const lines = line_count(node.label)
   const extraLinesH = Math.max(0, lines - 1) * 0.75
-  const noteH = node.note ? metric.noteExtraH : 0
+  const noteH = node.sub ? metric.noteExtraH : 0
   const cardsPad = node.shape === 'cards' ? CARDS_STACK_PAD : 0
   const w = snapHalf(
     Math.max(metric.minW, textW + metric.padX, portW) + cardsPad,
@@ -290,7 +293,7 @@ function measure_composite_plate(
   ctx: MeasureContext,
 ): MeasuredNode {
   const pad = 1
-  const titleRoom = (node.label ? 1.25 : 0) + (node.note ? 0.5 : 0)
+  const titleRoom = (node.label ? 1.25 : 0) + (node.sub ? 0.5 : 0)
   const padTop = pad
   const padBottom = pad + titleRoom
   const { children, contentW, contentH } = measure_plate_children(node, ctx)

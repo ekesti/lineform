@@ -288,7 +288,7 @@ function common_part_fields(
   | 'accent'
   | 'color'
   | 'label'
-  | 'note'
+  | 'sub'
   | 'detail'
   | 'href'
   | 'layer'
@@ -307,7 +307,7 @@ function common_part_fields(
     ...optional('shortId', node.shortId),
     ...optional('parentId', node.parentId),
     ...optional('label', node.label),
-    ...optional('note', node.note),
+    ...optional('sub', node.sub),
     ...optional('detail', node.detail),
     ...optional('href', node.href),
     ...optional('layer', node.layer),
@@ -861,7 +861,7 @@ function route_and_fit_scene(
     ...optional('frames', frames),
     origin,
     margin,
-    ...optional('minGrid', analyzed.grid),
+    ...optional('minGrid', analyzed.canvas),
   })
   return {
     width: fitted.width,
@@ -885,7 +885,7 @@ function route_and_fit_scene(
     analysis: analyzed.analysis,
     diagnostics,
     ...optional('title', analyzed.title),
-    ...optional('label', analyzed.label),
+    ...optional('caption', analyzed.caption),
     ...optional('portLabels', analyzed.portLabels),
   }
 }

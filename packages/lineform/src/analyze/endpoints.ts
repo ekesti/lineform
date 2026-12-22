@@ -1,7 +1,11 @@
 /**
- * Endpoint parsing and semantic resolution (scoped IDs, unique short IDs,
- * named ports, cardinal sides, and `:along` offsets) with Levenshtein fix
- * suggestions.
+ * Endpoint parsing and semantic resolution:
+ *
+ * - `.` is strictly hierarchy / named port / record field lookup
+ * - `::` is strictly cardinal side (`n|e|s|w`) + optional `:along` fraction
+ * - Supports `record.field::e` / `record.field::w` field-row side attachment
+ * - Emits `LF2004` with `node::side` fix suggestion for legacy `node.e`
+ *   syntax
  */
 
 import type {
@@ -20,8 +24,10 @@ const CARDINAL_SIDES: ReadonlySet<Side> = new Set(['n', 'e', 's', 'w'])
 
 export interface ParsedRawEndpoint {
   readonly base: string
+  readonly side?: string
   readonly along?: number
   readonly alongText?: string
+  readonly hasGeom?: boolean
 }
 
 export interface LookupContext {
@@ -31,21 +37,51 @@ export interface LookupContext {
   readonly diagnostics: Diagnostic[]
 }
 
-/**
- * Splits a raw endpoint string such as `'edge.api.s:0.25'` into its base
- * path and optional numeric `:along` offset.
- */
-export function parseEndpointRaw(raw: string): ParsedRawEndpoint {
-  const colonIdx = raw.lastIndexOf(':')
-  if (colonIdx === -1) return { base: raw }
-  const tail = raw.slice(colonIdx + 1)
+function parse_along_tail(text: string): {
+  readonly head: string
+  readonly along?: number
+  readonly alongText?: string
+} {
+  const colonIdx = text.lastIndexOf(':')
+  if (colonIdx === -1) return { head: text }
+  const tail = text.slice(colonIdx + 1)
   const parsed = Number(tail)
-  if (!Number.isFinite(parsed) || tail.length === 0) return { base: raw }
+  if (!Number.isFinite(parsed) || tail.length === 0) return { head: text }
   return {
-    base: raw.slice(0, colonIdx),
+    head: text.slice(0, colonIdx),
     along: parsed,
     alongText: `:${tail}`,
   }
+}
+
+/**
+ * Splits a raw endpoint string such as `'edge.api::s:0.25'` or
+ * `'users.id::e'` into its hierarchy/member `base`, optional `::side`, and
+ * optional numeric `:along` offset.
+ */
+export function parseEndpointRaw(raw: string): ParsedRawEndpoint {
+  const dcolonIdx = raw.indexOf('::')
+  if (dcolonIdx !== -1) {
+    const base = raw.slice(0, dcolonIdx)
+    const { head, along, alongText } = parse_along_tail(
+      raw.slice(dcolonIdx + 2),
+    )
+    return {
+      base,
+      side: head,
+      hasGeom: true,
+      ...(along !== undefined ? { along, alongText } : {}),
+    }
+  }
+  const { head, along, alongText } = parse_along_tail(raw)
+  return along !== undefined
+    ? { base: head, along, alongText }
+    : { base: raw }
+}
+
+function format_geom_suffix(parsed: ParsedRawEndpoint): string {
+  const along = parsed.alongText ?? ''
+  return parsed.hasGeom ? `::${parsed.side ?? ''}${along}` : along
 }
 
 type _NodeLookupResult =
@@ -141,27 +177,76 @@ function emit_unknown_node(
   })
 }
 
+function emit_legacy_side_dot(
+  ctx: LookupContext,
+  raw: string,
+  nodePart: string,
+  node: ResolvedNode,
+  side: string,
+  alongText: string,
+  span?: Span,
+): void {
+  const replacement = `${nodePart}::${side}${alongText}`
+  ctx.diagnostics.push({
+    code: 'LF2004',
+    severity: 'error',
+    message: `unknown port '${side}' on node '${node.scopedId}' (use '::' for cardinal sides)`,
+    span,
+    hint: `use '::' for cardinal sides: '${replacement}'`,
+    fix: build_fix(span, raw, replacement),
+  })
+}
+
 function emit_unknown_port(
   ctx: LookupContext,
   raw: string,
   nodePart: string,
   node: ResolvedNode,
   portName: string,
-  alongText: string,
+  suffix: string,
   span?: Span,
 ): void {
-  const candidates = [...node.ports.map((p) => p.id), 'n', 'e', 's', 'w']
+  const candidates = node.ports.map((p) => p.id)
   const suggestion = findClosest(portName, candidates)
   const hint = suggestion
     ? `did you mean '${suggestion}'?`
-    : 'valid sides are n, e, s, w'
+    : "use '::n', '::e', '::s', or '::w' for cardinal sides"
   const fix = suggestion
-    ? build_fix(span, raw, `${nodePart}.${suggestion}${alongText}`)
+    ? build_fix(span, raw, `${nodePart}.${suggestion}${suffix}`)
     : undefined
   ctx.diagnostics.push({
     code: 'LF2004',
     severity: 'error',
     message: `unknown port '${portName}' on node '${node.scopedId}'`,
+    span,
+    hint,
+    fix,
+  })
+}
+
+function emit_invalid_cardinal_side(
+  ctx: LookupContext,
+  raw: string,
+  parsed: ParsedRawEndpoint,
+  nodeId: string,
+  span?: Span,
+): void {
+  const sideRaw = parsed.side ?? ''
+  const suggestion = findClosest(sideRaw, CARDINAL_SIDES)
+  const hint = suggestion
+    ? `did you mean '${suggestion}'? (valid cardinal sides: n, e, s, w)`
+    : 'valid cardinal sides are n, e, s, w'
+  const fix = suggestion
+    ? build_fix(
+        span,
+        raw,
+        `${parsed.base}::${suggestion}${parsed.alongText ?? ''}`,
+      )
+    : undefined
+  ctx.diagnostics.push({
+    code: 'LF2004',
+    severity: 'error',
+    message: `invalid cardinal side '${sideRaw}' on node '${nodeId}'`,
     span,
     hint,
     fix,
@@ -184,27 +269,94 @@ function build_port_endpoint(
   }
 }
 
+function with_side_and_along(
+  ep: EndpointRef,
+  side: Side,
+  along: number | undefined,
+): EndpointRef {
+  return along !== undefined ? { ...ep, side, along } : { ...ep, side }
+}
+
+function apply_geom_attachment(
+  ctx: LookupContext,
+  raw: string,
+  parsed: ParsedRawEndpoint,
+  ep: EndpointRef,
+  span?: Span,
+): EndpointRef {
+  if (!parsed.hasGeom) return ep
+  const { side } = parsed
+  if (side && CARDINAL_SIDES.has(side as Side)) {
+    return with_side_and_along(ep, side as Side, parsed.along ?? ep.along)
+  }
+  emit_invalid_cardinal_side(ctx, raw, parsed, ep.nodeId, span)
+  return ep
+}
+
+function resolve_legacy_side_member(
+  ctx: LookupContext,
+  raw: string,
+  nodePart: string,
+  node: ResolvedNode,
+  member: string,
+  parsed: ParsedRawEndpoint,
+  span?: Span,
+): EndpointRef {
+  emit_legacy_side_dot(
+    ctx,
+    raw,
+    nodePart,
+    node,
+    member,
+    parsed.alongText ?? '',
+    span,
+  )
+  return with_side_and_along(
+    { raw, nodeId: node.scopedId },
+    member as Side,
+    parsed.along,
+  )
+}
+
 function resolve_member_on_node(
   ctx: LookupContext,
   raw: string,
   nodePart: string,
   node: ResolvedNode,
   member: string,
-  along: number | undefined,
-  alongText: string,
+  parsed: ParsedRawEndpoint,
   span?: Span,
 ): EndpointRef {
   const port = node.ports.find((p) => p.id === member)
-  if (port) return build_port_endpoint(raw, node.scopedId, port, along)
-  if (CARDINAL_SIDES.has(member as Side)) {
-    return {
+  if (port) {
+    const baseEp = build_port_endpoint(
       raw,
-      nodeId: node.scopedId,
-      side: member as Side,
-      ...(along !== undefined ? { along } : {}),
-    }
+      node.scopedId,
+      port,
+      parsed.hasGeom ? undefined : parsed.along,
+    )
+    return apply_geom_attachment(ctx, raw, parsed, baseEp, span)
   }
-  emit_unknown_port(ctx, raw, nodePart, node, member, alongText, span)
+  if (!parsed.hasGeom && CARDINAL_SIDES.has(member as Side)) {
+    return resolve_legacy_side_member(
+      ctx,
+      raw,
+      nodePart,
+      node,
+      member,
+      parsed,
+      span,
+    )
+  }
+  emit_unknown_port(
+    ctx,
+    raw,
+    nodePart,
+    node,
+    member,
+    format_geom_suffix(parsed),
+    span,
+  )
   return { raw, nodeId: node.scopedId, portId: member }
 }
 
@@ -232,16 +384,14 @@ export function resolveNodeRef(
 function try_resolve_split_endpoint(
   ctx: LookupContext,
   raw: string,
-  base: string,
-  along: number | undefined,
-  alongText: string,
+  parsed: ParsedRawEndpoint,
   scopeId?: string,
   span?: Span,
 ): EndpointRef | undefined {
-  const dotIdx = base.lastIndexOf('.')
+  const dotIdx = parsed.base.lastIndexOf('.')
   if (dotIdx === -1) return undefined
-  const nodePart = base.slice(0, dotIdx)
-  const member = base.slice(dotIdx + 1)
+  const nodePart = parsed.base.slice(0, dotIdx)
+  const member = parsed.base.slice(dotIdx + 1)
   const parentLookup = lookupNode(ctx, nodePart, scopeId)
   if (parentLookup.kind === 'found') {
     return resolve_member_on_node(
@@ -250,8 +400,7 @@ function try_resolve_split_endpoint(
       nodePart,
       parentLookup.node,
       member,
-      along,
-      alongText,
+      parsed,
       span,
     )
   }
@@ -261,7 +410,7 @@ function try_resolve_split_endpoint(
       raw,
       nodePart,
       parentLookup.candidates,
-      `.${member}${alongText}`,
+      `.${member}${format_geom_suffix(parsed)}`,
       span,
     )
     return { raw, nodeId: parentLookup.candidates[0]! }
@@ -272,22 +421,30 @@ function try_resolve_split_endpoint(
 function resolve_direct_hit(
   ctx: LookupContext,
   raw: string,
-  base: string,
-  along: number | undefined,
-  alongText: string,
+  parsed: ParsedRawEndpoint,
   scopeId?: string,
   span?: Span,
 ): EndpointRef | undefined {
-  const direct = lookupNode(ctx, base, scopeId)
+  const direct = lookupNode(ctx, parsed.base, scopeId)
   if (direct.kind === 'found') {
-    return {
+    const baseEp: EndpointRef = {
       raw,
       nodeId: direct.node.scopedId,
-      ...(along !== undefined ? { along } : {}),
+      ...(!parsed.hasGeom && parsed.along !== undefined
+        ? { along: parsed.along }
+        : {}),
     }
+    return apply_geom_attachment(ctx, raw, parsed, baseEp, span)
   }
   if (direct.kind === 'ambiguous') {
-    emit_ambiguous(ctx, raw, base, direct.candidates, alongText, span)
+    emit_ambiguous(
+      ctx,
+      raw,
+      parsed.base,
+      direct.candidates,
+      format_geom_suffix(parsed),
+      span,
+    )
     return { raw, nodeId: direct.candidates[0]! }
   }
   return undefined
@@ -303,29 +460,20 @@ export function resolveEndpoint(
   scopeId?: string,
   span?: Span,
 ): EndpointRef {
-  const { base, along, alongText = '' } = parseEndpointRaw(raw)
-  const direct = resolve_direct_hit(
-    ctx,
-    raw,
-    base,
-    along,
-    alongText,
-    scopeId,
-    span,
-  )
+  const parsed = parseEndpointRaw(raw)
+  const direct = resolve_direct_hit(ctx, raw, parsed, scopeId, span)
   if (direct) return direct
-  const split = try_resolve_split_endpoint(
+  const split = try_resolve_split_endpoint(ctx, raw, parsed, scopeId, span)
+  if (split) return split
+  emit_unknown_node(
     ctx,
+    'LF2003',
     raw,
-    base,
-    along,
-    alongText,
-    scopeId,
+    parsed.base,
+    format_geom_suffix(parsed),
     span,
   )
-  if (split) return split
-  emit_unknown_node(ctx, 'LF2003', raw, base, alongText, span)
-  return { raw, nodeId: base }
+  return { raw, nodeId: parsed.base }
 }
 
 /**

@@ -279,7 +279,7 @@ function check_unused_layers(
         severity: 'warning',
         message: `unused layer '${layer.id}'`,
         span: layer.span,
-        hint: `assign elements with [layer=${layer.id}] or remove the layer`,
+        hint: `assign elements with layer=${layer.id} or remove the layer`,
       })
     }
   }

@@ -1,7 +1,7 @@
 /**
- * Semantic validation and parsing for `record`/`packet` fields, auto-field
- * ports, ANSI/custom colors, themes, wire curves, and state-machine
- * markers.
+ * Semantic validation for structured `record`/`packet` fields, auto-field
+ * ports, ANSI/custom colors, themes, wire curves, and `start`/`end`
+ * state-machine markers.
  */
 
 import {
@@ -102,7 +102,7 @@ export function validateColorValue(
 
 /**
  * Validates an optional {@link ColorValue} and normalizes it with the
- * `[accent]` boolean shorthand flag.
+ * `accent` boolean shorthand flag.
  */
 export function resolveColorAndAccent(
   rawColor: ColorValue | undefined,
@@ -171,62 +171,114 @@ export function resolveStateKind(
   return validate_enum(rawState, VALID_STATES, 'state', diagnostics, span)
 }
 
-function split_field_entry(
-  raw: string,
-): readonly [string, string | undefined] {
-  const idx = raw.indexOf(':')
-  if (idx === -1) return [raw.trim(), undefined]
-  return [raw.slice(0, idx).trim(), raw.slice(idx + 1).trim()]
+function has_non_empty_text(text: string | undefined): boolean {
+  return text !== undefined && text.trim().length > 0
 }
 
-function parse_record_field(
-  raw: string,
+/**
+ * Validates that `start`/`end` state markers never carry a non-empty label
+ * or subtitle (including when constructed programmatically via TS IR).
+ */
+export function validateStateMarker(
+  spec: ShapeNodeSpec,
+  stateKind: StateKind | undefined,
   diagnostics: Diagnostic[],
-  span?: Span,
+): void {
+  if (stateKind === undefined) return
+  if (!has_non_empty_text(spec.label) && !has_non_empty_text(spec.sub)) {
+    return
+  }
+  const markerName = stateKind === 'initial' ? 'start' : 'end'
+  diagnostics.push({
+    code: 'LF2011',
+    severity: 'error',
+    message: `state marker '${markerName}' cannot have a label or subtitle`,
+    span: spec.span,
+    hint: "use 'chip' for a labeled terminator",
+  })
+}
+
+function is_positive_int(value: number | undefined): value is number {
+  return value !== undefined && Number.isInteger(value) && value > 0
+}
+
+const FIELD_OPTIONAL_KEYS = [
+  'type',
+  'bits',
+  'badge',
+  'detail',
+  'span',
+] as const
+
+function build_validated_field(
+  entry: FieldEntry,
+  name: string,
+  color: ColorValue | undefined,
+): FieldEntry {
+  const out: Record<string, unknown> = { name }
+  if (color !== undefined) out.color = color
+  for (const key of FIELD_OPTIONAL_KEYS) {
+    const val = entry[key]
+    if (val !== undefined) out[key] = val
+  }
+  return out as unknown as FieldEntry
+}
+
+function validate_record_field(
+  entry: FieldEntry,
+  diagnostics: Diagnostic[],
+  fallbackSpan?: Span,
 ): FieldEntry | undefined {
-  const [name, type] = split_field_entry(raw)
+  const span = entry.span ?? fallbackSpan
+  const name = entry.name.trim()
   if (!name) {
     diagnostics.push({
       code: 'LF2009',
       severity: 'error',
-      message: `invalid record field '${raw}': missing field name`,
+      message: 'invalid record field: missing field name',
       span,
-      hint: "expected '<name>' or '<name>: <type>', e.g. 'id: uuid'",
+      hint: 'expected `<name>` or `<name>: "<type>"`, e.g. `id: "uuid"`',
     })
     return undefined
   }
-  return type ? { name, type } : { name }
+  const color = validateColorValue(
+    entry.color,
+    'field color',
+    diagnostics,
+    span,
+  )
+  return build_validated_field(entry, name, color)
 }
 
-function parse_positive_bits(raw: string | undefined): number | undefined {
-  if (!raw) return undefined
-  const bits = Number(raw)
-  return Number.isInteger(bits) && bits > 0 ? bits : undefined
-}
-
-function parse_packet_field(
-  raw: string,
+function validate_packet_field(
+  entry: FieldEntry,
   diagnostics: Diagnostic[],
-  span?: Span,
+  fallbackSpan?: Span,
 ): FieldEntry | undefined {
-  const [name, bitsRaw] = split_field_entry(raw)
-  const bits = parse_positive_bits(bitsRaw)
-  if (!name || bits === undefined) {
+  const span = entry.span ?? fallbackSpan
+  const name = entry.name.trim()
+  if (!name || !is_positive_int(entry.bits)) {
     diagnostics.push({
       code: 'LF2009',
       severity: 'error',
-      message: `invalid packet field '${raw}': expected positive integer bit count`,
+      message: `invalid packet field '${entry.name}': expected positive integer bit count`,
       span,
-      hint: "expected '<name>:<bits>', e.g. 'magic:16'",
+      hint: 'expected `<name>: <bits>`, e.g. `magic: 16`',
     })
     return undefined
   }
-  return { name, bits }
+  const color = validateColorValue(
+    entry.color,
+    'field color',
+    diagnostics,
+    span,
+  )
+  return build_validated_field(entry, name, color)
 }
 
 /**
- * Parses `fields` declarations on `record` (`"name: type"`) and `packet`
- * (`"name:bits"`) shapes into structured {@link FieldEntry} items.
+ * Validates structured {@link FieldEntry} items on `record` and `packet`
+ * shapes without string splitting.
  */
 export function parseShapeFields(
   spec: ShapeNodeSpec,
@@ -234,10 +286,10 @@ export function parseShapeFields(
   span?: Span,
 ): readonly FieldEntry[] | undefined {
   if (!spec.fields?.length) return undefined
-  const parser =
-    spec.shape === 'packet' ? parse_packet_field : parse_record_field
+  const validator =
+    spec.shape === 'packet' ? validate_packet_field : validate_record_field
   return spec.fields
-    .map((raw) => parser(raw, diagnostics, span))
+    .map((entry) => validator(entry, diagnostics, span))
     .filter((entry): entry is FieldEntry => entry !== undefined)
 }
 
@@ -259,7 +311,8 @@ function append_missing_field_ports(
 
 /**
  * Automatically registers per-field named ports on `record` shapes so
- * `user.id -> session.user_id` resolves cleanly without `LF2004`.
+ * `user.id -> session.user_id` and `user.id::e -> session.user_id::w`
+ * resolve cleanly without `LF2004`.
  */
 export function mergeRecordFieldPorts(
   spec: ShapeNodeSpec,

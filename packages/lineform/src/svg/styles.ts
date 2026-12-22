@@ -560,9 +560,27 @@ ${BUILTIN_THEMES_CSS}
   dominant-baseline: central;
 }
 
+.lf-record-row-tint,
 .lf-packet-cell-tint {
   fill: color-mix(in oklab, var(--_color, var(--_accent)) 8%, transparent);
   stroke: none;
+}
+
+.lf-record-badge-bg,
+.lf-packet-badge-bg {
+  fill: color-mix(in oklab, var(--_color, var(--_ink)) 10%, var(--_paper));
+  stroke: color-mix(in oklab, var(--_color, var(--_ink)) 38%, transparent);
+  stroke-width: calc(0.8 * var(--lf-sw));
+}
+
+.lf-record-badge,
+.lf-packet-badge {
+  fill: var(--_color, var(--_muted));
+  font-family: var(--_mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
 }
 
 /* Sequence diagrams: lifelines & combined fragment frames */

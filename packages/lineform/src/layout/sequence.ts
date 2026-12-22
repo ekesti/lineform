@@ -9,6 +9,7 @@ import type {
   Rect,
   ResolvedContainerNode,
   ResolvedNode,
+  ResolvedSequenceBranch,
   ResolvedSequenceFrame,
   ResolvedWire,
 } from '#src/ir'
@@ -49,7 +50,6 @@ interface _ParticipantInfo {
 }
 
 interface _FrameBranch {
-  readonly frame: ResolvedSequenceFrame
   readonly label?: string
   readonly allWireIds: ReadonlySet<string>
   readonly nested: readonly _CombinedFrame[]
@@ -178,22 +178,43 @@ function place_participants(
   return { participants, headerH, totalW: cursorX }
 }
 
+function collect_branch_wire_ids(
+  branch: ResolvedSequenceBranch,
+  out: Set<string>,
+): void {
+  for (const id of branch.wireIds) out.add(id)
+  for (const child of branch.frames) collect_frame_wire_ids(child, out)
+}
+
 function collect_frame_wire_ids(
   frame: ResolvedSequenceFrame,
   out: Set<string>,
 ): void {
   for (const id of frame.wireIds) out.add(id)
   for (const child of frame.frames) collect_frame_wire_ids(child, out)
+  for (const br of frame.branches ?? []) collect_branch_wire_ids(br, out)
 }
 
-function build_frame_branch(
+function build_branch_from_resolved(
+  branch: ResolvedSequenceBranch,
+  depth: number,
+): _FrameBranch {
+  const allWireIds = new Set<string>()
+  collect_branch_wire_ids(branch, allWireIds)
+  return {
+    ...optional('label', branch.label),
+    allWireIds,
+    nested: group_frames(branch.frames, depth + 1),
+  }
+}
+
+function build_single_frame_branch(
   frame: ResolvedSequenceFrame,
   depth: number,
 ): _FrameBranch {
   const allWireIds = new Set<string>()
   collect_frame_wire_ids(frame, allWireIds)
   return {
-    frame,
     ...optional('label', frame.label),
     allWireIds,
     nested: group_frames(frame.frames, depth + 1),
@@ -208,39 +229,26 @@ function merge_wire_sets(branches: readonly _FrameBranch[]): Set<string> {
   return out
 }
 
-function append_grouped_frame(
-  result: _CombinedFrame[],
+function build_combined_frame(
   frame: ResolvedSequenceFrame,
   depth: number,
-): void {
-  const branch = build_frame_branch(frame, depth)
-  const prev = result.at(-1)
-  if (frame.kind === 'else' && prev?.primary.kind === 'alt') {
-    const branches = [...prev.branches, branch]
-    result[result.length - 1] = {
-      ...prev,
-      branches,
-      allWireIds: merge_wire_sets(branches),
-    }
-    return
-  }
-  result.push({
+): _CombinedFrame {
+  const branches = frame.branches?.length
+    ? frame.branches.map((br) => build_branch_from_resolved(br, depth))
+    : [build_single_frame_branch(frame, depth)]
+  return {
     primary: frame,
-    branches: [branch],
-    allWireIds: branch.allWireIds,
+    branches,
+    allWireIds: merge_wire_sets(branches),
     depth,
-  })
+  }
 }
 
 function group_frames(
   frames: readonly ResolvedSequenceFrame[] | undefined,
   depth: number,
 ): _CombinedFrame[] {
-  const result: _CombinedFrame[] = []
-  for (const frame of frames ?? []) {
-    append_grouped_frame(result, frame, depth)
-  }
-  return result
+  return (frames ?? []).map((frame) => build_combined_frame(frame, depth))
 }
 
 function index_wire_order(

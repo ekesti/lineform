@@ -74,16 +74,38 @@ export function partScreenRect(part: PlannedPart, origin: Point): Rect {
   )
 }
 
+function has_explicit_along(raw: string): boolean {
+  const geomIdx = raw.indexOf('::')
+  const tail = geomIdx === -1 ? raw : raw.slice(geomIdx + 2)
+  return tail.includes(':')
+}
+
+function resolve_port_along(ref: EndpointRef, port: PlannedPort): number {
+  return has_explicit_along(ref.raw)
+    ? (ref.along ?? port.along)
+    : port.along
+}
+
+function resolve_port_ref_point(
+  ref: EndpointRef,
+  part: PlannedPart,
+  rect: Rect,
+): Point | undefined {
+  if (!ref.portId) return undefined
+  const port = part.ports.find((p) => p.id === ref.portId)
+  if (!port) return undefined
+  if (!ref.side) return port.at
+  return sidePoint(rect, ref.side, resolve_port_along(ref, port))
+}
+
 function resolve_ref_on_part(
   ref: EndpointRef,
   part: PlannedPart,
   origin: Point,
 ): Point {
   const rect = partScreenRect(part, origin)
-  if (ref.portId) {
-    const port = part.ports.find((p) => p.id === ref.portId)
-    if (port) return port.at
-  }
+  const portPt = resolve_port_ref_point(ref, part, rect)
+  if (portPt) return portPt
   if (ref.side) {
     return sidePoint(rect, ref.side, ref.along ?? 0.5)
   }

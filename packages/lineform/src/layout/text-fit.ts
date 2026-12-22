@@ -44,11 +44,7 @@ const SKIP_SHAPES = new Set<PlannedPart['shape']>([
 ])
 
 function is_small_state_circle(part: PlannedPart): boolean {
-  return (
-    part.shape === 'circle' &&
-    part.state !== undefined &&
-    Math.min(part.rect.w, part.rect.h) < 36
-  )
+  return part.shape === 'circle' && part.state !== undefined
 }
 
 function should_fit_part(part: PlannedPart): boolean {
@@ -327,7 +323,7 @@ function fit_overflowing_part(
   const label = part.label ?? ''
   const compact = try_compact_single_line(label.split('\n'), inner.w)
   if (compact) return compact
-  const wrapped = try_word_wrap(label, Boolean(part.note), inner.w, inner.h)
+  const wrapped = try_word_wrap(label, Boolean(part.sub), inner.w, inner.h)
   if (wrapped) return wrapped
   if (is_timeline_span_shape(part.shape)) {
     const boxObs = collect_external_box_obstacles(

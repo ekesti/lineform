@@ -514,20 +514,69 @@ function map_domain_x(value: number, scale: _Scale): number {
   )
 }
 
+interface _LaneRowBand {
+  readonly topY: number
+  readonly botY: number
+}
+
+function collect_matched_bands(
+  laneIds: readonly string[],
+  rowBands: ReadonlyMap<string, _LaneRowBand>,
+): _LaneRowBand[] {
+  const out: _LaneRowBand[] = []
+  for (const id of laneIds) {
+    const band = rowBands.get(id)
+    if (band) out.push(band)
+  }
+  return out
+}
+
+function resolve_partial_lane_band(
+  laneIds: readonly string[] | undefined,
+  rowBands: ReadonlyMap<string, _LaneRowBand>,
+): _LaneRowBand | undefined {
+  if (!laneIds?.length) return undefined
+  const matched = collect_matched_bands(laneIds, rowBands)
+  if (matched.length === 0) return undefined
+  return {
+    topY: Math.min(...matched.map((b) => b.topY)),
+    botY: Math.max(...matched.map((b) => b.botY)),
+  }
+}
+
+function compute_overlay_vertical_bounds(
+  ov: ResolvedShapeNode,
+  rowBands: ReadonlyMap<string, _LaneRowBand>,
+  rowStartY: number,
+  endY: number,
+): { readonly y: number; readonly h: number } {
+  const partial = resolve_partial_lane_band(ov.lanes, rowBands)
+  const rawTop = partial ? partial.topY : rowStartY
+  const rawBot = partial ? partial.botY : endY
+  const y = Math.max(0, rawTop - OVERLAY_TOP_PAD)
+  const h = Math.max(DEFAULT_BAR_HEIGHT, rawBot + OVERLAY_BOT_PAD - y)
+  return { y, h }
+}
+
 function build_lane_overlays(
   overlays: readonly ResolvedShapeNode[],
   scale: _Scale,
+  rowBands: ReadonlyMap<string, _LaneRowBand>,
   rowStartY: number,
   endY: number,
 ): LaneOverlaySpec[] {
-  const topY = Math.max(0, rowStartY - OVERLAY_TOP_PAD)
-  const h = Math.max(DEFAULT_BAR_HEIGHT, endY + OVERLAY_BOT_PAD - topY)
   return overlays.map((ov) => {
     const span = map_bar_horizontal(ov, scale)
+    const { y, h } = compute_overlay_vertical_bounds(
+      ov,
+      rowBands,
+      rowStartY,
+      endY,
+    )
     return {
       id: ov.scopedId,
       x: span.x,
-      y: topY,
+      y,
       w: span.w,
       h,
       fill: ov.fill,
@@ -627,6 +676,17 @@ function measure_lane_entry(
   }
 }
 
+function record_lane_band(
+  child: ResolvedNode,
+  topY: number,
+  botY: number,
+  rowBands: Map<string, _LaneRowBand>,
+): void {
+  const band: _LaneRowBand = { topY, botY }
+  rowBands.set(child.scopedId, band)
+  if (child.shortId !== undefined) rowBands.set(child.shortId, band)
+}
+
 function layout_lanes_rows(
   rows: readonly ResolvedNode[],
   scale: _Scale,
@@ -638,10 +698,12 @@ function layout_lanes_rows(
 ): {
   children: MeasuredChild[]
   headers: LaneHeaderSpec[]
+  rowBands: Map<string, _LaneRowBand>
   endY: number
 } {
   const children: MeasuredChild[] = []
   const headers: LaneHeaderSpec[] = []
+  const rowBands = new Map<string, _LaneRowBand>()
   let cursorY = startY
   let endY = startY
   for (let i = 0; i < rows.length; i += 1) {
@@ -651,10 +713,11 @@ function layout_lanes_rows(
     children.push(entry.placed)
     if (entry.header) headers.push(entry.header)
     endY = cursorY + entry.height
+    record_lane_band(child, cursorY, endY, rowBands)
     const rowGap = pairGapBetween(i, i + 1, gap, pairGaps)
     cursorY = endY + rowGap
   }
-  return { children, headers, endY }
+  return { children, headers, rowBands, endY }
 }
 
 function lanes_row_start_y(
@@ -723,7 +786,7 @@ export function measureLanes(
     Boolean(node.phases?.length),
     overlays.length > 0,
   )
-  const { children, headers, endY } = layout_lanes_rows(
+  const { children, headers, rowBands, endY } = layout_lanes_rows(
     rows,
     scale,
     headerW,
@@ -734,7 +797,13 @@ export function measureLanes(
   )
   const axisY = endY > 0 ? endY + 0.75 : 0.75
   const axisMark = build_axis_spec(node, scale, axisY)
-  const laneOverlays = build_lane_overlays(overlays, scale, startY, endY)
+  const laneOverlays = build_lane_overlays(
+    overlays,
+    scale,
+    rowBands,
+    startY,
+    endY,
+  )
   const lanePhases = build_lane_phases(node.phases, scale)
   const laneGuides = build_lane_guides(node, scale, endY)
   return {

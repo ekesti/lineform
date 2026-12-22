@@ -145,7 +145,7 @@ function part_style_attr(
 
 function part_aria_label(part: PlannedPart): string {
   const name = part.label ?? part.shortId ?? part.scopedId
-  return part.note ? `${name} — ${part.note}` : name
+  return part.sub ? `${name} — ${part.sub}` : name
 }
 
 function label_anchor_x(

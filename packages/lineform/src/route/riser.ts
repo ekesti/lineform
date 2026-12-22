@@ -103,7 +103,7 @@ function find_enclosing_plate(
 function plate_label_zone(plate: PlannedPart): Rect | undefined {
   if (plate.shape !== 'plate' || !plate.label) return undefined
   const labelW = estimateTextWidthPx(plate.label, 13.5, false) * 1.08 + 16
-  const blockH = plate.note ? 34 : 22
+  const blockH = plate.sub ? 34 : 22
   return {
     x: plate.rect.x + 6,
     y: plate.rect.y + plate.rect.h - blockH - 6,
@@ -117,7 +117,7 @@ function child_label_zone(part: PlannedPart): Rect {
     ? estimateTextWidthPx(part.label, 13.5, false) * 1.1 + 8
     : part.rect.w * 0.64
   const w = Math.min(part.rect.w - 6, estW)
-  const h = Math.min(part.rect.h * 0.52, part.note ? 32 : 22)
+  const h = Math.min(part.rect.h * 0.52, part.sub ? 32 : 22)
   return {
     x: part.rect.x + (part.rect.w - w) / 2,
     y: part.rect.y + (part.rect.h - h) / 2,

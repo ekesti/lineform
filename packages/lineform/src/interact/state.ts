@@ -35,7 +35,7 @@ export interface InspectorConnection {
 export interface InspectorInfo {
   readonly id: string
   readonly label: string
-  readonly note?: string
+  readonly sub?: string
   readonly detail?: string
   readonly shape: ShapeKind
   readonly color?: ColorValue
@@ -356,14 +356,14 @@ function optional_part_meta(
 
 function optional_part_fields(
   part: PlannedPart,
-): Pick<InspectorInfo, 'note' | 'detail' | 'layer' | 'href'> {
+): Pick<InspectorInfo, 'sub' | 'detail' | 'layer' | 'href'> {
   const out: {
-    note?: string
+    sub?: string
     detail?: string
     layer?: string
     href?: string
   } = {}
-  if (part.note !== undefined) out.note = part.note
+  if (part.sub !== undefined) out.sub = part.sub
   if (part.detail !== undefined) out.detail = part.detail
   if (part.layer !== undefined) out.layer = part.layer
   if (part.href !== undefined) out.href = part.href

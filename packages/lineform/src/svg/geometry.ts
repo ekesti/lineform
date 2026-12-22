@@ -6,6 +6,7 @@
 
 import { colorClass, colorStyleDeclaration } from '../ir'
 import type { FieldEntry, Fill, PlannedPart, Point, Rect } from '../ir'
+import { badgeWidthPx, estimateTextWidthPx } from '../route/geom'
 import { escapeXml, fmt } from './escape'
 import { isoCornerRadius } from './iso'
 import { sketchCircle, sketchHatch, sketchLine, sketchRect } from './sketch'
@@ -424,6 +425,56 @@ function render_record_row_sep(
   return `<path class="lf-record-row-sep" d="M ${fmt(rect.x)} ${fmt(rowTop)} H ${fmt(rect.x + rect.w)}" />`
 }
 
+function field_color_attrs(
+  baseCls: string,
+  field: FieldEntry,
+): { readonly className: string; readonly styleAttr: string } {
+  if (field.color === undefined) {
+    return { className: baseCls, styleAttr: '' }
+  }
+  const cls = colorClass(field.color, false)
+  const style = colorStyleDeclaration(field.color, false)
+  const className = cls
+    ? `${baseCls} has-color ${cls}`
+    : `${baseCls} has-color`
+  const styleAttr = style ? ` style="${escapeXml(style)}"` : ''
+  return { className, styleAttr }
+}
+
+function render_record_row_wash(
+  field: FieldEntry,
+  rect: Rect,
+  rowTop: number,
+  rowH: number,
+): string {
+  if (field.color === undefined) return ''
+  const { className, styleAttr } = field_color_attrs(
+    'lf-record-row-tint',
+    field,
+  )
+  return `<rect class="${className}"${styleAttr} x="${fmt(rect.x)}" y="${fmt(rowTop)}" width="${fmt(rect.w)}" height="${fmt(rowH)}" />`
+}
+
+function render_record_row_badge(
+  field: FieldEntry,
+  rect: Rect,
+  rowTop: number,
+  rowH: number,
+): string {
+  if (!field.badge) return ''
+  const badgeW = badgeWidthPx(field.badge)
+  const namePx = estimateTextWidthPx(field.name, 11.5, false)
+  const bx = rect.x + 10 + namePx + 6
+  if (bx + badgeW > rect.x + rect.w - 8) return ''
+  const bh = Math.min(13, Math.max(10, rowH - 5))
+  const by = rowTop + (rowH - bh) / 2
+  const { className, styleAttr } = field_color_attrs(
+    'lf-record-badge-wrap',
+    field,
+  )
+  return `<g class="${className}"${styleAttr}><rect class="lf-record-badge-bg" x="${fmt(bx)}" y="${fmt(by)}" width="${fmt(badgeW)}" height="${fmt(bh)}" rx="3" /><text class="lf-record-badge" x="${fmt(bx + badgeW / 2)}" y="${fmt(rowTop + rowH / 2)}">${escapeXml(field.badge)}</text></g>`
+}
+
 function render_record_row_text(
   field: FieldEntry,
   rect: Rect,
@@ -433,10 +484,11 @@ function render_record_row_text(
   const { x, w } = rect
   const midY = fmt(rowTop + rowH / 2)
   const name = `<text class="lf-record-name" x="${fmt(x + 10)}" y="${midY}">${escapeXml(field.name)}</text>`
+  const badge = render_record_row_badge(field, rect, rowTop, rowH)
   const type = field.type
     ? `<text class="lf-record-type" x="${fmt(x + w - 10)}" y="${midY}">${escapeXml(field.type)}</text>`
     : ''
-  return `${name}${type}`
+  return `${name}${badge}${type}`
 }
 
 function render_record_geometry(
@@ -450,6 +502,22 @@ function render_record_geometry(
   const totalRows = Math.max(1, headerRows + fields.length)
   const rowH = part.rect.h / totalRows
   const headerH = headerRows * rowH
+  const rowWashes = fields
+    .map((field, idx) =>
+      render_record_row_wash(
+        field,
+        part.rect,
+        part.rect.y + headerH + idx * rowH,
+        rowH,
+      ),
+    )
+    .join('')
+  const clippedWashes = wrap_clipped_washes(
+    rowWashes,
+    part,
+    rx,
+    `${ctx.prefix}-rec`,
+  )
   const rowSeps = fields
     .map((_, idx) =>
       render_record_row_sep(
@@ -469,7 +537,7 @@ function render_record_geometry(
       ),
     )
     .join('')
-  const underFrame = `${render_record_header_under(part, headerH, rx)}${rowSeps}`
+  const underFrame = `${clippedWashes}${render_record_header_under(part, headerH, rx)}${rowSeps}`
   const overFrame = `${render_record_header_title(part, headerH)}${rowTexts}`
   return render_rect_box(
     part.rect,
@@ -514,6 +582,25 @@ function render_packet_cell_wash(
     : 'lf-packet-cell-tint has-color'
   const styleAttr = style ? ` style="${escapeXml(style)}"` : ''
   return `<rect class="${className}"${styleAttr} x="${fmt(cx)}" y="${fmt(topY)}" width="${fmt(Math.max(1, cw))}" height="${fmt(Math.max(1, cellH))}" />`
+}
+
+function render_packet_cell_badge(
+  field: FieldEntry,
+  cx: number,
+  cw: number,
+  cellTop: number,
+  cellH: number,
+): string {
+  if (!field.badge || cellH < 28) return ''
+  const badgeW = badgeWidthPx(field.badge)
+  if (cw < badgeW + 6) return ''
+  const bx = cx + cw - badgeW - 3
+  const by = cellTop + 3
+  const { className, styleAttr } = field_color_attrs(
+    'lf-packet-badge-wrap',
+    field,
+  )
+  return `<g class="${className}"${styleAttr}><rect class="lf-packet-badge-bg" x="${fmt(bx)}" y="${fmt(by)}" width="${fmt(badgeW)}" height="12" rx="2.5" /><text class="lf-packet-badge" x="${fmt(bx + badgeW / 2)}" y="${fmt(by + 6)}">${escapeXml(field.badge)}</text></g>`
 }
 
 function render_packet_cell_labels(
@@ -571,6 +658,39 @@ function wrap_clipped_washes(
   return `<clipPath id="${clipId}"><rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${fmt(rx)}" /></clipPath><g clip-path="url(#${clipId})">${washes}</g>`
 }
 
+function push_packet_cell(
+  field: FieldEntry,
+  index: number,
+  cx: number,
+  cw: number,
+  cellTop: number,
+  cellH: number,
+  y: number,
+  bitAcc: number,
+  washes: string[],
+  seps: string[],
+  over: string[],
+): void {
+  const wash = render_packet_cell_wash(field, cx, cw, cellTop, cellH)
+  if (wash) washes.push(wash)
+  if (index > 0) {
+    seps.push(
+      `<path class="lf-packet-sep" d="M ${fmt(cx)} ${fmt(cellTop)} V ${fmt(cellTop + cellH)}" />`,
+    )
+  }
+  over.push(
+    render_packet_offset_tick(cx, y, bitAcc),
+    render_packet_cell_labels(
+      field,
+      cx + cw / 2,
+      cellTop + cellH / 2,
+      cw,
+      cellH,
+    ),
+    render_packet_cell_badge(field, cx, cw, cellTop, cellH),
+  )
+}
+
 function render_packet_cells(
   part: PlannedPart,
   fields: readonly FieldEntry[],
@@ -590,22 +710,18 @@ function render_packet_cells(
     const bits = field.bits ?? 1
     const cx = x + (bitAcc / totalBits) * w
     const cw = (bits / totalBits) * w
-    const wash = render_packet_cell_wash(field, cx, cw, cellTop, cellH)
-    if (wash) washes.push(wash)
-    if (i > 0) {
-      seps.push(
-        `<path class="lf-packet-sep" d="M ${fmt(cx)} ${fmt(cellTop)} V ${fmt(cellTop + cellH)}" />`,
-      )
-    }
-    over.push(render_packet_offset_tick(cx, y, bitAcc))
-    over.push(
-      render_packet_cell_labels(
-        field,
-        cx + cw / 2,
-        cellTop + cellH / 2,
-        cw,
-        cellH,
-      ),
+    push_packet_cell(
+      field,
+      i,
+      cx,
+      cw,
+      cellTop,
+      cellH,
+      y,
+      bitAcc,
+      washes,
+      seps,
+      over,
     )
     bitAcc += bits
   }
@@ -632,7 +748,7 @@ function render_packet_geometry(
   if (fields.length === 0) {
     const words = renderWordsInBox(
       part.label,
-      part.note,
+      part.sub,
       { ...part.rect, centerY: part.rect.y + part.rect.h / 2 },
       'center',
       PATTERN_FILLS.has(part.fill),

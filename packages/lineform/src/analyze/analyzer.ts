@@ -5,12 +5,12 @@
 
 import type {
   AnalyzedLineform,
-  LineformSpec,
   ContainerNodeSpec,
   Diagnostic,
   DimSpec,
   LanePhaseSpec,
   LayerSpec,
+  LineformSpec,
   MarkSpec,
   NodeSpec,
   NoteSpec,
@@ -31,6 +31,7 @@ import type {
   ShapeNodeSpec,
   Span,
   StepSpec,
+  StylePresetSpec,
   WireSpec,
 } from '#src/ir'
 
@@ -45,24 +46,49 @@ import {
   resolveStateKind,
   resolveWireCurve,
   validateColorValue,
+  validateStateMarker,
   validateThemeName,
 } from './fields'
 import { computeLineformAnalysis, emitLintWarnings } from './hints'
+import { resolveLanesRegionRefs, validateOutOfLanesRegion } from './lanes'
 import { findClosest } from './levenshtein'
 import { collectSequenceContents } from './sequence'
-import type { ScopedWireEntry } from './sequence'
+import type { ScopedNoteEntry, ScopedWireEntry } from './sequence'
 import { getSubSpan } from './spans'
+import {
+  buildStyleMap,
+  mergeAnnotationStyle,
+  mergeContainerStyle,
+  mergeNodeStyle,
+  mergeWireStyle,
+  resolveStylePresets,
+} from './styles'
+
+interface _ScopedDimEntry {
+  readonly dim: DimSpec
+  readonly scopeId?: string
+}
+
+interface _ScopedMarkEntry {
+  readonly mark: MarkSpec
+  readonly scopeId?: string
+}
 
 interface _BuildState {
   readonly nodeIndex: Map<string, ResolvedNode>
+  readonly specObjects: Map<string, object>
   readonly firstIdSpans: Map<string, Span>
   readonly shortIdIndex: Map<string, string[]>
   readonly userNodeIds: string[]
   readonly scopedWires: ScopedWireEntry[]
+  readonly scopedDims: _ScopedDimEntry[]
+  readonly scopedNotes: ScopedNoteEntry[]
+  readonly scopedMarks: _ScopedMarkEntry[]
   readonly sequenceWireIds: Set<string>
   readonly anchors: AnchorRecord[]
   readonly usedLayers: Set<string>
   readonly layerIds: ReadonlySet<string>
+  readonly styleMap: ReadonlyMap<string, StylePresetSpec>
   readonly diagnostics: Diagnostic[]
   anonCounter: number
 }
@@ -93,7 +119,7 @@ function emit_unknown_layer(
   const suggestion = findClosest(layer, state.layerIds)
   const hint = suggestion
     ? `did you mean '${suggestion}'?`
-    : 'declare this layer with a top-level `layer <id>` statement'
+    : 'declare this layer with a top-level `@layer <id>` statement'
   const fix =
     suggestion && span
       ? {
@@ -180,15 +206,17 @@ function allocate_node_id(
 function resolve_common_fields(
   state: _BuildState,
   spec: NodeSpec,
+  preset: Partial<StylePresetSpec>,
   scopedId: string,
   shortId: string | undefined,
   parentId: string | undefined,
 ): ResolvedNodeCommon {
+  const styled = mergeNodeStyle(spec, preset)
   const layerSpan = getSubSpan(spec, 'layer', spec.span)
-  validate_layer_ref(state, spec.layer, layerSpan)
+  validate_layer_ref(state, styled.layer, layerSpan)
   const { color, accent } = resolveColorAndAccent(
-    spec.color,
-    spec.accent,
+    styled.color,
+    styled.accent,
     state.diagnostics,
     getSubSpan(spec, 'color', spec.span),
   )
@@ -197,10 +225,10 @@ function resolve_common_fields(
     shortId,
     parentId,
     label: spec.label,
-    note: spec.note,
+    sub: spec.sub,
     detail: spec.detail,
     href: spec.href,
-    layer: spec.layer,
+    layer: styled.layer,
     at: spec.at,
     size: spec.size,
     nudge: spec.nudge,
@@ -209,13 +237,13 @@ function resolve_common_fields(
     col: spec.col,
     colSpan: spec.colSpan,
     rowSpan: spec.rowSpan,
-    fill: spec.fill ?? 'none',
+    fill: styled.fill ?? 'none',
     accent,
     color,
-    badge: spec.badge,
-    align: spec.align,
-    border: spec.border,
-    portLabels: spec.portLabels,
+    badge: styled.badge,
+    align: styled.align,
+    border: styled.border,
+    portLabels: styled.portLabels,
     ports: (spec.ports ?? []).map(normalize_port),
     span: spec.span,
   })
@@ -228,6 +256,7 @@ function record_node(
   scopePrefix?: string,
 ): void {
   register_node_ids(state, node, spec)
+  state.specObjects.set(node.scopedId, spec)
   if (spec.anchor) {
     state.anchors.push({
       node,
@@ -238,11 +267,56 @@ function record_node(
   }
 }
 
+interface _ScopedAnnotationHost {
+  readonly dims?: readonly DimSpec[]
+  readonly notes?: readonly NoteSpec[]
+  readonly marks?: readonly MarkSpec[]
+}
+
+function push_scoped<T, E>(
+  items: readonly T[] | undefined,
+  out: E[],
+  wrap: (item: T) => E,
+): void {
+  for (const item of items ?? []) out.push(wrap(item))
+}
+
+function collect_scoped_annotations(
+  state: _BuildState,
+  host: _ScopedAnnotationHost,
+  scopeId: string | undefined,
+): void {
+  push_scoped(host.dims, state.scopedDims, (dim) => ({ dim, scopeId }))
+  push_scoped(host.notes, state.scopedNotes, (note) => ({ note, scopeId }))
+  push_scoped(host.marks, state.scopedMarks, (mark) => ({ mark, scopeId }))
+}
+
+function collect_shape_scoped_items(
+  state: _BuildState,
+  spec: ShapeNodeSpec,
+  childScope: string | undefined,
+): void {
+  for (const wire of spec.wires ?? []) {
+    state.scopedWires.push({ wire, scopeId: childScope })
+  }
+  collect_scoped_annotations(state, spec, childScope)
+}
+
+function strip_state_marker_text(
+  common: ResolvedNodeCommon,
+  stateKind: ResolvedShapeNode['state'],
+): ResolvedNodeCommon {
+  if (stateKind === undefined) return common
+  const { label: _l, sub: _s, ...rest } = common
+  return rest
+}
+
 function resolve_shape_tree(
   state: _BuildState,
   spec: ShapeNodeSpec,
   parentId?: string,
   scopePrefix?: string,
+  parentLayout?: string,
 ): ResolvedShapeNode {
   const { scopedId, shortId } = allocate_node_id(
     state,
@@ -252,11 +326,20 @@ function resolve_shape_tree(
   )
   const childScope = shortId !== undefined ? scopedId : scopePrefix
   const children = (spec.children ?? []).map((child) =>
-    resolve_node_tree(state, child, scopedId, childScope),
+    resolve_node_tree(state, child, scopedId, childScope, spec.shape),
+  )
+  collect_shape_scoped_items(state, spec, childScope)
+  const preset = resolveStylePresets(
+    spec.use,
+    state.styleMap,
+    state.diagnostics,
+    spec,
+    spec.span,
   )
   const common = resolve_common_fields(
     state,
     spec,
+    preset,
     scopedId,
     shortId,
     parentId,
@@ -272,18 +355,22 @@ function resolve_shape_tree(
     state.diagnostics,
     getSubSpan(spec, 'state', spec.span),
   )
+  validateStateMarker(spec, stateKind, state.diagnostics)
+  const cleanedCommon = strip_state_marker_text(common, stateKind)
   const node = compact<ResolvedShapeNode>({
-    ...common,
+    ...cleanedCommon,
     ports,
     nodeType: 'shape',
     shape: spec.shape,
     z: spec.z,
     from: spec.from,
     to: spec.to,
+    lanes: spec.lanes,
     state: stateKind,
     parsedFields,
     children,
   })
+  validateOutOfLanesRegion(node, parentLayout, state.diagnostics)
   record_node(state, node, spec, scopePrefix)
   return node
 }
@@ -294,6 +381,7 @@ function collect_container_wires_and_frames(
   children: readonly ResolvedNode[],
   childScope: string | undefined,
 ) {
+  collect_scoped_annotations(state, spec, childScope)
   if (spec.layout === 'sequence') {
     return collectSequenceContents(
       spec,
@@ -301,6 +389,7 @@ function collect_container_wires_and_frames(
       childScope,
       state.diagnostics,
       state.scopedWires,
+      state.scopedNotes,
     )
   }
   for (const wire of spec.wires ?? []) {
@@ -309,35 +398,52 @@ function collect_container_wires_and_frames(
   return undefined
 }
 
+function resolve_one_phase(
+  state: _BuildState,
+  phase: LanePhaseSpec,
+  scopedId: string,
+  idx: number,
+): ResolvedLanePhase {
+  const preset = resolveStylePresets(
+    phase.use,
+    state.styleMap,
+    state.diagnostics,
+    phase,
+    phase.span,
+  )
+  const styled = mergeAnnotationStyle(phase, preset)
+  validate_layer_ref(
+    state,
+    styled.layer,
+    getSubSpan(phase, 'layer', phase.span),
+  )
+  const { color, accent } = resolveColorAndAccent(
+    styled.color,
+    styled.accent,
+    state.diagnostics,
+    getSubSpan(phase, 'color', phase.span),
+  )
+  return compact<ResolvedLanePhase>({
+    id: `${scopedId}-phase-${idx + 1}`,
+    label: phase.label,
+    from: phase.from,
+    to: phase.to,
+    accent,
+    color,
+    layer: styled.layer,
+    span: phase.span,
+  })
+}
+
 function resolve_lane_phases(
   state: _BuildState,
   phases: readonly LanePhaseSpec[] | undefined,
   scopedId: string,
 ): ResolvedLanePhase[] | undefined {
   if (!phases?.length) return undefined
-  return phases.map((phase, idx) => {
-    validate_layer_ref(
-      state,
-      phase.layer,
-      getSubSpan(phase, 'layer', phase.span),
-    )
-    const { color, accent } = resolveColorAndAccent(
-      phase.color,
-      phase.accent,
-      state.diagnostics,
-      getSubSpan(phase, 'color', phase.span),
-    )
-    return compact<ResolvedLanePhase>({
-      id: `${scopedId}-phase-${idx + 1}`,
-      label: phase.label,
-      from: phase.from,
-      to: phase.to,
-      accent,
-      color,
-      layer: phase.layer,
-      span: phase.span,
-    })
-  })
+  return phases.map((phase, idx) =>
+    resolve_one_phase(state, phase, scopedId, idx),
+  )
 }
 
 function resolve_container_tree(
@@ -353,9 +459,18 @@ function resolve_container_tree(
     scopePrefix,
   )
   const childScope = shortId !== undefined ? scopedId : scopePrefix
-  const children = spec.children.map((child) =>
-    resolve_node_tree(state, child, scopedId, childScope),
+  const rawChildren = spec.children.map((child) =>
+    resolve_node_tree(state, child, scopedId, childScope, spec.layout),
   )
+  const children =
+    spec.layout === 'lanes'
+      ? resolveLanesRegionRefs(
+          rawChildren,
+          state.nodeIndex,
+          state.specObjects,
+          state.diagnostics,
+        )
+      : rawChildren
   const frames = collect_container_wires_and_frames(
     state,
     spec,
@@ -363,23 +478,32 @@ function resolve_container_tree(
     childScope,
   )
   const phases = resolve_lane_phases(state, spec.phases, scopedId)
+  const preset = resolveStylePresets(
+    spec.use,
+    state.styleMap,
+    state.diagnostics,
+    spec,
+    spec.span,
+  )
   const common = resolve_common_fields(
     state,
     spec,
+    preset,
     scopedId,
     shortId,
     parentId,
   )
+  const layoutStyled = mergeContainerStyle(spec, preset)
   const node = compact<ResolvedContainerNode>({
     ...common,
     nodeType: 'container',
     layout: spec.layout,
     children,
-    gap: spec.gap,
-    colGap: spec.colGap,
-    rowGap: spec.rowGap,
-    padding: spec.padding,
-    justify: spec.justify,
+    gap: layoutStyled.gap,
+    colGap: layoutStyled.colGap,
+    rowGap: layoutStyled.rowGap,
+    padding: layoutStyled.padding,
+    justify: layoutStyled.justify,
     cols: spec.cols,
     wrap: spec.wrap,
     dir: spec.dir,
@@ -397,9 +521,16 @@ function resolve_node_tree(
   spec: NodeSpec,
   parentId?: string,
   scopePrefix?: string,
+  parentLayout?: string,
 ): ResolvedNode {
   if (spec.nodeType === 'shape') {
-    return resolve_shape_tree(state, spec, parentId, scopePrefix)
+    return resolve_shape_tree(
+      state,
+      spec,
+      parentId,
+      scopePrefix,
+      parentLayout,
+    )
   }
   return resolve_container_tree(state, spec, parentId, scopePrefix)
 }
@@ -448,19 +579,27 @@ function resolve_one_wire(
 ): ResolvedWire {
   const { wire, scopeId } = entry
   const lookup = entry.sequenceCtx ?? ctx
+  const preset = resolveStylePresets(
+    wire.use,
+    state.styleMap,
+    state.diagnostics,
+    wire,
+    wire.span,
+  )
+  const styled = mergeWireStyle(wire, preset)
   validate_layer_ref(
     state,
-    wire.layer,
+    styled.layer,
     getSubSpan(wire, 'layer', wire.span),
   )
   const { color, accent } = resolveColorAndAccent(
-    wire.color,
-    wire.accent,
+    styled.color,
+    styled.accent,
     state.diagnostics,
     getSubSpan(wire, 'color', wire.span),
   )
   const curve = resolveWireCurve(
-    wire.curve,
+    styled.curve,
     state.diagnostics,
     getSubSpan(wire, 'curve', wire.span),
   )
@@ -481,13 +620,13 @@ function resolve_one_wire(
       getSubSpan(wire, 'to', wire.span),
     ),
     scopeId,
-    style: wire.style ?? 'line',
+    style: styled.style ?? 'line',
     curve,
-    arrow: wire.arrow ?? 'end',
+    arrow: styled.arrow ?? 'end',
     label: wire.label,
     via: wire.via,
     at: wire.at,
-    layer: wire.layer,
+    layer: styled.layer,
     accent,
     color,
     span: wire.span,
@@ -511,13 +650,26 @@ function resolve_all_wires(
 function resolve_one_dim(
   state: _BuildState,
   ctx: LookupContext,
-  dim: DimSpec,
+  entry: _ScopedDimEntry,
   idx: number,
 ): ResolvedDim {
-  validate_layer_ref(state, dim.layer, getSubSpan(dim, 'layer', dim.span))
+  const { dim, scopeId } = entry
+  const preset = resolveStylePresets(
+    dim.use,
+    state.styleMap,
+    state.diagnostics,
+    dim,
+    dim.span,
+  )
+  const styled = mergeAnnotationStyle(dim, preset)
+  validate_layer_ref(
+    state,
+    styled.layer,
+    getSubSpan(dim, 'layer', dim.span),
+  )
   const { color, accent } = resolveColorAndAccent(
-    dim.color,
-    dim.accent,
+    styled.color,
+    styled.accent,
     state.diagnostics,
     getSubSpan(dim, 'color', dim.span),
   )
@@ -526,20 +678,20 @@ function resolve_one_dim(
     from: resolveTarget(
       ctx,
       dim.from,
-      undefined,
+      scopeId,
       getSubSpan(dim, 'from', dim.span),
     ),
     to: resolveTarget(
       ctx,
       dim.to,
-      undefined,
+      scopeId,
       getSubSpan(dim, 'to', dim.span),
     ),
     label: dim.label,
     offset: dim.offset,
     accent,
     color,
-    layer: dim.layer,
+    layer: styled.layer,
     span: dim.span,
   })
 }
@@ -547,20 +699,24 @@ function resolve_one_dim(
 function resolve_one_note(
   state: _BuildState,
   ctx: LookupContext,
-  note: NoteSpec,
+  entry: ScopedNoteEntry,
   idx: number,
 ): ResolvedNote {
+  const { note, scopeId } = entry
+  const lookup = entry.sequenceCtx ?? ctx
   validate_layer_ref(
     state,
     note.layer,
     getSubSpan(note, 'layer', note.span),
   )
+  const id = `note-${idx + 1}`
+  if (entry.frameNoteIds) entry.frameNoteIds.push(id)
   return compact<ResolvedNote>({
-    id: `note-${idx + 1}`,
+    id,
     to: resolveTarget(
-      ctx,
+      lookup,
       note.to,
-      undefined,
+      scopeId,
       getSubSpan(note, 'to', note.span),
     ),
     at: note.at,
@@ -576,17 +732,26 @@ function resolve_one_note(
 function resolve_one_mark(
   state: _BuildState,
   ctx: LookupContext,
-  mark: MarkSpec,
+  entry: _ScopedMarkEntry,
   idx: number,
 ): ResolvedMark {
+  const { mark, scopeId } = entry
+  const preset = resolveStylePresets(
+    mark.use,
+    state.styleMap,
+    state.diagnostics,
+    mark,
+    mark.span,
+  )
+  const styled = mergeAnnotationStyle(mark, preset)
   validate_layer_ref(
     state,
-    mark.layer,
+    styled.layer,
     getSubSpan(mark, 'layer', mark.span),
   )
   const { color, accent } = resolveColorAndAccent(
-    mark.color,
-    mark.accent,
+    styled.color,
+    styled.accent,
     state.diagnostics,
     getSubSpan(mark, 'color', mark.span),
   )
@@ -595,7 +760,7 @@ function resolve_one_mark(
       ? resolveTarget(
           ctx,
           mark.to,
-          undefined,
+          scopeId,
           getSubSpan(mark, 'to', mark.span),
         )
       : undefined
@@ -605,7 +770,7 @@ function resolve_one_mark(
     at: resolveTarget(
       ctx,
       mark.at,
-      undefined,
+      scopeId,
       getSubSpan(mark, 'at', mark.span),
     ),
     r: mark.r,
@@ -614,12 +779,12 @@ function resolve_one_mark(
     labels: mark.labels,
     accent,
     color,
-    layer: mark.layer,
+    layer: styled.layer,
     span: mark.span,
   })
 }
 
-const WIRE_REF_SPLIT = /\s*(<->|->|<-|--)\s*/
+const WIRE_REF_SPLIT = /\s*(<-->|-->|<--|<->|->|<-|--)\s*/
 
 function match_wire_pair(
   ctx: LookupContext,
@@ -738,16 +903,22 @@ function resolve_annotations(
   spec: LineformSpec,
   wires: readonly ResolvedWire[],
 ) {
+  const allDims: _ScopedDimEntry[] = [
+    ...state.scopedDims,
+    ...(spec.dims ?? []).map((dim) => ({ dim })),
+  ]
+  const allNotes: ScopedNoteEntry[] = [
+    ...state.scopedNotes,
+    ...(spec.notes ?? []).map((note) => ({ note })),
+  ]
+  const allMarks: _ScopedMarkEntry[] = [
+    ...state.scopedMarks,
+    ...(spec.marks ?? []).map((mark) => ({ mark })),
+  ]
   return {
-    dims: (spec.dims ?? []).map((d, i) =>
-      resolve_one_dim(state, ctx, d, i),
-    ),
-    notes: (spec.notes ?? []).map((n, i) =>
-      resolve_one_note(state, ctx, n, i),
-    ),
-    marks: (spec.marks ?? []).map((m, i) =>
-      resolve_one_mark(state, ctx, m, i),
-    ),
+    dims: allDims.map((d, i) => resolve_one_dim(state, ctx, d, i)),
+    notes: allNotes.map((n, i) => resolve_one_note(state, ctx, n, i)),
+    marks: allMarks.map((m, i) => resolve_one_mark(state, ctx, m, i)),
     steps: (spec.steps ?? []).map((s, i) =>
       resolve_one_step(state, ctx, s, i, wires),
     ),
@@ -785,17 +956,24 @@ export function analyzeLineform(
   customThemeNames?: ReadonlySet<string>,
 ): AnalyzedLineform {
   const layers = resolve_layers(spec.layers)
+  const diagnostics = [...inputDiagnostics]
+  const styleMap = buildStyleMap(spec.styles, diagnostics)
   const state: _BuildState = {
     nodeIndex: new Map(),
+    specObjects: new Map(),
     firstIdSpans: new Map(),
     shortIdIndex: new Map(),
     userNodeIds: [],
     scopedWires: [],
+    scopedDims: [],
+    scopedNotes: [],
+    scopedMarks: [],
     sequenceWireIds: new Set(),
     anchors: [],
     usedLayers: new Set(),
     layerIds: new Set(layers.map((l) => l.id)),
-    diagnostics: [...inputDiagnostics],
+    styleMap,
+    diagnostics,
     anonCounter: 0,
   }
 
@@ -860,8 +1038,8 @@ export function analyzeLineform(
     theme,
     accent,
     title: spec.title,
-    label: spec.label,
-    grid: spec.grid,
+    caption: spec.caption,
+    canvas: spec.canvas,
     origin: spec.origin,
     nodes,
     nodeIndex: state.nodeIndex,
