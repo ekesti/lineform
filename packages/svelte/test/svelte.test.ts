@@ -699,3 +699,65 @@ describe('Svelte 5 component standards & compiler cleanliness', () => {
     }
   })
 })
+
+describe('Lineform & Shot SSR — pluggable icons/art & @symbol forwarding', () => {
+  test('Lineform forwards icons and art resolvers and falls back to @symbol', () => {
+    const source = `
+@grid iso dashed
+@symbol spark path="M12 2L14 10L22 12L14 14L12 22L10 14L2 12L10 10Z" view_box="0 0 24 24"
+
+row gap=2 {
+  a: box "Host Icon" icon="cloud"
+  b: box "Symbol Fallback" icon="spark"
+  c: box "Mockup" chrome=window art="editor"
+}
+`
+    const out = render(Lineform, {
+      props: {
+        source,
+        icons: {
+          cloud: '<svg viewBox="0 0 24 24"><path d="M5 16h14" /></svg>',
+        },
+        art: (name) =>
+          name === 'editor'
+            ? {
+                viewBox: '0 0 80 40',
+                body: '<rect x="2" y="2" width="76" height="36" />',
+              }
+            : undefined,
+      },
+      idPrefix: 'assets',
+    })
+
+    expect(out.body).toContain('lf-paper is-iso-grid is-dashed')
+    expect(out.body).toContain('class="lf-icon"')
+    expect(out.body).toContain('<path d="M5 16h14" />')
+    expect(out.body).toContain('class="lf-symbol-path"')
+    expect(out.body).toContain('class="lf-art"')
+    expect(out.body).toContain('viewBox="0 0 80 40"')
+  })
+
+  test('FullscreenModal forwards icons and art when copying standalone SVG', () => {
+    const source = readFileSync(
+      join(import.meta.dir, '../src/fullscreen-modal.svelte'),
+      'utf8',
+    )
+    expect(source).toContain('icons,')
+    expect(source).toContain('art,')
+  })
+
+  test('Shot renders inline SVG art when art prop is provided without src', () => {
+    const out = render(Shot, {
+      props: {
+        label: 'Vector Mockup',
+        art: {
+          viewBox: '0 0 120 80',
+          body: '<rect x="8" y="8" width="104" height="64" />',
+        },
+      },
+    })
+    expect(out.body).toContain('lf-shot-art')
+    expect(out.body).toContain('viewBox="0 0 120 80"')
+    expect(out.body).toContain('Vector Mockup')
+  })
+})

@@ -5,6 +5,7 @@ import {
   boundedLevenshtein,
   findClosest,
   parseEndpointRaw,
+  slugifyAxisStop,
 } from '#src/analyze'
 import { compile } from '#src/compile'
 import { parseLineform } from '#src/dsl'
@@ -839,5 +840,212 @@ lanes ticks=[0, 5, 10] {
       'lanes=[cpu, gpu]',
     )
     expect(laneErrs[1]!.message).toContain("directly inside a 'lanes'")
+  })
+})
+
+describe('analyzeLineform — additive v0.4 semantics (@grid, @symbol, axis, 2.5D iso, styles, assets)', () => {
+  test('resolves axis #tick, #interpolated, #stop, #index, and cardinal sides on wires and relative anchors', () => {
+    const src = `
+g: group {
+  utc: axis from=0 to=24 step=4 unit="UTC" arrow=end
+  scale: axis stops=["Visual", "DSL", "Self-Hosted"] arrow=both
+  wrapped: axis ticks=[20, 0, 4, 8, 12, 16, 20, 24] labels=["20", "00", "04", "08", "12", "16", "20", "24"]
+  tokyo: box "Tokyo" above=utc#00
+  london: box "London" below=utc#08
+  ny: box "NY" below=utc#17.5
+  dsl_card: box "DSL" below=scale#dsl
+  host_card: box "Host" below=scale#self-hosted
+  idx_card: box "Idx" above=scale#1
+  mid_card: box "Mid" between=[utc#00, utc#12]
+  tokyo --> utc#00 style=dotted end=dot
+  london --> utc#08 style=dotted end=dot
+  ny --> utc#17.5 style=dotted end=dot
+  dsl_card -> scale#dsl
+  host_card -> scale#self-hosted
+  idx_card -> wrapped#00
+  mid_card -> utc#12
+  tokyo -> utc#e
+}
+`
+    const parsed = parseLineform(src)
+    const analyzed = analyzeLineform(parsed.spec, parsed.diagnostics)
+    expect(analyzed.diagnostics).toHaveLength(0)
+    expect(slugifyAxisStop('Self-Hosted')).toBe('self-hosted')
+
+    const tokyo = analyzed.nodeIndex.get('g.tokyo') as ResolvedShapeNode
+    expect(tokyo.anchor!.above).toBe('g.utc#00')
+    const dslCard = analyzed.nodeIndex.get(
+      'g.dsl_card',
+    ) as ResolvedShapeNode
+    expect(dslCard.anchor!.below).toBe('g.scale#dsl')
+    const midCard = analyzed.nodeIndex.get(
+      'g.mid_card',
+    ) as ResolvedShapeNode
+    expect(midCard.anchor!.between).toEqual(['g.utc#00', 'g.utc#12'])
+
+    expect(analyzed.wires[0]!.to).toEqual({
+      raw: 'utc#00',
+      nodeId: 'g.utc',
+      portId: '00',
+    })
+    expect(analyzed.wires[2]!.to).toEqual({
+      raw: 'utc#17.5',
+      nodeId: 'g.utc',
+      portId: '17.5',
+    })
+    expect(analyzed.wires[3]!.to).toEqual({
+      raw: 'scale#dsl',
+      nodeId: 'g.scale',
+      portId: 'dsl',
+    })
+    expect(analyzed.wires[4]!.to).toEqual({
+      raw: 'scale#self-hosted',
+      nodeId: 'g.scale',
+      portId: 'self-hosted',
+    })
+    expect(analyzed.wires[7]!.to).toEqual({
+      raw: 'utc#e',
+      nodeId: 'g.utc',
+      side: 'e',
+    })
+    expect(analyzed.analysis.usedMarkers).toContain('dot')
+    expect(analyzed.analysis.usedMarkers).toContain('arrow')
+  })
+
+  test('emits LF2004 with suggestions for invalid axis points and LF2006 for cycles through axis anchors', () => {
+    const src = [
+      'utc: axis from=0 to=24 step=4 below=card',
+      'scale: axis stops=["Visual", "DSL", "Code"]',
+      'card: box "Card" below=utc#08',
+      'card -> utc#99',
+      'card -> scale#dsx',
+      'other: box "Other" below=scale#5',
+    ].join('\n')
+    const parsed = parseLineform(src)
+    const analyzed = analyzeLineform(parsed.spec, parsed.diagnostics)
+
+    expect(analyzed.diagnostics.some((d) => d.code === 'LF2006')).toBe(true)
+    const portErrs = analyzed.diagnostics.filter((d) => d.code === 'LF2004')
+    expect(portErrs).toHaveLength(3)
+    expect(portErrs[1]!.hint).toContain('0 and 24')
+    expect(portErrs[2]!.hint).toContain('dsl')
+    expect(applyFix(src, portErrs[2]!.fix!)).toContain('card -> scale#dsl')
+  })
+
+  test('propagates @grid, @symbol, 2.5D iso, @style presets, and collects usedIcons/usedArt/dots pattern hints', () => {
+    const src = `
+@grid iso dashed
+@symbol clock path="M12 6v6l4 2" view_box="0 0 24 24"
+
+@style ped {
+  depth=2
+  wall=dots
+  shadow=dots
+  chrome=window
+  mono
+  radius=pill
+  divider
+}
+@style wire_dot {
+  style=dotted
+  mid=chevron
+  start=dot
+  end=dot
+}
+
+row {
+  a: box "A" use=ped plane=xz icon="clock" art="editor-mockup"
+  b: plate "B" use=ped mono=false wall=layered shadow=soft icon="si:aws"
+}
+a -> b use=wire_dot
+`
+    const parsed = parseLineform(src)
+    const analyzed = analyzeLineform(parsed.spec, parsed.diagnostics)
+    expect(analyzed.diagnostics).toHaveLength(0)
+    expect(analyzed.grid).toEqual({ mode: 'iso', dashed: true })
+    expect(analyzed.symbols?.clock?.path).toBe('M12 6v6l4 2')
+
+    const nodeA = analyzed.nodeIndex.get('a') as ResolvedShapeNode
+    expect(nodeA).toMatchObject({
+      plane: 'xz',
+      depth: 2,
+      wall: 'dots',
+      shadow: 'dots',
+      chrome: 'window',
+      mono: true,
+      radius: 'pill',
+      divider: true,
+      icon: 'clock',
+      art: 'editor-mockup',
+    })
+    const nodeB = analyzed.nodeIndex.get('b') as ResolvedShapeNode
+    expect(nodeB).toMatchObject({
+      depth: 2,
+      wall: 'layered',
+      shadow: 'soft',
+      mono: false,
+      icon: 'si:aws',
+    })
+    expect(analyzed.wires[0]).toMatchObject({
+      style: 'dotted',
+      mid: 'chevron',
+      start: 'dot',
+      end: 'dot',
+    })
+
+    expect(analyzed.analysis.hasIso).toBe(true)
+    expect(analyzed.analysis.usedPatterns).toContain('dots')
+    expect(analyzed.analysis.usedMarkers).toContain('dot')
+    expect(analyzed.analysis.usedMarkers).not.toContain('arrow')
+    expect(analyzed.analysis.usedIcons).toEqual(['clock', 'si:aws'])
+    expect(analyzed.analysis.usedArt).toEqual(['editor-mockup'])
+  })
+
+  test('validates programmatic TS specs for unsafe @symbol (LF1016) and invalid new enum/numeric fields (LF2008)', () => {
+    const badSpec: LineformSpec = {
+      grid: { mode: 'hex' as never },
+      symbols: {
+        bad: { name: 'bad', path: '<svg><script/></svg>' },
+        badVb: { name: 'badVb', path: 'M0 0h10', viewBox: 'nope' },
+      },
+      nodes: [
+        {
+          nodeType: 'shape',
+          shape: 'box',
+          id: 'a',
+          plane: 'xy2' as never,
+          depth: -1,
+          wall: 'glass' as never,
+          shadow: 'heavy' as never,
+          chrome: 'mac' as never,
+          radius: -5,
+        },
+        {
+          nodeType: 'shape',
+          shape: 'axis',
+          id: 'ax',
+          step: 0,
+          length: -3,
+          dir: 'rl' as never,
+        },
+      ],
+      wires: [
+        {
+          from: 'a',
+          to: 'ax',
+          mid: 'star' as never,
+          start: 'square' as never,
+          end: 'circle' as never,
+        },
+      ],
+    }
+
+    const analyzed = analyzeLineform(badSpec)
+    expect(
+      analyzed.diagnostics.filter((d) => d.code === 'LF1016'),
+    ).toHaveLength(2)
+    expect(
+      analyzed.diagnostics.filter((d) => d.code === 'LF2008').length,
+    ).toBeGreaterThanOrEqual(12)
   })
 })

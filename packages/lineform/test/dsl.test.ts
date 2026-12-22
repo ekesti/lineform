@@ -1089,3 +1089,316 @@ mark cross gate color=yellow
     expect(formatted2).toBe(formatted1)
   })
 })
+
+describe('additive v0.4 DSL — @grid, @symbol, axis, 2.5D iso, assets & wire/card refinements', () => {
+  test('parses @grid, @symbol, 2.5D plane/depth/wall/shadow, chrome/lines/mono/radius/divider, icon/art, and wire markers', () => {
+    const src = `
+@projection iso
+@grid iso dashed
+@symbol clock path="M12 6v6l4 2" view_box="0 0 24 24"
+@symbol "si:aws" path="M2 12h20"
+
+@style iso_card {
+  depth=2
+  wall=layered
+  shadow=dots
+  chrome=window
+  mono
+  radius=sharp
+  divider
+  mid=chevron
+  start=dot
+  end=dot
+}
+
+row {
+  screen: plate "Editor" z=2 plane=xz depth=1.5 wall=solid shadow=soft chrome=window fill=lines radius=sharp icon="clock" art="editor-mockup" {
+    inner: box "Code" mono divider radius=pill icon="si:aws"
+  }
+  cube: box "Clock" plane=yz depth=3 wall=dots shadow=dots
+  grp: group "Tier" shadow=dots chrome=window radius=default icon="clock" art="grid-bg" {
+    db: store "DB" shadow=soft icon="clock"
+    deck: cards "Workers" shadow=dots divider
+    pill: chip ".timeWindow()" mono radius=pill icon="clock"
+  }
+}
+
+cube -> screen style=dotted mid=dot start=none end=dot
+cube --> grp mid=chevron start=dot end=arrow
+`
+    const { spec, diagnostics } = parseLineform(src)
+    expect(diagnostics).toHaveLength(0)
+    expect(spec.grid).toEqual({ mode: 'iso', dashed: true })
+    const symbols = spec.symbols!
+    expect(symbols.clock).toMatchObject({
+      name: 'clock',
+      path: 'M12 6v6l4 2',
+      viewBox: '0 0 24 24',
+    })
+    expect(symbols['si:aws']).toMatchObject({
+      name: 'si:aws',
+      path: 'M2 12h20',
+    })
+    expect(spec.styles![0]).toMatchObject({
+      name: 'iso_card',
+      depth: 2,
+      wall: 'layered',
+      shadow: 'dots',
+      chrome: 'window',
+      mono: true,
+      radius: 'sharp',
+      divider: true,
+      mid: 'chevron',
+      start: 'dot',
+      end: 'dot',
+    })
+
+    const row = spec.nodes[0] as ContainerNodeSpec
+    const screen = row.children[0] as ShapeNodeSpec
+    expect(screen).toMatchObject({
+      shape: 'plate',
+      plane: 'xz',
+      depth: 1.5,
+      wall: 'solid',
+      shadow: 'soft',
+      chrome: 'window',
+      fill: 'lines',
+      radius: 'sharp',
+      icon: 'clock',
+      art: 'editor-mockup',
+    })
+    const inner = screen.children![0] as ShapeNodeSpec
+    expect(inner).toMatchObject({
+      mono: true,
+      divider: true,
+      radius: 'pill',
+      icon: 'si:aws',
+    })
+    const cube = row.children[1] as ShapeNodeSpec
+    expect(cube).toMatchObject({ plane: 'yz', depth: 3, wall: 'dots' })
+
+    const grp = row.children[2] as ContainerNodeSpec
+    expect(grp).toMatchObject({
+      shadow: 'dots',
+      chrome: 'window',
+      radius: 'default',
+      icon: 'clock',
+      art: 'grid-bg',
+    })
+
+    const wires = spec.wires!
+    expect(wires[0]).toMatchObject({
+      style: 'dotted',
+      mid: 'dot',
+      start: 'none',
+      end: 'dot',
+    })
+    expect(wires[1]).toMatchObject({
+      style: 'dashed',
+      mid: 'chevron',
+      start: 'dot',
+      end: 'arrow',
+    })
+  })
+
+  test('parses calibrated 1D axis shapes and #tick / #stop attachments on wires and anchors', () => {
+    const src = `
+manual {
+  utc: axis from=0 to=24 step=4 unit="UTC" arrow=end length=16
+  scale: axis stops=["Visual", "DSL", "Code"] dir=lr arrow=both
+  wrapped: axis ticks=[20, 0, 4, 8, 12, 16, 20, 24] labels=["20", "00", "04", "08", "12", "16", "20", "24"] dir=tb
+  tokyo: box "09:00" above=utc#00 divider
+  london: box "09:00" below=utc#08
+  ny: box "09:00" below=utc#17.5
+  dsl_card: box "DSL" below=scale#dsl
+  first_card: box "First" above=scale#0
+  mid_card: box "Mid" between=[utc#00, utc#12]
+}
+tokyo --> utc#00 style=dotted end=dot
+london --> utc#08 style=dotted end=dot
+ny --> utc#17.5 style=dotted end=dot
+dsl_card -> scale#dsl
+first_card -> scale#0
+dim utc#00 .. utc#12 "12h"
+note utc#08 "London"
+`
+    const { spec, diagnostics } = parseLineform(src)
+    expect(diagnostics).toHaveLength(0)
+
+    const manual = spec.nodes[0] as ContainerNodeSpec
+    const [
+      utc,
+      scale,
+      wrapped,
+      tokyo,
+      london,
+      ny,
+      dslCard,
+      firstCard,
+      mid,
+    ] = manual.children as ShapeNodeSpec[]
+    expect(utc).toMatchObject({
+      shape: 'axis',
+      from: 0,
+      to: 24,
+      step: 4,
+      unit: 'UTC',
+      arrow: 'end',
+      length: 16,
+    })
+    expect(scale).toMatchObject({
+      shape: 'axis',
+      stops: ['Visual', 'DSL', 'Code'],
+      dir: 'lr',
+      arrow: 'both',
+    })
+    expect(wrapped).toMatchObject({
+      shape: 'axis',
+      ticks: [20, 0, 4, 8, 12, 16, 20, 24],
+      labels: ['20', '00', '04', '08', '12', '16', '20', '24'],
+      dir: 'tb',
+    })
+    expect(tokyo!.anchor!.above).toBe('utc#00')
+    expect(london!.anchor!.below).toBe('utc#08')
+    expect(ny!.anchor!.below).toBe('utc#17.5')
+    expect(dslCard!.anchor!.below).toBe('scale#dsl')
+    expect(firstCard!.anchor!.above).toBe('scale#0')
+    expect(mid!.anchor!.between).toEqual(['utc#00', 'utc#12'])
+
+    expect(spec.wires!.map((w) => w.to)).toEqual([
+      'utc#00',
+      'utc#08',
+      'utc#17.5',
+      'scale#dsl',
+      'scale#0',
+    ])
+    expect(spec.dims![0]).toMatchObject({ from: 'utc#00', to: 'utc#12' })
+    expect(spec.notes![0]).toMatchObject({ to: 'utc#08', text: 'London' })
+  })
+
+  test('rejects unsafe @symbol path/view_box (LF1016), invalid @grid, non-positive depth/step/length, and disallowed attrs', () => {
+    const src = [
+      '@grid isoo',
+      '@symbol bad_xml path="<path d=M0 0/>"',
+      '@symbol bad_vb path="M0 0h10" view_box="bad"',
+      '@symbol no_path',
+      '@symbol dup path="M0 0h10"',
+      '@symbol dup path="M0 0v10"',
+      'a: box "A" depth=0 wall=brick radius=-4',
+      'c: chip "C" plane=xz chrome=window divider shadow=dots',
+      'r: row shadow=dots { x: box "X" }',
+      'u: axis from=0 to=10 step=0 length=-2',
+    ].join('\n')
+
+    const { diagnostics } = parseLineform(src)
+    expect(
+      diagnostics.some(
+        (d) => d.code === 'LF1012' && d.hint?.includes('iso'),
+      ),
+    ).toBe(true)
+    expect(diagnostics.filter((d) => d.code === 'LF1016')).toHaveLength(2)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1011' && d.message.includes("requires a 'path'"),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF2013' &&
+          d.message.includes("duplicate @symbol 'dup'"),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1012' &&
+          d.message.includes("attribute 'depth' expects a positive number"),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1013' &&
+          d.message.includes("unknown attribute 'plane' on shape 'chip'"),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1013' &&
+          d.message.includes(
+            "unknown attribute 'shadow' on container 'row'",
+          ),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1012' &&
+          d.message.includes("attribute 'step' expects a positive number"),
+      ),
+    ).toBe(true)
+  })
+
+  test('round-trips and is idempotent across all new directives, axis, 2.5D iso, assets, and wire/card attrs', () => {
+    const src = `
+@projection iso
+@grid iso dashed
+
+@symbol clock path="M12 6v6l4 2" view_box="0 0 24 24"
+@symbol "si:aws" path="M2 12h20"
+
+@style card {
+  depth=2
+  wall=solid
+  shadow=dots
+  chrome=window
+  mono
+  radius=pill
+  divider
+  mid=dot
+  start=dot
+  end=dot
+}
+
+manual {
+  utc: axis from=0 to=24 step=4 unit="UTC" dir=lr arrow=end length=16
+  scale: axis stops=["Visual", "DSL", "Code"] arrow=both
+  wrapped: axis ticks=[20, 0, 4, 8] labels=["20", "00", "04", "08"]
+  screen: plate "Editor" z=2 plane=xz depth=1.5 wall=layered shadow=soft chrome=window fill=lines radius=sharp icon="clock" art="editor-mockup" {
+    card: box "09:00" mono divider radius=8 icon="si:aws"
+  }
+  tokyo: box "Tokyo" above=utc#00 mono=false divider=false
+  dsl_card: box "DSL" below=scale#dsl
+  grp: group "Cluster" shadow=dots chrome=window radius=default icon="clock" {
+    db: store "DB" shadow=soft
+  }
+}
+
+tokyo -- utc#00 style=dotted end=dot
+dsl_card -> scale#dsl mid=chevron start=dot end=arrow
+`
+    const first = parseLineform(src)
+    expect(first.diagnostics).toHaveLength(0)
+
+    const formatted1 = formatLineform(first.spec)
+    expect(formatted1).toContain('@grid iso dashed')
+    expect(formatted1).toContain(
+      '@symbol clock path="M12 6v6l4 2" view_box="0 0 24 24"',
+    )
+    expect(formatted1).toContain('@symbol "si:aws" path="M2 12h20"')
+    expect(formatted1).toContain('ticks=[20, 0, 4, 8]')
+    expect(formatted1).toContain('above=utc#00')
+    expect(formatted1).toContain('style=dotted end=dot')
+    expect(formatted1).toContain('mid=chevron start=dot end=arrow')
+    expect(formatted1).toContain('mono=false')
+    expect(formatted1).toContain('divider=false')
+
+    const second = parseLineform(formatted1)
+    expect(second.diagnostics).toHaveLength(0)
+    expect(strip_spans(second.spec)).toEqual(strip_spans(first.spec))
+    expect(formatLineform(second.spec)).toBe(formatted1)
+  })
+})

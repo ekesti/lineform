@@ -1,13 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 
 import { VERSION, fix, report } from '#src'
+import type { AssetResolver, SvgAsset } from '#src'
 import {
   IR_SCHEMA_VERSION,
   LineIndex,
   hasErrors,
+  isSafeSvgPath,
+  isSafeViewBox,
   mergeSpans,
 } from '#src/ir'
-import type { LineformSpec, Diagnostic, ShapeNodeSpec } from '#src/ir'
+import type { Diagnostic, LineformSpec, ShapeNodeSpec } from '#src/ir'
 
 describe('LineIndex', () => {
   test('maps offsets to 1-based line and column in O(log N)', () => {
@@ -156,5 +159,31 @@ describe('LineformSpec contract', () => {
     expect(spec.caption).toBe('FIG 1')
     expect(spec.canvas).toEqual([20, 14])
     expect(spec.styles).toHaveLength(1)
+  })
+
+  test('validates safe SVG path and viewBox helpers and exports AssetResolver / SvgAsset types', () => {
+    expect(isSafeSvgPath('M12 6v6l4 2')).toBe(true)
+    expect(isSafeSvgPath('M 0,0 C 1.5 -2.5, 3 +4, 5 6 Z')).toBe(true)
+    expect(isSafeSvgPath('')).toBe(false)
+    expect(isSafeSvgPath('   ')).toBe(false)
+    expect(isSafeSvgPath('<script>alert(1)</script>')).toBe(false)
+    expect(isSafeSvgPath('M0 0" onclick="alert(1)')).toBe(false)
+
+    expect(isSafeViewBox('0 0 24 24')).toBe(true)
+    expect(isSafeViewBox('-12.5, -12.5, 25, 25')).toBe(true)
+    expect(isSafeViewBox('0 0 24')).toBe(false)
+    expect(isSafeViewBox('0 0 24 24" onload="x')).toBe(false)
+
+    const rawAsset: SvgAsset = '<circle cx="12" cy="12" r="8" />'
+    const objAsset: SvgAsset = {
+      viewBox: '0 0 24 24',
+      body: '<path d="M2 12h20" />',
+    }
+    const mapResolver: AssetResolver = { raw: rawAsset, obj: objAsset }
+    const fnResolver: AssetResolver = (name) =>
+      name === 'obj' ? objAsset : undefined
+    expect(mapResolver.raw).toBe(rawAsset)
+    expect(fnResolver('obj')).toEqual(objAsset)
+    expect(fnResolver('missing')).toBeUndefined()
   })
 })
