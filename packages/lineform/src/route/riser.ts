@@ -1,13 +1,18 @@
 /**
- * Smart isometric vertical riser planner:
+ * Smart isometric vertical riser planner and collision auditor:
  *
+ * - Projects every isometric part's true label rectangle (front-left exposed
+ *   edge for plates and stacked `box` slabs, centered top-face for nested
+ *   leaf shapes) into screen-space parallelograms and guarantees vertical
+ *   riser shafts and landing pins clear every underlying label.
  * - Minimizes upper-plate slab occlusion (`t_max = min(x1 - u, y1 - v)`) by
- *   preferring unoccluded front-right / front-left rim lanes.
- * - Avoids front-left plate title zones and centered nested leaf labels.
+ *   preferring unoccluded front-right / front-left rim lanes for slabs and
+ *   text-free back/wing landing spots for nested leaf targets.
+ * - Nudges even explicit `at=[x, y]` risers minimally when they would land on
+ *   a slab or child label, while preserving clear `at` anchors verbatim.
  * - Tracks already-placed risers in the scene so concurrent risers with
- *   overlapping Z intervals (multi-tier fanouts, skip-layer drops, or
- *   bidirectional risers) automatically separate into parallel screen-X
- *   lanes while adjacent chain links align into a crisp vertical cascade.
+ *   overlapping Z intervals separate into parallel screen-X lanes while
+ *   adjacent chain links align cleanly.
  * - Places riser label pills at the midpoint of the unoccluded visible shaft.
  */
 
@@ -27,7 +32,7 @@ import {
   formatPoint,
   isoPoint,
   optional,
-  pointInRect,
+  rectsOverlap,
 } from './geom'
 
 /**
@@ -41,28 +46,337 @@ export interface PlacedRiser {
   readonly at: Point
 }
 
+/**
+ * Per-riser collision audit entry returned by {@link auditIsoRisers}.
+ */
+export interface RiserCollisionAudit {
+  readonly wireIndex: number
+  readonly wireId: string
+  readonly textHits: number
+  readonly severity: number
+}
+
+type _Quad = readonly [Point, Point, Point, Point]
+type _Projector = (uPx: number, vPx: number) => Point
+
 const PLATE_RIM_INSET_U = 0.75
 const MIN_RISER_SX_GAP = 26
-const WEIGHT_PLATE_LABEL = 100_000
+const RISER_TEXT_PAD_X = 5
+const RISER_TEXT_PAD_Y = 5
+const MIN_VISIBLE_SHAFT_PX = 12
+
+const WEIGHT_TEXT_COLLISION = 200_000
 const WEIGHT_RISER_COLLISION = 90_000
-const WEIGHT_CHILD_LABEL = 80_000
+const WEIGHT_BURIED_SHAFT = 60_000
 const WEIGHT_OCCLUSION_U = 500
+const WEIGHT_FALLBACK_REGION = 20_000
 const WEIGHT_SLOT_ORDER = 25
+const WEIGHT_EXPLICIT_DRIFT = 600
+const WEIGHT_RISER_AUDIT = 60_000
 
 const FRONT_RIGHT_FYS: readonly number[] = [0.55, 0.3, 0.8, 0.14]
 const FRONT_LEFT_FXS: readonly number[] = [0.76, 0.54, 0.32]
 const LEAF_CANDIDATE_FRACS: readonly Point[] = [
-  [0.84, 0.86],
-  [0.84, 0.18],
-  [0.18, 0.86],
-  [0.18, 0.18],
-  [0.5, 0.88],
-  [0.5, 0.16],
+  [0.88, 0.14],
+  [0.14, 0.14],
+  [0.5, 0.12],
+  [0.92, 0.36],
+  [0.08, 0.36],
+  [0.92, 0.64],
+  [0.08, 0.64],
+  [0.32, 0.12],
+  [0.68, 0.12],
+  [0.9, 0.88],
+  [0.12, 0.88],
 ]
+const EXPLICIT_V_NUDGES: readonly number[] = [-0.4, -0.7, -1.0, -1.4, -1.8]
+const EXPLICIT_U_NUDGES: readonly number[] = [0.6, 1.1, 1.6, 2.2, 2.8, -0.6]
 
-function is_leaf_iso_target(part: PlannedPart): boolean {
-  return part.shape !== 'plate'
+const PLANE_MATRIX_RE =
+  /translate\(\s*(-?[\d.]+)\s+(-?[\d.]+)\s*\)\s*matrix\(\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)/
+
+/* ---------- Slab vs Nested-Leaf Classification --------------------------- */
+
+function is_same_z(a: number | undefined, b: number | undefined): boolean {
+  return Math.abs((a ?? 0) - (b ?? 0)) < 0.01
 }
+
+function is_plate_host_for(other: PlannedPart, part: PlannedPart): boolean {
+  return (
+    other !== part &&
+    other.shape === 'plate' &&
+    Boolean(other.plane) &&
+    is_same_z(other.z, part.z) &&
+    rectsOverlap(part.rect, other.rect, 0)
+  )
+}
+
+function is_slab_shape(shape: PlannedPart['shape']): boolean {
+  return shape === 'box' || shape === 'plate'
+}
+
+function is_stacked_slab_peer(
+  other: PlannedPart,
+  part: PlannedPart,
+): boolean {
+  if (other === part || !other.plane || !is_slab_shape(other.shape)) {
+    return false
+  }
+  return (
+    !is_same_z(other.z, part.z) && rectsOverlap(part.rect, other.rect, 0)
+  )
+}
+
+/**
+ * Returns `true` when an isometric part should place its label along its
+ * exposed front-left edge (matching `plate` defaults) rather than centered
+ * on its top face: true for every isometric `plate` and for any stacked
+ * isometric `box` slab not hosted inside a `plate`.
+ */
+export function isIsoSlabLabelPart(
+  part: PlannedPart,
+  parts: readonly PlannedPart[],
+): boolean {
+  if (!part.plane) return false
+  if (part.shape === 'plate') return true
+  if (part.shape !== 'box') return false
+  if (parts.some((other) => is_plate_host_for(other, part))) return false
+  return parts.some((other) => is_stacked_slab_peer(other, part))
+}
+
+function is_leaf_iso_target(
+  part: PlannedPart,
+  parts: readonly PlannedPart[],
+): boolean {
+  return !isIsoSlabLabelPart(part, parts)
+}
+
+/* ---------- Plane Projection & Text Parallelograms ----------------------- */
+
+function lower_part_lift(part: PlannedPart): number {
+  return part.shape === 'store' && Boolean(part.plane) ? ISO_STORE_LIFT : 0
+}
+
+function make_plane_projector(
+  part: PlannedPart,
+  fallbackOrigin?: Point,
+): _Projector | undefined {
+  const liftPx = lower_part_lift(part) * UNIT
+  const match = part.plane ? PLANE_MATRIX_RE.exec(part.plane) : null
+  if (match) {
+    const tx = Number(match[1])
+    const ty = Number(match[2])
+    const a = Number(match[3])
+    const b = Number(match[4])
+    const c = Number(match[5])
+    const d = Number(match[6])
+    return (uPx, vPx) => [
+      tx + a * uPx + c * vPx,
+      ty + b * uPx + d * vPx - liftPx,
+    ]
+  }
+  if (!fallbackOrigin) return undefined
+  const z = (part.z ?? 0) + lower_part_lift(part)
+  return (uPx, vPx) => isoPoint([uPx / UNIT, vPx / UNIT], z, fallbackOrigin)
+}
+
+function project_rect_quad(rect: Rect, project: _Projector): _Quad {
+  const x0 = rect.x
+  const y0 = rect.y
+  const x1 = rect.x + rect.w
+  const y1 = rect.y + rect.h
+  return [
+    project(x0, y0),
+    project(x1, y0),
+    project(x1, y1),
+    project(x0, y1),
+  ]
+}
+
+function max_line_width_px(
+  text: string | undefined,
+  fontSize: number,
+): number {
+  if (!text) return 0
+  let maxW = 0
+  for (const line of text.split('\n')) {
+    maxW = Math.max(maxW, estimateTextWidthPx(line, fontSize, false))
+  }
+  return maxW
+}
+
+function slab_label_local_rect(part: PlannedPart, maxW: number): Rect {
+  const blockH = part.sub ? 30 : 18
+  const y = part.rect.y + part.rect.h - blockH - 4
+  const availW = Math.max(16, part.rect.w - 20)
+  const w = Math.min(availW, maxW)
+  return {
+    x: part.rect.x + 12,
+    y: y - 2,
+    w: w + 4,
+    h: blockH + 4,
+  }
+}
+
+function count_lines(text: string | undefined): number {
+  return text ? text.split('\n').length : 0
+}
+
+function leaf_text_height_px(part: PlannedPart): number {
+  const labelLines = count_lines(part.label)
+  const subLines = count_lines(part.sub)
+  const hasBoth = labelLines > 0 && subLines > 0
+  if (hasBoth && part.rect.h <= 42) {
+    return labelLines * 13 + subLines * 11 + 2
+  }
+  return labelLines * 16 + subLines * 13 + (hasBoth ? 2 : 0)
+}
+
+function leaf_label_local_rect(part: PlannedPart, maxW: number): Rect {
+  const w = Math.min(Math.max(10, part.rect.w - 4), maxW + 4)
+  const h = Math.min(
+    Math.max(10, part.rect.h - 4),
+    leaf_text_height_px(part) + 4,
+  )
+  return {
+    x: part.rect.x + (part.rect.w - w) / 2,
+    y: part.rect.y + (part.rect.h - h) / 2,
+    w,
+    h,
+  }
+}
+
+function part_label_local_rect(
+  part: PlannedPart,
+  parts: readonly PlannedPart[],
+): Rect | undefined {
+  if (!part.label && !part.sub) return undefined
+  const maxW =
+    Math.max(
+      max_line_width_px(part.label, 13.5),
+      max_line_width_px(part.sub, 11),
+    ) * 1.08
+  return isIsoSlabLabelPart(part, parts)
+    ? slab_label_local_rect(part, maxW)
+    : leaf_label_local_rect(part, maxW)
+}
+
+interface _TextPolyTarget {
+  readonly z: number
+  readonly poly: _Quad
+}
+
+function build_text_poly_target(
+  part: PlannedPart,
+  parts: readonly PlannedPart[],
+  fallbackOrigin?: Point,
+): _TextPolyTarget | undefined {
+  if (!part.plane) return undefined
+  const local = part_label_local_rect(part, parts)
+  if (!local) return undefined
+  const project = make_plane_projector(part, fallbackOrigin)
+  if (!project) return undefined
+  return { z: part.z ?? 0, poly: project_rect_quad(local, project) }
+}
+
+function collect_under_text_polys(
+  parts: readonly PlannedPart[],
+  zHi: number,
+  fallbackOrigin?: Point,
+): _TextPolyTarget[] {
+  const out: _TextPolyTarget[] = []
+  for (const part of parts) {
+    if ((part.z ?? 0) >= zHi - 0.01) continue
+    const target = build_text_poly_target(part, parts, fallbackOrigin)
+    if (target) out.push(target)
+  }
+  return out
+}
+
+/* ---------- Exact Vertical-Strip vs Convex Quad Intersection ------------- */
+
+function push_edge_x_crossing(
+  a: Point,
+  b: Point,
+  qx: number,
+  ys: number[],
+): void {
+  const lo = Math.min(a[0], b[0])
+  const hi = Math.max(a[0], b[0])
+  if (qx < lo || qx > hi) return
+  const dx = b[0] - a[0]
+  if (Math.abs(dx) < 1e-6) {
+    ys.push(a[1], b[1])
+    return
+  }
+  ys.push(a[1] + ((qx - a[0]) / dx) * (b[1] - a[1]))
+}
+
+function collect_edge_crossings(
+  poly: _Quad,
+  qx: number,
+  ys: number[],
+): void {
+  for (let i = 0; i < 4; i += 1) {
+    push_edge_x_crossing(poly[i]!, poly[(i + 1) % 4]!, qx, ys)
+  }
+}
+
+function collect_strip_vertices(
+  poly: _Quad,
+  xLo: number,
+  xHi: number,
+  ys: number[],
+): void {
+  for (const pt of poly) {
+    if (pt[0] >= xLo && pt[0] <= xHi) ys.push(pt[1])
+  }
+}
+
+function poly_y_range_in_strip(
+  poly: _Quad,
+  sx: number,
+  padX: number,
+): readonly [number, number] | undefined {
+  const xLo = sx - padX
+  const xHi = sx + padX
+  const ys: number[] = []
+  collect_strip_vertices(poly, xLo, xHi, ys)
+  collect_edge_crossings(poly, xLo, ys)
+  collect_edge_crossings(poly, xHi, ys)
+  if (padX > 0) collect_edge_crossings(poly, sx, ys)
+  if (ys.length === 0) return undefined
+  return [Math.min(...ys), Math.max(...ys)]
+}
+
+function riser_hits_poly(
+  sx: number,
+  yTop: number,
+  yBot: number,
+  poly: _Quad,
+): boolean {
+  const range = poly_y_range_in_strip(poly, sx, RISER_TEXT_PAD_X)
+  if (!range) return false
+  return (
+    yBot + RISER_TEXT_PAD_Y >= range[0] &&
+    yTop - RISER_TEXT_PAD_Y <= range[1]
+  )
+}
+
+function count_text_poly_hits(
+  sx: number,
+  yTop: number,
+  yBot: number,
+  polys: readonly _TextPolyTarget[],
+): number {
+  let hits = 0
+  for (const item of polys) {
+    if (riser_hits_poly(sx, yTop, yBot, item.poly)) hits += 1
+  }
+  return hits
+}
+
+/* ---------- Geometry & Occlusion Helpers --------------------------------- */
 
 function overlap_rect(a: Rect, b: Rect): Rect | undefined {
   const x0 = Math.max(a.x, b.x)
@@ -72,10 +386,6 @@ function overlap_rect(a: Rect, b: Rect): Rect | undefined {
   return x1 > x0 && y1 > y0
     ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     : undefined
-}
-
-function lower_part_lift(part: PlannedPart): number {
-  return part.shape === 'store' && Boolean(part.plane) ? ISO_STORE_LIFT : 0
 }
 
 function pick_upper_part(a: PlannedPart, b: PlannedPart): PlannedPart {
@@ -93,90 +403,13 @@ function find_enclosing_plate(
   parts: readonly PlannedPart[],
 ): PlannedPart {
   if (part.shape === 'plate') return part
-  const z = part.z ?? 0
   const host = parts.find(
-    (p) => p.shape === 'plate' && (p.z ?? 0) === z && p.plane !== undefined,
+    (p) =>
+      p.shape === 'plate' &&
+      p.plane !== undefined &&
+      is_same_z(p.z, part.z),
   )
   return host ?? part
-}
-
-function plate_label_zone(plate: PlannedPart): Rect | undefined {
-  if (plate.shape !== 'plate' || !plate.label) return undefined
-  const labelW = estimateTextWidthPx(plate.label, 13.5, false) * 1.08 + 16
-  const blockH = plate.sub ? 34 : 22
-  return {
-    x: plate.rect.x + 6,
-    y: plate.rect.y + plate.rect.h - blockH - 6,
-    w: Math.min(plate.rect.w - 8, labelW),
-    h: blockH + 8,
-  }
-}
-
-function child_label_zone(part: PlannedPart): Rect {
-  const estW = part.label
-    ? estimateTextWidthPx(part.label, 13.5, false) * 1.1 + 8
-    : part.rect.w * 0.64
-  const w = Math.min(part.rect.w - 6, estW)
-  const h = Math.min(part.rect.h * 0.52, part.sub ? 32 : 22)
-  return {
-    x: part.rect.x + (part.rect.w - w) / 2,
-    y: part.rect.y + (part.rect.h - h) / 2,
-    w,
-    h,
-  }
-}
-
-function in_z_band(z: number, zLo: number, zHi: number): boolean {
-  return z >= zLo - 0.01 && z <= zHi + 0.01
-}
-
-function part_in_plate_band(
-  part: PlannedPart,
-  zLo: number,
-  zHi: number,
-): boolean {
-  return part.shape === 'plate' && in_z_band(part.z ?? 0, zLo, zHi)
-}
-
-function hits_plate_label(
-  part: PlannedPart,
-  ptPx: Point,
-  zLo: number,
-  zHi: number,
-): boolean {
-  if (!part_in_plate_band(part, zLo, zHi)) return false
-  const zone = plate_label_zone(part)
-  return Boolean(zone && pointInRect(ptPx, zone, 4))
-}
-
-function hits_any_plate_label(
-  ptPx: Point,
-  zLo: number,
-  zHi: number,
-  parts: readonly PlannedPart[],
-): boolean {
-  return parts.some((part) => hits_plate_label(part, ptPx, zLo, zHi))
-}
-
-function hits_child_label(
-  part: PlannedPart,
-  ptPx: Point,
-  zLo: number,
-  zHi: number,
-): boolean {
-  if (part.shape === 'plate' || !in_z_band(part.z ?? 0, zLo, zHi)) {
-    return false
-  }
-  return pointInRect(ptPx, child_label_zone(part), 2)
-}
-
-function hits_any_child_label(
-  ptPx: Point,
-  zLo: number,
-  zHi: number,
-  parts: readonly PlannedPart[],
-): boolean {
-  return parts.some((part) => hits_child_label(part, ptPx, zLo, zHi))
 }
 
 function z_intervals_overlap(
@@ -217,17 +450,47 @@ function occluded_units(
   return Math.max(0, Math.min(dx, dy)) / UNIT
 }
 
-function build_plate_rim_candidates(region: Rect): Point[] {
+function upper_slab_vis_top(
+  sx: number,
+  syTop: number,
+  syBot: number,
+  upperPlate: PlannedPart | undefined,
+  fallbackOrigin?: Point,
+): number {
+  if (!upperPlate) return syTop
+  const project = make_plane_projector(upperPlate, fallbackOrigin)
+  if (!project) return syTop
+  const quad = project_rect_quad(upperPlate.rect, project)
+  const range = poly_y_range_in_strip(quad, sx, 0)
+  if (!range) return syTop
+  const coverBot = range[1] + (upperPlate.drop ?? 0)
+  return Math.max(syTop, Math.min(syBot, coverBot))
+}
+
+/* ---------- Candidate Builders ------------------------------------------- */
+
+interface _RiserCandidate {
+  readonly at: Point
+  readonly penalty: number
+}
+
+function build_plate_rim_candidates(region: Rect): _RiserCandidate[] {
   const insetX = Math.min(PLATE_RIM_INSET_U * UNIT, region.w * 0.22)
   const insetY = Math.min(PLATE_RIM_INSET_U * UNIT, region.h * 0.22)
   const rightX = region.x + region.w - insetX
   const frontY = region.y + region.h - insetY
-  const out: Point[] = []
+  const out: _RiserCandidate[] = []
   for (const fy of FRONT_RIGHT_FYS) {
-    out.push([rightX / UNIT, (region.y + region.h * fy) / UNIT])
+    out.push({
+      at: [rightX / UNIT, (region.y + region.h * fy) / UNIT],
+      penalty: 0,
+    })
   }
   for (const fx of FRONT_LEFT_FXS) {
-    out.push([(region.x + region.w * fx) / UNIT, frontY / UNIT])
+    out.push({
+      at: [(region.x + region.w * fx) / UNIT, frontY / UNIT],
+      penalty: 0,
+    })
   }
   return out
 }
@@ -236,83 +499,202 @@ function is_usable_overlap(rect: Rect | undefined): rect is Rect {
   return Boolean(rect && rect.w >= 14 && rect.h >= 14)
 }
 
-function resolve_leaf_region(a: PlannedPart, b: PlannedPart): Rect {
-  const target = is_leaf_iso_target(b) ? b : a
-  const other = target === b ? a : b
-  if (!is_leaf_iso_target(other)) return target.rect
+function map_region_fracs(
+  region: Rect,
+  penalty: number,
+): _RiserCandidate[] {
+  return LEAF_CANDIDATE_FRACS.map(([fx, fy]) => ({
+    at: [
+      (region.x + region.w * fx) / UNIT,
+      (region.y + region.h * fy) / UNIT,
+    ],
+    penalty,
+  }))
+}
+
+function pick_leaf_target(
+  a: PlannedPart,
+  b: PlannedPart,
+  parts: readonly PlannedPart[],
+): PlannedPart {
+  const lower = (a.z ?? 0) <= (b.z ?? 0) ? a : b
+  return is_leaf_iso_target(lower, parts) ? lower : b
+}
+
+function build_leaf_candidates(
+  a: PlannedPart,
+  b: PlannedPart,
+  parts: readonly PlannedPart[],
+): _RiserCandidate[] {
+  const target = pick_leaf_target(a, b, parts)
   const shared = overlap_rect(a.rect, b.rect)
-  return is_usable_overlap(shared) ? shared : target.rect
+  if (!is_usable_overlap(shared)) {
+    return map_region_fracs(target.rect, 0)
+  }
+  return [
+    ...map_region_fracs(shared, 0),
+    ...map_region_fracs(target.rect, WEIGHT_FALLBACK_REGION),
+  ]
 }
 
-function build_leaf_candidates(a: PlannedPart, b: PlannedPart): Point[] {
-  const region = resolve_leaf_region(a, b)
-  return LEAF_CANDIDATE_FRACS.map(([fx, fy]) => [
-    (region.x + region.w * fx) / UNIT,
-    (region.y + region.h * fy) / UNIT,
-  ])
-}
-
-function build_riser_candidates(a: PlannedPart, b: PlannedPart): Point[] {
-  if (is_leaf_iso_target(a) || is_leaf_iso_target(b)) {
-    return build_leaf_candidates(a, b)
+function build_riser_candidates(
+  a: PlannedPart,
+  b: PlannedPart,
+  parts: readonly PlannedPart[],
+): _RiserCandidate[] {
+  if (is_leaf_iso_target(a, parts) || is_leaf_iso_target(b, parts)) {
+    return build_leaf_candidates(a, b, parts)
   }
   const region = overlap_rect(a.rect, b.rect) ?? a.rect
   return build_plate_rim_candidates(region)
 }
 
+/* ---------- Candidate Scoring & Selection -------------------------------- */
+
 interface _RiserScoreEnv {
+  readonly fromPart: PlannedPart
+  readonly toPart: PlannedPart
+  readonly upper: PlannedPart
   readonly zLo: number
   readonly zHi: number
   readonly upperPlate: PlannedPart
   readonly origin: Point
-  readonly parts: readonly PlannedPart[]
+  readonly textPolys: readonly _TextPolyTarget[]
   readonly placed: readonly PlacedRiser[]
 }
 
-function candidate_screen_x(at: Point, origin: Point): number {
-  return isoPoint(at, 0, origin)[0]
+function candidate_shaft(
+  at: Point,
+  env: _RiserScoreEnv,
+): {
+  readonly sx: number
+  readonly visTop: number
+  readonly syBot: number
+} {
+  const start = isoPoint(
+    at,
+    part_riser_z(env.fromPart, env.upper),
+    env.origin,
+  )
+  const end = isoPoint(at, part_riser_z(env.toPart, env.upper), env.origin)
+  const syTop = Math.min(start[1], end[1])
+  const syBot = Math.max(start[1], end[1])
+  const occPx = occluded_units(at[0], at[1], env.upperPlate) * UNIT
+  const visTop = Math.min(syBot, syTop + occPx)
+  return { sx: start[0], visTop, syBot }
 }
 
 function score_riser_candidate(
-  at: Point,
+  cand: _RiserCandidate,
   slotIndex: number,
   env: _RiserScoreEnv,
 ): number {
-  const ptPx: Point = [at[0] * UNIT, at[1] * UNIT]
-  const sx = candidate_screen_x(at, env.origin)
-  let score =
-    occluded_units(at[0], at[1], env.upperPlate) * WEIGHT_OCCLUSION_U +
+  const { sx, visTop, syBot } = candidate_shaft(cand.at, env)
+  const textHits = count_text_poly_hits(sx, visTop, syBot, env.textPolys)
+  const riserHits = count_riser_conflicts(sx, env.zLo, env.zHi, env.placed)
+  const buried =
+    syBot - visTop < MIN_VISIBLE_SHAFT_PX ? WEIGHT_BURIED_SHAFT : 0
+  return (
+    textHits * WEIGHT_TEXT_COLLISION +
+    riserHits * WEIGHT_RISER_COLLISION +
+    buried +
+    occluded_units(cand.at[0], cand.at[1], env.upperPlate) *
+      WEIGHT_OCCLUSION_U +
+    cand.penalty +
     slotIndex * WEIGHT_SLOT_ORDER
-  if (hits_any_plate_label(ptPx, env.zLo, env.zHi, env.parts)) {
-    score += WEIGHT_PLATE_LABEL
-  }
-  if (hits_any_child_label(ptPx, env.zLo, env.zHi, env.parts)) {
-    score += WEIGHT_CHILD_LABEL
-  }
-  score +=
-    count_riser_conflicts(sx, env.zLo, env.zHi, env.placed) *
-    WEIGHT_RISER_COLLISION
-  return score
+  )
 }
 
-function pick_best_riser_at(
-  a: PlannedPart,
-  b: PlannedPart,
+function pick_best_from(
+  candidates: readonly _RiserCandidate[],
   env: _RiserScoreEnv,
+  fallback: Point,
 ): Point {
-  const candidates = build_riser_candidates(a, b)
-  let best = candidates[0] ?? [0.85, 0.55]
+  let best = candidates[0]?.at ?? fallback
   let bestScore = Infinity
   for (let i = 0; i < candidates.length; i += 1) {
     const cand = candidates[i]!
     const score = score_riser_candidate(cand, i, env)
     if (score < bestScore) {
       bestScore = score
-      best = cand
+      best = cand.at
     }
   }
   return best
 }
+
+function clamp_inside_rect(pt: Point, rect: Rect): Point | undefined {
+  const margin = 0.25
+  const uMin = rect.x / UNIT + margin
+  const uMax = (rect.x + rect.w) / UNIT - margin
+  const vMin = rect.y / UNIT + margin
+  const vMax = (rect.y + rect.h) / UNIT - margin
+  if (pt[0] < uMin || pt[0] > uMax || pt[1] < vMin || pt[1] > vMax) {
+    return undefined
+  }
+  return pt
+}
+
+function build_explicit_nudges(
+  originAt: Point,
+  region: Rect,
+): _RiserCandidate[] {
+  const out: _RiserCandidate[] = []
+  for (const dv of EXPLICIT_V_NUDGES) {
+    const pt = clamp_inside_rect([originAt[0], originAt[1] + dv], region)
+    if (pt) {
+      out.push({ at: pt, penalty: Math.abs(dv) * WEIGHT_EXPLICIT_DRIFT })
+    }
+  }
+  for (const du of EXPLICIT_U_NUDGES) {
+    const pt = clamp_inside_rect([originAt[0] + du, originAt[1]], region)
+    if (pt) {
+      out.push({ at: pt, penalty: Math.abs(du) * WEIGHT_EXPLICIT_DRIFT })
+    }
+  }
+  return out
+}
+
+function resolve_explicit_riser_at(
+  authored: Point,
+  fromPart: PlannedPart,
+  toPart: PlannedPart,
+  parts: readonly PlannedPart[],
+  env: _RiserScoreEnv,
+): Point {
+  const { sx, visTop, syBot } = candidate_shaft(authored, env)
+  if (count_text_poly_hits(sx, visTop, syBot, env.textPolys) === 0) {
+    return authored
+  }
+  const region = overlap_rect(fromPart.rect, toPart.rect) ?? toPart.rect
+  const candidates = [
+    ...build_explicit_nudges(authored, region),
+    ...build_riser_candidates(fromPart, toPart, parts).map((c) => ({
+      at: c.at,
+      penalty: c.penalty + WEIGHT_EXPLICIT_DRIFT * 4,
+    })),
+  ]
+  return pick_best_from(candidates, env, authored)
+}
+
+function resolve_riser_at(
+  wire: ResolvedWire,
+  fromPart: PlannedPart,
+  toPart: PlannedPart,
+  parts: readonly PlannedPart[],
+  env: _RiserScoreEnv,
+): Point {
+  if (wire.at) {
+    return resolve_explicit_riser_at(wire.at, fromPart, toPart, parts, env)
+  }
+  return pick_best_from(
+    build_riser_candidates(fromPart, toPart, parts),
+    env,
+    [0.85, 0.55],
+  )
+}
+
+/* ---------- Wire Assembly & Audit ---------------------------------------- */
 
 function compute_visible_label_at(
   start: Point,
@@ -376,11 +758,11 @@ function record_placed_riser(
 }
 
 /**
- * Plans an isometric vertical riser dropping between two elevated plates or
- * nested parts through the unified `isoPoint(at, z + lift, origin)`
- * projection, preferring unoccluded front-rim lanes, avoiding plate/child
- * labels, separating concurrent overlapping-Z risers, and centering any
- * label pill on the visible unoccluded shaft.
+ * Plans an isometric vertical riser dropping between two elevated plates,
+ * stacked boxes, or nested parts through `isoPoint(at, z + lift, origin)`,
+ * strictly clearing every projected underlying text label parallelogram,
+ * separating concurrent overlapping-Z risers, and centering any label pill
+ * on the visible unoccluded shaft.
  */
 export function planRiser(
   wire: ResolvedWire,
@@ -394,16 +776,19 @@ export function planRiser(
   const upper = pick_upper_part(fromPart, toPart)
   const upperPlate = find_enclosing_plate(upper, parts)
   const [zLo, zHi] = riser_z_range(fromPart, toPart)
-  const at =
-    wire.at ??
-    pick_best_riser_at(fromPart, toPart, {
-      zLo,
-      zHi,
-      upperPlate,
-      origin,
-      parts,
-      placed: placedRisers ?? [],
-    })
+  const sceneParts = parts.length > 0 ? parts : [fromPart, toPart]
+  const env: _RiserScoreEnv = {
+    fromPart,
+    toPart,
+    upper,
+    zLo,
+    zHi,
+    upperPlate,
+    origin,
+    textPolys: collect_under_text_polys(sceneParts, zHi, origin),
+    placed: placedRisers ?? [],
+  }
+  const at = resolve_riser_at(wire, fromPart, toPart, sceneParts, env)
   const start = isoPoint(at, part_riser_z(fromPart, upper), origin)
   const end = isoPoint(at, part_riser_z(toPart, upper), origin)
   record_placed_riser(placedRisers, start[0], zLo, zHi, at)
@@ -415,6 +800,86 @@ export function planRiser(
     underId ?? upper.scopedId,
     labelAt,
   )
+}
+
+function part_z_or(
+  part: PlannedPart | undefined,
+  fallback: number,
+): number {
+  return part?.z ?? fallback
+}
+
+function fallback_upper_plate(
+  fromPart: PlannedPart | undefined,
+  toPart: PlannedPart | undefined,
+  parts: readonly PlannedPart[],
+): PlannedPart | undefined {
+  if (!fromPart || !toPart) return undefined
+  return find_enclosing_plate(pick_upper_part(fromPart, toPart), parts)
+}
+
+function resolve_wire_upper_plate(
+  wire: PlannedWire,
+  partMap: ReadonlyMap<string, PlannedPart>,
+  parts: readonly PlannedPart[],
+): { readonly upperPlate?: PlannedPart; readonly zHi: number } {
+  const fromPart = partMap.get(wire.ends[0])
+  const toPart = partMap.get(wire.ends[1])
+  const underPart = wire.under ? partMap.get(wire.under) : undefined
+  const zHi = Math.max(
+    part_z_or(fromPart, 0),
+    part_z_or(toPart, 0),
+    part_z_or(underPart, -Infinity),
+  )
+  const upperPlate =
+    underPart ?? fallback_upper_plate(fromPart, toPart, parts)
+  return { ...optional('upperPlate', upperPlate), zHi }
+}
+
+function audit_single_riser(
+  wire: PlannedWire,
+  wireIndex: number,
+  partMap: ReadonlyMap<string, PlannedPart>,
+  parts: readonly PlannedPart[],
+): RiserCollisionAudit | undefined {
+  if (!wire.under || wire.points.length < 2) return undefined
+  const start = wire.points[0]!
+  const end = wire.points.at(-1)!
+  const sx = (start[0] + end[0]) / 2
+  const syTop = Math.min(start[1], end[1])
+  const syBot = Math.max(start[1], end[1])
+  const { upperPlate, zHi } = resolve_wire_upper_plate(wire, partMap, parts)
+  const visTop = upper_slab_vis_top(sx, syTop, syBot, upperPlate)
+  const textPolys = collect_under_text_polys(parts, zHi)
+  const textHits = count_text_poly_hits(sx, visTop, syBot, textPolys)
+  if (textHits === 0) return undefined
+  return {
+    wireIndex,
+    wireId: wire.id,
+    textHits,
+    severity: textHits * WEIGHT_RISER_AUDIT,
+  }
+}
+
+/**
+ * Audits all isometric vertical risers (`wire.under`) against the projected
+ * screen-space text parallelograms of every underlying isometric part using
+ * each part's final `plane` transform (accurate both before and after
+ * `fitSceneBounds`).
+ */
+export function auditIsoRisers(
+  wires: readonly PlannedWire[],
+  parts: readonly PlannedPart[],
+): RiserCollisionAudit[] {
+  const partMap = new Map(parts.map((p) => [p.scopedId, p]))
+  const out: RiserCollisionAudit[] = []
+  for (let i = 0; i < wires.length; i += 1) {
+    const wire = wires[i]
+    if (!wire) continue
+    const hit = audit_single_riser(wire, i, partMap, parts)
+    if (hit) out.push(hit)
+  }
+  return out
 }
 
 export { pick_upper_part }

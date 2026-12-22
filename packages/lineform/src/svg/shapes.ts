@@ -38,6 +38,7 @@ export interface ShapeRenderContext {
   readonly seed: number
   readonly index: number
   readonly iso?: boolean
+  readonly isoSlabLabel?: boolean
   readonly portLabels?: boolean
   readonly turn?: number
   readonly lit: boolean
@@ -198,7 +199,7 @@ function render_part_inner(
   const ports = render_ports(part, ctx)
   const cue = safeHref ? renderLinkCue(part.rect, Boolean(part.badge)) : ''
   const badge = renderNodeBadge(part)
-  const planeContent = `${renderShapeBody(part, geomCtx, rand)}${renderPartWords(part)}${cue}${badge}${ports}`
+  const planeContent = `${renderShapeBody(part, geomCtx, rand)}${renderPartWords(part, Boolean(ctx.isoSlabLabel))}${cue}${badge}${ports}`
   const faceGroup = wrapIsoPlane(
     planeContent,
     part.plane,

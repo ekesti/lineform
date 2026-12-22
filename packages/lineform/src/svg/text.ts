@@ -122,8 +122,18 @@ function resolve_shape_box_builder(
   return SHAPE_TEXT_BOX[part.shape]
 }
 
-function compute_text_box(part: PlannedPart): _TextBox {
-  if (is_iso_plate(part)) {
+function uses_slab_edge_label(
+  part: PlannedPart,
+  isoSlabLabel: boolean,
+): boolean {
+  return isoSlabLabel || is_iso_plate(part)
+}
+
+function compute_text_box(
+  part: PlannedPart,
+  isoSlabLabel = false,
+): _TextBox {
+  if (uses_slab_edge_label(part, isoSlabLabel)) {
     return compute_plate_text_box(part.rect, Boolean(part.sub))
   }
   const builder = resolve_shape_box_builder(part)
@@ -134,10 +144,21 @@ function is_iso_plate(part: PlannedPart): boolean {
   return part.shape === 'plate' && Boolean(part.plane)
 }
 
-function resolve_align(part: PlannedPart): 'start' | 'center' | 'end' {
-  if (part.align === 'start' || part.align === 'end') return part.align
-  if (part.align === undefined && is_iso_plate(part)) return 'start'
-  return 'center'
+const EXPLICIT_ALIGN: Readonly<
+  Partial<Record<Align, 'start' | 'center' | 'end'>>
+> = {
+  start: 'start',
+  center: 'center',
+  end: 'end',
+}
+
+function resolve_align(
+  part: PlannedPart,
+  isoSlabLabel = false,
+): 'start' | 'center' | 'end' {
+  const explicit = part.align ? EXPLICIT_ALIGN[part.align] : undefined
+  if (explicit) return explicit
+  return uses_slab_edge_label(part, isoSlabLabel) ? 'start' : 'center'
 }
 
 function resolve_anchor_x(
@@ -396,14 +417,17 @@ function render_special_part_words(part: PlannedPart): string | undefined {
  * Renders a part's label and subtitle with shape-specific optical centering
  * and multi-line `<tspan>` support.
  */
-export function renderPartWords(part: PlannedPart): string {
+export function renderPartWords(
+  part: PlannedPart,
+  isoSlabLabel = false,
+): string {
   const special = render_special_part_words(part)
   if (special !== undefined) return special
   return renderWordsInBox(
     part.label,
     part.sub,
-    compute_text_box(part),
-    resolve_align(part),
+    compute_text_box(part, isoSlabLabel),
+    resolve_align(part, isoSlabLabel),
     has_pattern_fill(part.fill),
     part.textFit,
   )

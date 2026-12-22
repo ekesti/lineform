@@ -832,15 +832,17 @@ ${BUILTIN_THEMES_CSS}
 
 .lf-badge-n {
   fill: var(--_paper);
-  font-size: 9.5px;
+  font-size: 8.5px;
   font-weight: 600;
   text-anchor: middle;
+  dominant-baseline: central;
 }
 
 .lf-callout-text {
   fill: var(--_ink);
   font-size: 12.5px;
   font-weight: 500;
+  dominant-baseline: central;
 }
 
 .lf-callout.is-flip .lf-callout-text {

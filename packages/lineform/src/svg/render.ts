@@ -29,6 +29,7 @@ import type {
   Variant,
 } from '../ir'
 import { badgeWidthPx, wirePillWidthPx } from '../route/geom'
+import { isIsoSlabLabelPart } from '../route/riser'
 import {
   classNames,
   escapeXml,
@@ -848,6 +849,7 @@ function render_single_part(
     seed: env.scene.seed,
     index,
     iso: env.scene.iso,
+    isoSlabLabel: isIsoSlabLabelPart(part, env.scene.parts),
     portLabels: env.scene.portLabels,
     turn: env.plateTurns.get(part.scopedId),
     ...flags,
@@ -1061,11 +1063,13 @@ function note_classes(
   )
 }
 
+const NOTE_BADGE_RADIUS = 6
+const NOTE_BADGE_TEXT_LEAD = 12
+
 function render_note_badge(note: PlannedNote): string {
   if (!note.n) return ''
   const [ax, ay] = note.anchor
-  const bx = ax + (note.flip ? -9 : 9)
-  return `<circle class="lf-badge" cx="${fmt(bx)}" cy="${fmt(ay)}" r="8" /><text class="lf-badge-n" x="${fmt(bx)}" y="${fmt(ay + 3.5)}">${escapeXml(note.n)}</text>`
+  return `<circle class="lf-badge" cx="${fmt(ax)}" cy="${fmt(ay)}" r="${NOTE_BADGE_RADIUS}" /><text class="lf-badge-n" x="${fmt(ax)}" y="${fmt(ay)}">${escapeXml(note.n)}</text>`
 }
 
 function note_leader_path(note: PlannedNote, env: _RenderEnv): string {
@@ -1094,8 +1098,8 @@ function render_note(
     'data-lf-layer': note.layer,
     'style': `--i:${index};--k:${turn}`,
   })
-  const textX = ax + (note.flip ? -1 : 1) * (note.n ? 23 : 6)
-  const textY = ay + 4
+  const textLead = note.n ? NOTE_BADGE_TEXT_LEAD : 6
+  const textX = ax + (note.flip ? -textLead : textLead)
   return [
     `<g${attrs}>`,
     `<path class="lf-draw" d="${note_leader_path(note, env)}" pathLength="1" />`,
@@ -1105,7 +1109,7 @@ function render_note(
     renderGlyphText({
       text: note.text,
       x: textX,
-      y: textY,
+      y: ay,
       className: 'lf-callout-text',
     }),
     '</g>',
