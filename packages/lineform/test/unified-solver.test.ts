@@ -279,7 +279,7 @@ l2 -> l1
     }
   })
 
-  test('aligns sequential single-hop stack risers on the unoccluded front-right rim and centers labels on the visible shaft', () => {
+  test('staggers sequential single-hop stack risers to avoid landing-pin collisions and centers labels on the visible shaft', () => {
     const dsl = `
 @projection iso
 stack dz=3.2 {
@@ -293,7 +293,11 @@ ui -> gpu
     const { scene } = compile(dsl)
     const w0 = must(scene.wires[0], 'w0')
     const w1 = must(scene.wires[1], 'w1')
-    expect(w0.points[0]![0]).toBeCloseTo(w1.points[0]![0], 1)
+    expect(
+      Math.abs(w0.points[0]![0] - w1.points[0]![0]),
+    ).toBeGreaterThanOrEqual(24)
+    const report = audit_full_scene(scene)
+    expect(report.riserCollisions).toEqual([])
     const [, lblY] = must(w0.labelAt, 'w0 label')
     const midY = (w0.points[0]![1] + w0.points[1]![1]) / 2
     expect(lblY).toBeGreaterThan(midY)

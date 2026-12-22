@@ -15,6 +15,7 @@ import { render } from 'svelte/server'
 
 import { Lineform, Shot } from '#src'
 import {
+  computeInlineSvgWidth,
   findClickablePartId,
   findLineformTarget,
   formatZoomPercent,
@@ -709,7 +710,7 @@ describe('Lineform & Shot SSR — pluggable icons/art & @symbol forwarding', () 
 row gap=2 {
   a: box "Host Icon" icon="cloud"
   b: box "Symbol Fallback" icon="spark"
-  c: box "Mockup" chrome=window art="editor"
+  c: box "Mockup" art="editor"
 }
 `
     const out = render(Lineform, {
@@ -759,5 +760,73 @@ row gap=2 {
     expect(out.body).toContain('lf-shot-art')
     expect(out.body).toContain('viewBox="0 0 120 80"')
     expect(out.body).toContain('Vector Mockup')
+  })
+})
+
+describe('Lineform aspect-aware inline SVG sizing', () => {
+  test('computeInlineSvgWidth preserves crisp 1:1 readable scale on tall diagrams and avoids blurry upscaling on compact ones', () => {
+    // Tall narrow OAuth-style sequence diagram (h > w): keeps natural 1:1 width instead of shrinking to a rigid 520px height cap
+    expect(computeInlineSvgWidth(420, 620)).toBe(420)
+    expect(computeInlineSvgWidth(572, 692)).toBe(572)
+    expect(computeInlineSvgWidth(420, 960)).toBe(420)
+
+    // Medium-tall diagram eases smoothly between 1.0x and 1.15x
+    expect(computeInlineSvgWidth(432, 512)).toBe(439)
+
+    // Compact diagrams cap upscale at 1.15x so small labels do not stretch blurry across wide columns
+    expect(computeInlineSvgWidth(272, 312)).toBe(313)
+    expect(computeInlineSvgWidth(300, 120)).toBe(345)
+
+    // Wide landscape diagrams preserve up to 1.15x max width (CSS min(100%, ...) shrinks them smoothly on narrow containers)
+    expect(computeInlineSvgWidth(832, 272)).toBe(957)
+
+    // Degenerate dimensions fall back safely
+    expect(computeInlineSvgWidth(0, 0)).toBe(720)
+  })
+
+  test('tall sequence diagrams emit natural --lf-inline-w without a destructive 520px max-height cap', () => {
+    const tallSequence = `
+@title "OAuth2 Token Exchange & API Call"
+sequence gap=2.8 {
+  client: box "Client" color=blue
+  auth: box "Auth Server" color=cyan
+  api: box "Resource API" color=green
+
+  client -> auth "POST /token"
+  alt "valid grant" {
+    auth -> client "200 JWT" color=green
+    client -> api "GET /v1/orders"
+    api -> api "verify signature"
+    opt "cache miss" {
+      api --> auth "fetch JWKS" color=yellow
+    }
+    api -> client "200 OK" color=green
+  } else "expired refresh" {
+    auth --> client "401 invalid_grant" color=red
+  } else "rate limited" {
+    auth --> client "429 Retry-After" color=yellow
+  }
+}
+`
+    const compiled = resolveLineformInput({ source: tallSequence })
+    expect(compiled.ok).toBe(true)
+    expect(compiled.scene.height).toBeGreaterThan(520)
+
+    const out = render(Lineform, { props: { source: tallSequence } })
+    expect(out.body).toContain(
+      `--lf-inline-w: ${Math.round(compiled.scene.width)}px`,
+    )
+
+    const svelteSource = readFileSync(
+      join(import.meta.dir, '../src/lineform.svelte'),
+      'utf8',
+    )
+    expect(svelteSource).toContain('max-height: var(--lf-max-h, none);')
+    expect(svelteSource).not.toContain(
+      'max-height: var(--lf-max-h, 520px);',
+    )
+    expect(svelteSource).toContain(
+      'max-width: min(100%, var(--lf-inline-w, var(--lf-w, 720px)));',
+    )
   })
 })

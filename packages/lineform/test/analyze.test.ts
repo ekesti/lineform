@@ -940,8 +940,6 @@ g: group {
 @style ped {
   depth=2
   wall=dots
-  shadow=dots
-  chrome=window
   mono
   radius=pill
   divider
@@ -955,7 +953,7 @@ g: group {
 
 row {
   a: box "A" use=ped plane=xz icon="clock" art="editor-mockup"
-  b: plate "B" use=ped mono=false wall=layered shadow=soft icon="si:aws"
+  b: plate "B" use=ped mono=false wall=layered icon="si:aws"
 }
 a -> b use=wire_dot
 `
@@ -970,8 +968,6 @@ a -> b use=wire_dot
       plane: 'xz',
       depth: 2,
       wall: 'dots',
-      shadow: 'dots',
-      chrome: 'window',
       mono: true,
       radius: 'pill',
       divider: true,
@@ -982,7 +978,6 @@ a -> b use=wire_dot
     expect(nodeB).toMatchObject({
       depth: 2,
       wall: 'layered',
-      shadow: 'soft',
       mono: false,
       icon: 'si:aws',
     })
@@ -1016,8 +1011,6 @@ a -> b use=wire_dot
           plane: 'xy2' as never,
           depth: -1,
           wall: 'glass' as never,
-          shadow: 'heavy' as never,
-          chrome: 'mac' as never,
           radius: -5,
         },
         {
@@ -1046,6 +1039,6 @@ a -> b use=wire_dot
     ).toHaveLength(2)
     expect(
       analyzed.diagnostics.filter((d) => d.code === 'LF2008').length,
-    ).toBeGreaterThanOrEqual(12)
+    ).toBeGreaterThanOrEqual(10)
   })
 })

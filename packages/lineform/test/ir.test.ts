@@ -10,7 +10,13 @@ import {
   isSafeViewBox,
   mergeSpans,
 } from '#src/ir'
-import type { Diagnostic, LineformSpec, ShapeNodeSpec } from '#src/ir'
+import type {
+  Diagnostic,
+  LineformSpec,
+  PlannedPart,
+  PlannedWire,
+  ShapeNodeSpec,
+} from '#src/ir'
 
 describe('LineIndex', () => {
   test('maps offsets to 1-based line and column in O(log N)', () => {
@@ -185,5 +191,69 @@ describe('LineformSpec contract', () => {
     expect(mapResolver.raw).toBe(rawAsset)
     expect(fnResolver('obj')).toEqual(objAsset)
     expect(fnResolver('missing')).toBeUndefined()
+  })
+
+  test('supports PlannedPart lift/drop distinction and PlannedWire passUnder separate from iso under', () => {
+    const raisedBlock: PlannedPart = {
+      key: 'cube',
+      scopedId: 'cube',
+      shape: 'box',
+      rect: { x: 0, y: 0, w: 80, h: 60 },
+      fill: 'none',
+      accent: false,
+      ports: [],
+      depth: 2,
+      wall: 'dots',
+      lift: 40,
+      drop: 0,
+      z: 0,
+    }
+    const slab: PlannedPart = {
+      key: 'slab',
+      scopedId: 'slab',
+      shape: 'plate',
+      rect: { x: 0, y: 0, w: 120, h: 80 },
+      fill: 'none',
+      accent: false,
+      ports: [],
+      drop: 10,
+      z: 3,
+    }
+    const passUnderWire: PlannedWire = {
+      id: 'w-under',
+      points: [
+        [0, 0],
+        [0, 80],
+        [100, 80],
+      ],
+      d: 'M 0 0 L 0 80 L 100 80',
+      style: 'line',
+      arrow: 'end',
+      ends: ['a', 'b'],
+      passUnder: true,
+      accent: false,
+    }
+    const isoRiserWire: PlannedWire = {
+      id: 'w-riser',
+      points: [
+        [40, 20],
+        [40, 100],
+      ],
+      d: 'M 40 20 L 40 100',
+      style: 'line',
+      arrow: 'end',
+      ends: ['slab', 'cube'],
+      under: 'slab',
+      accent: false,
+    }
+
+    expect(raisedBlock.lift).toBe(40)
+    expect(raisedBlock.drop).toBe(0)
+    expect(slab.drop).toBe(10)
+    expect(slab.lift).toBeUndefined()
+    expect(passUnderWire.passUnder).toBe(true)
+    expect(passUnderWire.under).toBeUndefined()
+    expect(isoRiserWire.under).toBe('slab')
+    expect(isoRiserWire.passUnder).toBeUndefined()
   })
 })

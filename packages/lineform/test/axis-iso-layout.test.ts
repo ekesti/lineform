@@ -131,9 +131,9 @@ describe('calibrated 1D axis layout and semantic #tick/#stop anchors', () => {
     const scene = buildScene(`
       manual {
         scale: axis stops=["Visual", "DSL", "Code"] arrow=both length=18
-        c1: box "Canvas" chrome=window fill=lines shadow=dots below=scale#visual gap=2
-        c2: box "Lineform" chrome=window below=scale#dsl gap=2
-        c3: box "SDK" chrome=window below=scale#2 gap=2
+        c1: box "Canvas" fill=lines below=scale#visual gap=2
+        c2: box "Lineform" below=scale#dsl gap=2
+        c3: box "SDK" below=scale#2 gap=2
         scale#visual --> c1 style=dotted start=dot arrow=none
         scale#dsl --> c2 style=dotted start=dot arrow=none
         scale#code --> c3 style=dotted start=dot arrow=none
@@ -223,16 +223,16 @@ describe('calibrated 1D axis layout and semantic #tick/#stop anchors', () => {
   })
 })
 
-describe('vertical isometric planes (xz/yz), custom depth, shadow bounds & metadata', () => {
+describe('vertical isometric planes (xz/yz), custom depth, lift bounds & metadata', () => {
   test('computes L->R upright affine transforms for xz and yz and includes bounds with zero clipping', () => {
     const scene = buildScene(`
       @grid iso dashed
       @symbol clock path="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z"
 
       manual {
-        floor: plate "Runtime Floor" at=[0, 0] size=[10, 8] z=0 shadow=dots
-        left_screen: plate "Editor" plane=xz at=[0, 8] size=[6, 4] z=0 depth=0.4 chrome=window fill=lines
-        right_screen: plate "Preview" plane=yz at=[10, 8] size=[6, 4] z=0 depth=0.4 chrome=window
+        floor: plate "Runtime Floor" at=[0, 0] size=[10, 8] z=0
+        left_screen: plate "Editor" plane=xz at=[0, 8] size=[6, 4] z=0 depth=0.4 fill=lines
+        right_screen: plate "Preview" plane=yz at=[10, 8] size=[6, 4] z=0 depth=0.4
         cube: box "Core" at=[4, 3] size=[3, 3] z=1 depth=3 wall=layered icon="clock"
         floor --> left_screen
         cube --> right_screen mid=dot
@@ -250,7 +250,6 @@ describe('vertical isometric planes (xz/yz), custom depth, shadow bounds & metad
     expect(left.planeOrientation).toBe('xz')
     expect(left.drop).toBeUndefined()
     expect(left.depth).toBe(0.4)
-    expect(left.chrome).toBe('window')
     expect(left.plane).toContain(
       `matrix(${Math.round(COS * 1000) / 1000} ${Math.round(SIN * 1000) / 1000} 0 1 0 0)`,
     )
@@ -262,8 +261,9 @@ describe('vertical isometric planes (xz/yz), custom depth, shadow bounds & metad
       `matrix(${Math.round(COS * 1000) / 1000} ${Math.round(-SIN * 1000) / 1000} 0 1 0 0)`,
     )
 
-    // Custom depth sets drop = depth * UNIT on xy box
-    expect(cube.drop).toBe(3 * UNIT)
+    // Raised 3D box extrudes UPWARD from base z (lift = depth * UNIT, drop = undefined)
+    expect(cube.lift).toBe(3 * UNIT)
+    expect(cube.drop).toBeUndefined()
     expect(cube.depth).toBe(3)
     expect(cube.wall).toBe('layered')
     expect(cube.icon).toBe('clock')
@@ -309,11 +309,11 @@ describe('vertical isometric planes (xz/yz), custom depth, shadow bounds & metad
 })
 
 describe('shape measurement and wire mid marker collision safety', () => {
-  test('expands shape measurements for chrome=window, icon, divider, and mono', () => {
+  test('expands shape measurements for icon, divider, and mono', () => {
     const scene = buildScene(`
       row gap=2 {
         plain: box "09:00" sub="Tokyo"
-        decorated: box "09:00" sub="Tokyo" chrome=window icon="clock" divider mono
+        decorated: box "09:00" sub="Tokyo" icon="clock" divider mono
       }
     `)
 
@@ -321,7 +321,6 @@ describe('shape measurement and wire mid marker collision safety', () => {
     const dec = scene.parts.find((p) => p.scopedId === 'decorated')!
     expect(dec.rect.w).toBeGreaterThan(plain.rect.w)
     expect(dec.rect.h).toBeGreaterThan(plain.rect.h)
-    expect(dec.chrome).toBe('window')
     expect(dec.icon).toBe('clock')
     expect(dec.divider).toBe(true)
     expect(dec.mono).toBe(true)
@@ -331,7 +330,7 @@ describe('shape measurement and wire mid marker collision safety', () => {
     const scene = buildScene(`
       row gap=6 {
         a: box "Source" radius=pill mono
-        b: box "Target" shadow=soft
+        b: box "Target"
       }
       a --> b label="fast" mid=chevron style=dotted
     `)

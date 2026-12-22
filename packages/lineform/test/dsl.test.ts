@@ -1091,7 +1091,7 @@ mark cross gate color=yellow
 })
 
 describe('additive v0.4 DSL — @grid, @symbol, axis, 2.5D iso, assets & wire/card refinements', () => {
-  test('parses @grid, @symbol, 2.5D plane/depth/wall/shadow, chrome/lines/mono/radius/divider, icon/art, and wire markers', () => {
+  test('parses @grid, @symbol, 2.5D plane/depth/wall, lines/mono/radius/divider, icon/art, and wire markers', () => {
     const src = `
 @projection iso
 @grid iso dashed
@@ -1101,8 +1101,6 @@ describe('additive v0.4 DSL — @grid, @symbol, axis, 2.5D iso, assets & wire/ca
 @style iso_card {
   depth=2
   wall=layered
-  shadow=dots
-  chrome=window
   mono
   radius=sharp
   divider
@@ -1112,13 +1110,13 @@ describe('additive v0.4 DSL — @grid, @symbol, axis, 2.5D iso, assets & wire/ca
 }
 
 row {
-  screen: plate "Editor" z=2 plane=xz depth=1.5 wall=solid shadow=soft chrome=window fill=lines radius=sharp icon="clock" art="editor-mockup" {
+  screen: plate "Editor" z=2 plane=xz depth=1.5 wall=solid fill=lines radius=sharp icon="clock" art="editor-mockup" {
     inner: box "Code" mono divider radius=pill icon="si:aws"
   }
-  cube: box "Clock" plane=yz depth=3 wall=dots shadow=dots
-  grp: group "Tier" shadow=dots chrome=window radius=default icon="clock" art="grid-bg" {
-    db: store "DB" shadow=soft icon="clock"
-    deck: cards "Workers" shadow=dots divider
+  cube: box "Clock" plane=yz depth=3 wall=dots
+  grp: group "Tier" radius=default icon="clock" art="grid-bg" {
+    db: store "DB" icon="clock"
+    deck: cards "Workers" divider
     pill: chip ".timeWindow()" mono radius=pill icon="clock"
   }
 }
@@ -1143,8 +1141,6 @@ cube --> grp mid=chevron start=dot end=arrow
       name: 'iso_card',
       depth: 2,
       wall: 'layered',
-      shadow: 'dots',
-      chrome: 'window',
       mono: true,
       radius: 'sharp',
       divider: true,
@@ -1160,8 +1156,6 @@ cube --> grp mid=chevron start=dot end=arrow
       plane: 'xz',
       depth: 1.5,
       wall: 'solid',
-      shadow: 'soft',
-      chrome: 'window',
       fill: 'lines',
       radius: 'sharp',
       icon: 'clock',
@@ -1179,8 +1173,6 @@ cube --> grp mid=chevron start=dot end=arrow
 
     const grp = row.children[2] as ContainerNodeSpec
     expect(grp).toMatchObject({
-      shadow: 'dots',
-      chrome: 'window',
       radius: 'default',
       icon: 'clock',
       art: 'grid-bg',
@@ -1285,8 +1277,11 @@ note utc#08 "London"
       '@symbol dup path="M0 0h10"',
       '@symbol dup path="M0 0v10"',
       'a: box "A" depth=0 wall=brick radius=-4',
-      'c: chip "C" plane=xz chrome=window divider shadow=dots',
-      'r: row shadow=dots { x: box "X" }',
+      'b: box "B" chrome=window shadow=dots',
+      'p: plate "P" chrome=window shadow=soft',
+      'g: group "G" chrome=window shadow=dots { x: box "X" }',
+      'c: chip "C" plane=xz divider',
+      '@style bad { chrome=window shadow=dots }',
       'u: axis from=0 to=10 step=0 length=-2',
     ].join('\n')
 
@@ -1328,9 +1323,46 @@ note utc#08 "London"
       diagnostics.some(
         (d) =>
           d.code === 'LF1013' &&
+          d.message.includes("unknown attribute 'chrome' on shape 'box'"),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1013' &&
+          d.message.includes("unknown attribute 'shadow' on shape 'box'"),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1013' &&
           d.message.includes(
-            "unknown attribute 'shadow' on container 'row'",
+            "unknown attribute 'chrome' on container 'group'",
           ),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1013' &&
+          d.message.includes(
+            "unknown attribute 'shadow' on container 'group'",
+          ),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1013' &&
+          d.message.includes("unknown attribute 'chrome' on @style"),
+      ),
+    ).toBe(true)
+    expect(
+      diagnostics.some(
+        (d) =>
+          d.code === 'LF1013' &&
+          d.message.includes("unknown attribute 'shadow' on @style"),
       ),
     ).toBe(true)
     expect(
@@ -1353,8 +1385,6 @@ note utc#08 "London"
 @style card {
   depth=2
   wall=solid
-  shadow=dots
-  chrome=window
   mono
   radius=pill
   divider
@@ -1367,13 +1397,13 @@ manual {
   utc: axis from=0 to=24 step=4 unit="UTC" dir=lr arrow=end length=16
   scale: axis stops=["Visual", "DSL", "Code"] arrow=both
   wrapped: axis ticks=[20, 0, 4, 8] labels=["20", "00", "04", "08"]
-  screen: plate "Editor" z=2 plane=xz depth=1.5 wall=layered shadow=soft chrome=window fill=lines radius=sharp icon="clock" art="editor-mockup" {
+  screen: plate "Editor" z=2 plane=xz depth=1.5 wall=layered fill=lines radius=sharp icon="clock" art="editor-mockup" {
     card: box "09:00" mono divider radius=8 icon="si:aws"
   }
   tokyo: box "Tokyo" above=utc#00 mono=false divider=false
   dsl_card: box "DSL" below=scale#dsl
-  grp: group "Cluster" shadow=dots chrome=window radius=default icon="clock" {
-    db: store "DB" shadow=soft
+  grp: group "Cluster" radius=default icon="clock" {
+    db: store "DB"
   }
 }
 

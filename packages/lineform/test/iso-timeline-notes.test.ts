@@ -33,16 +33,19 @@ function parse_attr_num(
 }
 
 function extract_part_svg(svg: string, id: string): string {
-  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const re = new RegExp(
-    `<g[^>]*data-lf-id="${escaped}"[^>]*>[\\s\\S]*?<\\/g>(?=<g|<\\/g>)`,
-  )
   const idx = svg.indexOf(`data-lf-id="${id}"`)
   if (idx === -1) throw new Error(`Missing SVG part ${id}`)
   const start = svg.lastIndexOf('<g', idx)
-  const next = svg.indexOf('data-lf-id="', idx + 12)
-  const fallback = svg.slice(start, next === -1 ? start + 1200 : next)
-  return re.exec(svg)?.[0] ?? fallback
+  const tagRe = /<\/?g(?:\s|>)/g
+  tagRe.lastIndex = start
+  let depth = 0
+  let match = tagRe.exec(svg)
+  while (match !== null) {
+    depth += match[0].startsWith('</') ? -1 : 1
+    if (depth === 0) return svg.slice(start, match.index + 4)
+    match = tagRe.exec(svg)
+  }
+  return svg.slice(start)
 }
 
 describe('Image 3 — numbered callout note circle size & center attachment', () => {
