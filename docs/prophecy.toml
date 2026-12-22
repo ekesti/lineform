@@ -41,19 +41,24 @@ note = "© 2026 Ekesti Labs · Published under MIT."
 title = "Guides"
 links = [
   { label = "Getting Started", to = "/guides" },
-  { label = "DSL & Authoring", to = "/guides/dsl" },
-  { label = "Composable Layouts", to = "/guides/layouts" },
-  { label = "Variants & Themes", to = "/guides/themes-and-variants" },
-  { label = "Interactivity & Svelte 5", to = "/guides/interactivity" },
-  { label = "Diagnostics & Agents", to = "/guides/diagnostics" },
+  { label = "Syntax & Directives", to = "/guides/dsl" },
+  { label = "Shapes, Records & Packets", to = "/guides/shapes" },
+  { label = "Wires, Ports & Anchors", to = "/guides/wires" },
+  { label = "Annotations, Steps & Layers", to = "/guides/annotations" },
+  { label = "Composable 2D Layouts", to = "/guides/layouts" },
+  { label = "Sequences & Timelines", to = "/guides/sequences-and-timelines" },
+  { label = "2.5D Isometric Diagrams", to = "/guides/isometric" },
 ]
 
 [[footer.groups]]
 title = "Reference"
 links = [
-  { label = "Shapes & Attributes", to = "/reference" },
+  { label = "Grammar & Attribute Matrix", to = "/reference" },
   { label = "Core TypeScript API", to = "/reference/core-api" },
   { label = "Svelte 5 API", to = "/reference/svelte-api" },
+  { label = "Variants & Themes", to = "/guides/themes-and-variants" },
+  { label = "Interactivity & Svelte 5", to = "/guides/interactivity" },
+  { label = "Diagnostics & Agents", to = "/guides/diagnostics" },
   { label = "Visual Showcase", to = "/showcase" },
 ]
 

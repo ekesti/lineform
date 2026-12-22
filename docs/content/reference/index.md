@@ -1,133 +1,164 @@
 +++
-title = "Shapes & Attributes"
-description = "Complete visual and attribute reference for all Lineform shapes, start/end state markers, fills, wires, ports, @style presets, and container options."
+title = "Grammar & Attribute Matrix"
+description = "Formal EBNF grammar for the Lineform DSL plus complete compiler-verified allowed attribute tables for every directive, shape, container, wire, and annotation."
 +++
 
-# Shapes & Attributes
+# Grammar & Attribute Matrix
 
-Lineform provides **13 built-in shapes** plus canonical `start` and `end` state-machine markers covering systems architecture, data schemas, binary packets, state machines, and timelines. Every shape respects `color`, `accent`, `fill`, `badge`, `sub`, `detail`, `href`, `layer`, `use`, and explicit `ports`.
+This page is the complete, compiler-verified syntax reference for the Lineform DSL. Every table below mirrors the parser's exact validation sets in `packages/lineform/src/dsl/`.
 
-## Core Architecture Shapes
+## Formal EBNF Grammar
 
-```lineform inspector
-@title "Core Architecture Shapes"
+```ebnf
+document       ::= { separator | top_stmt } ;
+separator      ::= NEWLINE | ";" ;
 
-grid cols=4 gap=1.4 {
-  b: box "box" sub="rectangular" color=blue detail="Standard rectangular node"
-  s: store "store" fill=hatch color=green detail="Cylinder database or bucket"
-  c: chip "chip" color=cyan detail="Compact tag, metric, or sidecar"
-  ci: circle "circle" color=magenta detail="Junction, hub, or actor"
-  d: diamond "diamond" color=yellow detail="Decision branch or router"
-  ca: cards "cards" color=blue detail="Stacked replicated instances"
-  bu: bus "bus" accent detail="Shared event bus or rail"
-  lb: label "label" detail="Borderless caption or title"
-}
-```
+top_stmt       ::= directive
+                 | style_decl
+                 | layer_decl
+                 | step_decl
+                 | wire_stmt
+                 | annotation_stmt
+                 | node_stmt ;
 
-## Schema, Protocol, State & Timeline Shapes
+directive      ::= "@title" STRING
+                 | "@caption" STRING
+                 | "@variant" ( "draft" | "sketch" | "technical" | "minimal" )
+                 | "@theme" ( IDENT | STRING )
+                 | "@accent" ( IDENT | STRING )
+                 | "@projection" ( "plan" | "iso" )
+                 | "@canvas" point
+                 | "@origin" point
+                 | "@seed" NUMBER
+                 | "@port_labels" [ "true" | "false" ] ;
 
-```lineform inspector
-@title "Specialized Technical Shapes"
+style_decl     ::= "@style" ( IDENT | STRING ) "{" { separator | attr } "}" ;
+layer_decl     ::= "@layer" ( IDENT | STRING ) [ STRING ] { attr } ;
+step_decl      ::= "@step" [ IDENT ] STRING { attr } ;
 
-row gap=2.2 align=center {
-  rec: record "users" color=blue badge="TABLE" detail="Field-level east/west ports align automatically to row centers" {
-    id: "uuid" badge="PK" color=yellow
-    email: "text" badge="UQ"
-    role: "enum" color=cyan
-    created: "timestamptz"
-  }
+node_stmt      ::= [ IDENT ":" ] node_kind [ STRING ] { attr } [ block_body ] ;
+node_kind      ::= container_kind | shape_kind | "start" | "end" ;
+block_body     ::= "{" { separator | member_stmt } "}" ;
 
-  pkt: packet "Frame Header" color=cyan detail="Bit-calibrated protocol header layout" {
-    ver: 4
-    flags: 4 color=yellow
-    stream_id: 8 color=blue
-    length: 16
-  }
+member_stmt    ::= wire_stmt
+                 | annotation_stmt
+                 | seq_frame
+                 | phase_stmt
+                 | field_stmt          (* inside record / packet *)
+                 | node_stmt ;
 
-  col gap=1 align=center {
-    s0: start
-    s1: box "Active" accent
-    s2: end color=green
-    s0 -> s1 -> s2
-  }
-}
+wire_stmt      ::= wire_end { arrow wire_end [ STRING ] } { attr } ;
+wire_end       ::= endpoint | "[" endpoint { "," endpoint } [ "," ] "]" ;
+arrow          ::= "->" | "<-" | "<->" | "--" | "-->" | "<--" | "<-->" ;
+endpoint       ::= IDENT { "." IDENT } [ "#" IDENT [ ":" NUMBER ] ] ;
 
-rec.id#e -> pkt#w "encode" color=cyan
-pkt#e -> s1#w "dispatch" color=blue
-```
+annotation_stmt::= "dim" target ".." target [ STRING ] { attr }
+                 | "note" target STRING { attr }
+                 | "mark" mark_kind target { attr } ;
+target         ::= point | STRING | endpoint ;
+mark_kind      ::= "orbit" | "target" | "cross" | "axis" ;
 
-## Fill Textures
+phase_stmt     ::= "phase" [ STRING ] { attr } ;  (* inside lanes *)
+seq_frame      ::= "alt" [ STRING ] seq_body { "else" [ STRING ] seq_body }
+                 | ( "loop" | "opt" ) [ STRING ] seq_body ;
+seq_body       ::= "{" { separator | wire_stmt | seq_frame | note_stmt } "}" ;
 
-Every enclosed shape accepts `fill=none|hatch|dots|grid|solid|accent`:
-
-```lineform
-@title "Fill Textures"
-
-row gap=1.5 align=center {
-  f0: box "none" fill=none color=blue
-  f1: box "hatch" fill=hatch color=cyan
-  f2: box "dots" fill=dots color=green
-  f3: box "grid" fill=grid color=yellow
-  f4: box "solid" fill=solid accent
-}
+field_stmt     ::= IDENT [ ":" ( STRING | NUMBER ) ] { field_attr } ;
+attr           ::= IDENT "=" value | flag ;
+value          ::= STRING | NUMBER | "true" | "false" | endpoint | list | port_obj ;
+point          ::= "[" NUMBER "," NUMBER "]" ;
+list           ::= "[" [ value { "," value } [ "," ] ] "]" ;
+port_obj       ::= "{" IDENT "=" value { "," IDENT "=" value } [ "," ] "}" ;
 ```
 
 ## Common Node Attributes
 
-All attribute keys use `snake_case`, are space-separated without `[...]` wrappers, and boolean flags (`accent`, `wrap`, `visible`, `port_labels`) can be written bare.
+Accepted by **all** shapes and **all** containers (keys are strictly `snake_case`):
 
-::param-field{name="label" type="string"}
-Primary display text inside the shape. Quoted right after the shape keyword (`api: box "Gateway"`). Disallowed on `start` / `end` state markers (use `chip` for a labeled terminator).
-::
+| Attribute                                  | Type / Values                                                | Notes                                                         |
+| :----------------------------------------- | :----------------------------------------------------------- | :------------------------------------------------------------ |
+| `label`                                    | `string`                                                     | Equivalent to inline `"Label"` string                         |
+| `sub`                                      | `string`                                                     | Subtitle rendered beneath the primary label (`note=` removed) |
+| `detail`                                   | `string`                                                     | Long copy displayed in the Part Inspector                     |
+| `href`                                     | `string` (`https://`, `http://`, `/...`)                     | Safe clickable SVG `<a>` link with external cue               |
+| `color`                                    | ANSI name, `accent`, or safe CSS color literal               | Tints border, header/swatch, and fill texture                 |
+| `accent`                                   | bare flag or `true` \| `false`                               | Shorthand for `color=accent`                                  |
+| `fill`                                     | `none` \| `hatch` \| `dots` \| `grid` \| `solid` \| `accent` | Interior texture (default `none`)                             |
+| `badge`                                    | `string`                                                     | Top-right corner pill tag                                     |
+| `border`                                   | `dashed` \| `solid` \| `none`                                | Frame border style (notably on `group`, `box`, `region`)      |
+| `ports`                                    | `(ident \| { id, side?, label?, along? })[]`                 | Named attachment pins (`=` inside port objects)               |
+| `port_labels`                              | bare flag or `true` \| `false`                               | Per-node override for port pin label display                  |
+| `layer`                                    | `ident`                                                      | Assigns node to a declared `@layer`                           |
+| `use`                                      | `ident` or `[ident, ...]`                                    | Applies one or more `@style` presets in order                 |
+| `at` / `size`                              | `[x, y]` / `[w, h]`                                          | Explicit grid placement (`manual`) and explicit dimensions    |
+| `nudge`                                    | `[dx, dy]`                                                   | Post-layout offset in grid units                              |
+| `row` / `col`                              | `number` (1-based)                                           | Explicit sparse cell inside `grid`                            |
+| `col_span` / `row_span`                    | `number` (default `1`)                                       | Multi-track spanning inside `grid`                            |
+| `right_of` / `left_of` / `above` / `below` | `node-id`                                                    | Relative anchor target inside `manual`                        |
+| `between`                                  | `[id1, id2]`                                                 | Midpoint anchor between two nodes inside `manual`             |
+| `anchor_align`                             | `start` \| `center` \| `end` \| `stretch`                    | Cross-axis alignment relative to anchor target                |
+| `anchor_gap`                               | `number`                                                     | Separation distance from anchor target                        |
 
-::param-field{name="sub" type="string"}
-Optional secondary subtitle line rendered below the primary label (`api: box "Gateway" sub="HTTP/3 · TLS 1.3"`).
-::
+## Per-Shape Attribute & Body Matrix
 
-::param-field{name="use" type="string | string[]"}
-Applies one or more top-level `@style <name> { ... }` presets in order (`use=svc` or `use=[svc, durable]`). Explicit attributes on the element always override preset values.
-::
+Every shape accepts all **Common Node Attributes** plus `align` and `gap` (relative-anchor shorthands), plus the shape-specific extras below:
 
-::param-field{name="color" type="AnsiColor | string"}
-ANSI color name (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `black`, `accent`, `muted`) or any safe CSS color literal (`#6A7038`, `oklch(...)`).
-::
+| Shape           | Extra Allowed Attributes          | `{ ... }` Body Allowed?                          | Notes                                                     |
+| :-------------- | :-------------------------------- | :----------------------------------------------- | :-------------------------------------------------------- |
+| `box`           | `z`                               | No                                               | Standard rectangle; `z` elevates in `iso`                 |
+| `plate`         | `z`                               | **Yes** (nested 2D children, wires, annos)       | Isometric plane surface                                   |
+| `store`         | —                                 | No                                               | Database / storage cylinder                               |
+| `bus`           | —                                 | No                                               | Shared bus / event rail                                   |
+| `chip`          | —                                 | No                                               | Compact pill / labeled terminator                         |
+| `circle`        | `state` (`initial` \| `terminal`) | No                                               | Hub/junction, or state marker                             |
+| `start` / `end` | —                                 | No                                               | Canonical unlabeled state markers (`LF1013` on label/sub) |
+| `diamond`       | —                                 | No                                               | Decision / branch diamond                                 |
+| `cards`         | —                                 | No                                               | Stacked replicated instances                              |
+| `label`         | —                                 | No                                               | Borderless text caption                                   |
+| `bar`           | `from`, `to`                      | No                                               | Timed span inside `lane`                                  |
+| `region`        | `from`, `to`, `lanes`             | No                                               | Window inside `lane`, or cross-lane band in `lanes`       |
+| `record`        | —                                 | **Yes** (`name [: "type"] [color/badge/detail]`) | Auto-exposes `.field`, `.field#e`, `.field#w`             |
+| `packet`        | —                                 | **Yes** (`name: <bits> [color/badge/detail]`)    | Bit-calibrated protocol header                            |
 
-::param-field{name="accent" type="boolean" default="false"}
-Bare boolean shorthand flag applying the active theme or host accent color.
-::
+## Per-Container Attribute Matrix
 
-::param-field{name="fill" type="'none' | 'hatch' | 'dots' | 'grid' | 'solid' | 'accent'" default="'none'"}
-Interior pattern texture. Patterns are emitted into `<defs>` only when referenced.
-::
+Every container accepts all **Common Node Attributes** and a `{ ... }` body, plus the layout-specific attributes below:
 
-::param-field{name="badge" type="string"}
-Corner tag pill displayed on the top-right border of a node or `group` (`badge="TLS 1.3"`).
-::
+| Container  | Layout-Specific Attributes                                                      | Scoped Statements Inside `{ ... }`                      |
+| :--------- | :------------------------------------------------------------------------------ | :------------------------------------------------------ |
+| `row`      | `gap`, `align`, `justify`, `wrap`, `padding`                                    | nodes, wires, `dim`, `note`, `mark`                     |
+| `col`      | `gap`, `align`, `justify`, `wrap`, `padding`                                    | nodes, wires, `dim`, `note`, `mark`                     |
+| `grid`     | `cols`, `gap`, `col_gap`, `row_gap`, `align`, `padding`                         | nodes, wires, `dim`, `note`, `mark`                     |
+| `group`    | `gap`, `padding`, `align`, `justify`, `dir`                                     | nodes, wires, `dim`, `note`, `mark`                     |
+| `auto`     | `dir` (`lr`\|`tb`\|`rl`\|`bt`), `gap`, `col_gap`, `row_gap`, `padding`, `align` | nodes, wires, `dim`, `note`, `mark`                     |
+| `manual`   | `padding`, `align`                                                              | nodes, wires, `dim`, `note`, `mark`                     |
+| `lanes`    | `gap`, `padding`, `ticks`, `align`                                              | `phase`, `lane`, `region`, wires, `dim`, `note`, `mark` |
+| `lane`     | `gap`, `padding`, `align`                                                       | `bar`, `region`, wires, `dim`, `note`, `mark`           |
+| `stack`    | `dz`, `gap`, `padding`, `align`                                                 | `plate` (or shapes), wires, `dim`, `note`, `mark`       |
+| `sequence` | `gap`, `padding`, `align`                                                       | participants, wires, `alt`/`else`/`loop`/`opt`, `note`  |
 
-::param-field{name="detail" type="string"}
-Longer explanatory copy shown in the opt-in Part Inspector when a user pins or focuses the part.
-::
+## Wires, Annotations & `@style` Attribute Matrix
 
-::param-field{name="href" type="string"}
-Safe external or internal URL (`https://`, `/...`). Wraps the shape in an accessible SVG `<a>` link with an external cue indicator.
-::
+| Construct    | Allowed Attributes                                                                                                                                                         |
+| :----------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Wire**     | `id`, `style` (`line`\|`dashed`\|`signal`), `curve` (`ortho`\|`smooth`), `arrow` (`end`\|`start`\|`both`\|`none`), `label`, `via`, `at`, `layer`, `accent`, `color`, `use` |
+| **`dim`**    | `label`, `offset`, `accent`, `color`, `layer`, `use`                                                                                                                       |
+| **`note`**   | `at`, `side` (`n`\|`ne`\|`e`\|`se`\|`s`\|`sw`\|`w`\|`nw`), `dist`, `text`, `n`, `layer`                                                                                    |
+| **`mark`**   | `r`, `to`, `ticks`, `labels`, `accent`, `color`, `layer`, `use`                                                                                                            |
+| **`phase`**  | `label`, `from`, `to`, `accent`, `color`, `layer`, `use`                                                                                                                   |
+| **`@layer`** | `label`, `visible`                                                                                                                                                         |
+| **`@step`**  | `id`, `title`, `caption`, `focus`, `wires`, `layers`                                                                                                                       |
+| **`@style`** | `color`, `accent`, `fill`, `border`, `badge`, `style`, `curve`, `arrow`, `align`, `justify`, `gap`, `col_gap`, `row_gap`, `padding`, `layer`, `port_labels`                |
 
-::param-field{name="ports" type="(string | PortObjectSpec)[]"}
-Named attachment pins (`ports=[in, out]` or `ports=[{ id="sql", side=s, label="5432", along=0.5 }]`). Toggle visible port pin labels per node with `port_labels` or globally with `@port_labels`.
-::
+## Valid Enum Values
 
-::param-field{name="layer" type="string"}
-Assigns the node, group, or wire to a declared `@layer <id> "<label>"` for interactive visibility toggling.
-::
-
-::param-field{name="col_span / row_span / row / col" type="number"}
-Track spans (`col_span`, `row_span`) and explicit 1-based cell pinning (`row`, `col`) for children inside a `grid` container.
-::
-
-::param-field{name="lanes" type="string[]"}
-Optional subset of sibling `lane` IDs for a direct `region` child inside a `lanes` timeline container (`lanes=[layout, gpu]`).
-::
-
-::param-field{name="at / right_of / left_of / above / below / between / anchor_align / anchor_gap / nudge" type="Point | string | number"}
-Explicit coordinates and relative anchor positioning for children inside a `manual` container.
-::
+| Enum            | Allowed Values                                                                                              |
+| :-------------- | :---------------------------------------------------------------------------------------------------------- |
+| **ANSI Colors** | `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `accent` (or safe CSS color literal) |
+| **Themes**      | `cosmofi` (default), `catppuccin`, `tokyo-night`, `nord`, `gruvbox`, `rose-pine`, `dracula`, `solarized`    |
+| **Variants**    | `draft` (default), `sketch`, `technical`, `minimal`                                                         |
+| **Projections** | `plan` (default), `iso`                                                                                     |
+| **Fills**       | `none` (default), `hatch`, `dots`, `grid`, `solid`, `accent`                                                |
+| **Borders**     | `dashed` (default on `group`), `solid`, `none`                                                              |
+| **Sides (`#`)** | `n`, `e`, `s`, `w`                                                                                          |
+| **Note Sides**  | `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw`                                                                  |

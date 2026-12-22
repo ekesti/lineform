@@ -4,4 +4,4 @@ title = "Reference"
 last_updated = true
 
 [order]
-"." = ["core-api", "svelte-api"]
+"." = ["---TypeScript & Svelte---", "core-api", "svelte-api"]

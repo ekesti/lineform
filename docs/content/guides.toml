@@ -5,10 +5,16 @@ last_updated = true
 
 [order]
 "." = [
-  "---Fundamentals---",
+  "---Language & Syntax---",
   "dsl",
+  "shapes",
+  "wires",
+  "annotations",
+  "---Layouts & Projection---",
   "layouts",
-  "---Styling & Interaction---",
+  "sequences-and-timelines",
+  "isometric",
+  "---Styling, Interactivity & Tooling---",
   "themes-and-variants",
   "interactivity",
   "diagnostics",

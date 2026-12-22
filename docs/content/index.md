@@ -108,8 +108,8 @@ cols = 3
 items = [
 { title = "Zero-Dependency Core", tag = "CORE", icon = "cpu", to = "/reference/core-api", text = "Pure TypeScript compiled to ESM .js + .d.ts. Runs in Node, Bun, Deno, Vite, and browsers in milliseconds." },
 { title = "8 Composable Layouts", tag = "LAYOUT", icon = "layout", to = "/guides/layouts", text = "Arbitrarily nest row, col, grid, group, Sugiyama auto, lanes, sequence, stack, and manual anchors." },
-{ title = "Multi-Pass Wire Router", tag = "ROUTE", icon = "git-branch", to = "/showcase", text = "Obstacle-aware A* routing, horizontal & vertical corridor alignment, port pins, self-loops, and smooth curves." },
-{ title = "2.5D Isometric Stacks", tag = "ISO", icon = "layers", to = "/showcase", text = "Unified isometric projection for stacked planes, nested 2D layouts, rounded slab walls, and z-ordered risers." },
+{ title = "Multi-Pass Wire Router", tag = "ROUTE", icon = "git-branch", to = "/guides/wires", text = "Obstacle-aware A* routing, # side attachments, port pins, fan-out/fan-in trunks, self-loops, and smooth curves." },
+{ title = "2.5D Isometric Stacks", tag = "ISO", icon = "layers", to = "/guides/isometric", text = "Unified isometric projection for stacked planes, nested 2D layouts, rounded slab walls, and z-ordered risers." },
 { title = "4 Variants & 8 Themes", tag = "STYLE", icon = "palette", to = "/guides/themes-and-variants", text = "Switch between draft, sketch, technical, and minimal styles with Cosmofi and 7 curated dual-scheme ANSI themes." },
 { title = "Self-Healing Diagnostics", tag = "AGENT", icon = "wrench", to = "/guides/diagnostics", text = "Rust/Oxc-style LF1xxx–LF3xxx diagnostics with caret snippets, hints, and machine-applicable fix patches." },
 ]
