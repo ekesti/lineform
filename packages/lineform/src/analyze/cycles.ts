@@ -5,7 +5,7 @@
 
 import type { RelativeAnchor, ResolvedNode, Span } from '#src/ir'
 
-import { resolveNodeRef } from './endpoints'
+import { resolveAnchorRef } from './endpoints'
 import type { LookupContext } from './endpoints'
 import { getSubSpan } from './spans'
 
@@ -28,9 +28,9 @@ function resolve_anchor_target(
   span: Span | undefined,
   targets: string[],
 ): string {
-  const id = resolveNodeRef(ctx, raw, rec.scopeId, 'LF2007', span)
-  if (id) targets.push(id)
-  return id ?? raw
+  const { value, depId } = resolveAnchorRef(ctx, raw, rec.scopeId, span)
+  if (depId) targets.push(depId)
+  return value
 }
 
 function resolve_optional_dir(

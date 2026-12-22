@@ -5,9 +5,11 @@
 
 import type {
   ArrowKind,
+  AxisTickValue,
   ContainerNodeSpec,
   DimSpec,
   FieldEntry,
+  GridSpec,
   LanePhaseSpec,
   LayerSpec,
   LineformSpec,
@@ -24,6 +26,7 @@ import type {
   ShapeNodeSpec,
   StepSpec,
   StylePresetSpec,
+  SymbolDef,
   WireSpec,
 } from '#src/ir'
 
@@ -73,6 +76,19 @@ function push_flag(
   name: string,
 ): void {
   if (flag) out.push(name)
+}
+
+function push_bool_flag(
+  out: string[],
+  flag: boolean | undefined,
+  name: string,
+): void {
+  if (flag === true) out.push(name)
+  else if (flag === false) out.push(`${name}=false`)
+}
+
+function format_axis_tick(tick: AxisTickValue): string {
+  return typeof tick === 'number' ? String(tick) : quote_string(tick)
 }
 
 function format_use(names: readonly string[]): string {
@@ -141,8 +157,12 @@ function collect_common_attrs(
   push_if(out, node.border, (v) => `border=${v}`)
   push_if(out, node.badge, (v) => `badge=${quote_string(v)}`)
   if (!isContainer) push_if(out, node.align, (v) => `align=${v}`)
-  if (node.portLabels === true) out.push('port_labels')
-  else if (node.portLabels === false) out.push('port_labels=false')
+  push_bool_flag(out, node.portLabels, 'port_labels')
+  push_if(out, node.shadow, (v) => `shadow=${v}`)
+  push_if(out, node.chrome, (v) => `chrome=${v}`)
+  push_if(out, node.radius, (v) => `radius=${v}`)
+  push_if(out, node.icon, (v) => `icon=${quote_string(v)}`)
+  push_if(out, node.art, (v) => `art=${quote_string(v)}`)
   push_list(
     out,
     node.ports,
@@ -161,11 +181,40 @@ function shape_keyword(node: ShapeNodeSpec): string {
   return node.shape
 }
 
+function collect_axis_attrs(node: ShapeNodeSpec, out: string[]): void {
+  push_if(out, node.step, (v) => `step=${v}`)
+  push_list(
+    out,
+    node.ticks,
+    (ts) => `ticks=[${ts.map(format_axis_tick).join(', ')}]`,
+  )
+  push_list(
+    out,
+    node.labels,
+    (ls) => `labels=[${ls.map(quote_string).join(', ')}]`,
+  )
+  push_list(
+    out,
+    node.stops,
+    (ss) => `stops=[${ss.map(quote_string).join(', ')}]`,
+  )
+  push_if(out, node.unit, (v) => `unit=${quote_string(v)}`)
+  push_if(out, node.dir, (v) => `dir=${v}`)
+  push_if(out, node.arrow, (v) => `arrow=${v}`)
+  push_if(out, node.length, (v) => `length=${v}`)
+}
+
 function collect_shape_attrs(node: ShapeNodeSpec): string[] {
   const out: string[] = []
   push_if(out, node.z, (v) => `z=${v}`)
+  push_if(out, node.plane, (v) => `plane=${v}`)
+  push_if(out, node.depth, (v) => `depth=${v}`)
+  push_if(out, node.wall, (v) => `wall=${v}`)
+  push_bool_flag(out, node.mono, 'mono')
+  push_bool_flag(out, node.divider, 'divider')
   push_if(out, node.from, (v) => `from=${v}`)
   push_if(out, node.to, (v) => `to=${v}`)
+  collect_axis_attrs(node, out)
   push_list(
     out,
     node.lanes,
@@ -428,6 +477,9 @@ function collect_wire_attrs(
   push_if(out, wire.id, (v) => `id=${format_ident_or_string(v)}`)
   if (!omitDashedStyle) push_if(out, wire.style, (v) => `style=${v}`)
   push_if(out, wire.curve, (v) => `curve=${v}`)
+  push_if(out, wire.mid, (v) => `mid=${v}`)
+  push_if(out, wire.start, (v) => `start=${v}`)
+  push_if(out, wire.end, (v) => `end=${v}`)
   push_list(
     out,
     wire.via,
@@ -528,9 +580,29 @@ function collect_style_attrs(style: StylePresetSpec): string[] {
   push_if(out, style.rowGap, (v) => `row_gap=${v}`)
   push_if(out, style.padding, (v) => `padding=${v}`)
   push_if(out, style.layer, (v) => `layer=${format_ident_or_string(v)}`)
-  if (style.portLabels === true) out.push('port_labels')
-  else if (style.portLabels === false) out.push('port_labels=false')
+  push_bool_flag(out, style.portLabels, 'port_labels')
+  push_if(out, style.depth, (v) => `depth=${v}`)
+  push_if(out, style.wall, (v) => `wall=${v}`)
+  push_if(out, style.shadow, (v) => `shadow=${v}`)
+  push_if(out, style.chrome, (v) => `chrome=${v}`)
+  push_bool_flag(out, style.mono, 'mono')
+  push_if(out, style.radius, (v) => `radius=${v}`)
+  push_bool_flag(out, style.divider, 'divider')
+  push_if(out, style.mid, (v) => `mid=${v}`)
+  push_if(out, style.start, (v) => `start=${v}`)
+  push_if(out, style.end, (v) => `end=${v}`)
   return out
+}
+
+function format_symbol(symbol: SymbolDef): string {
+  const name = format_ident_or_string(symbol.name)
+  const attrs = [`path=${quote_string(symbol.path)}`]
+  push_if(attrs, symbol.viewBox, (v) => `view_box=${quote_string(v)}`)
+  return `@symbol ${name}${format_inline_attrs(attrs)}`
+}
+
+function format_grid_directive(grid: GridSpec): string {
+  return grid.dashed ? `@grid ${grid.mode} dashed` : `@grid ${grid.mode}`
 }
 
 function format_style(style: StylePresetSpec): string {
@@ -549,6 +621,7 @@ function collect_directives(spec: LineformSpec): string[] {
   push_if(lines, spec.theme, (v) => `@theme ${format_ident_or_string(v)}`)
   push_if(lines, spec.accent, (v) => `@accent ${format_ident_or_string(v)}`)
   push_if(lines, spec.projection, (v) => `@projection ${v}`)
+  push_if(lines, spec.grid, format_grid_directive)
   push_if(lines, spec.canvas, (v) => `@canvas ${format_point(v)}`)
   push_if(lines, spec.origin, (v) => `@origin ${format_point(v)}`)
   push_if(lines, spec.seed, (v) => `@seed ${v}`)
@@ -571,6 +644,11 @@ function push_section<T>(
 export function formatLineform(spec: LineformSpec): string {
   const sections: string[] = []
   push_section(sections, collect_directives(spec), (line) => line)
+  push_section(
+    sections,
+    spec.symbols ? Object.values(spec.symbols) : undefined,
+    format_symbol,
+  )
   push_section(sections, spec.styles, format_style)
   push_section(sections, spec.layers, format_layer)
   push_section(sections, spec.nodes, (node) => format_node(node, ''))

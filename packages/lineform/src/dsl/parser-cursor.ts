@@ -141,21 +141,24 @@ function skip_dot_segments(cursor: ParserCursor, start: number): number {
   return i
 }
 
+function is_hash_key_kind(kind: TokenKind): boolean {
+  return kind === 'ident' || kind === 'number'
+}
+
+function skip_geom_along(cursor: ParserCursor, afterKey: number): number {
+  const hasAlong =
+    cursor.peek(afterKey).kind === 'colon' &&
+    cursor.peek(afterKey + 1).kind === 'number'
+  return hasAlong ? afterKey + 2 : afterKey
+}
+
 function skip_geom_attachment(cursor: ParserCursor, start: number): number {
-  if (
-    cursor.peek(start).kind !== 'hash' ||
-    cursor.peek(start + 1).kind !== 'ident'
-  ) {
+  const keyKind = cursor.peek(start + 1).kind
+  if (cursor.peek(start).kind !== 'hash' || !is_hash_key_kind(keyKind)) {
     return start
   }
-  const afterSide = start + 2
-  if (
-    cursor.peek(afterSide).kind === 'colon' &&
-    cursor.peek(afterSide + 1).kind === 'number'
-  ) {
-    return afterSide + 2
-  }
-  return afterSide
+  const afterKey = start + 2
+  return keyKind === 'ident' ? skip_geom_along(cursor, afterKey) : afterKey
 }
 
 function skip_single_endpoint(cursor: ParserCursor, start: number): number {
@@ -223,16 +226,19 @@ function read_geom_attachment(
   cursor: ParserCursor,
   base: Spanned<string>,
 ): Spanned<string> {
-  if (!cursor.at('hash') || cursor.peek(1).kind !== 'ident') {
+  const nextKind = cursor.peek(1).kind
+  if (!cursor.at('hash') || !is_hash_key_kind(nextKind)) {
     return base
   }
   cursor.advance()
-  const side = cursor.advance()
+  const keyTok = cursor.advance()
   const attached: Spanned<string> = {
-    value: `${base.value}#${side.value}`,
-    span: mergeSpans(base.span, side.span),
+    value: `${base.value}#${keyTok.value}`,
+    span: mergeSpans(base.span, keyTok.span),
   }
-  return read_geom_along(cursor, attached)
+  return keyTok.kind === 'ident'
+    ? read_geom_along(cursor, attached)
+    : attached
 }
 
 /**

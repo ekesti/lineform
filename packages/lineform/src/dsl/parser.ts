@@ -4,14 +4,21 @@
 
 import { findClosest } from '#src/analyze/levenshtein'
 import { setSubSpan } from '#src/analyze/spans'
-import { BUILTIN_THEME_SET, mergeSpans } from '#src/ir'
+import {
+  BUILTIN_THEME_SET,
+  isSafeSvgPath,
+  isSafeViewBox,
+  mergeSpans,
+} from '#src/ir'
 import type {
   Align,
   ArrowKind,
+  ChromeStyle,
   ColorValue,
   Diagnostic,
   DimSpec,
   Fill,
+  GridSpec,
   GroupBorder,
   Justify,
   LanePhaseSpec,
@@ -25,16 +32,22 @@ import type {
   NoteSpec,
   Point,
   Projection,
+  RadiusStyle,
   SequenceBranchSpec,
   SequenceFrameKind,
   SequenceFrameSpec,
   SequenceItemSpec,
+  ShadowStyle,
   ShapeKind,
   Span,
   StepSpec,
   StylePresetSpec,
+  SymbolDef,
   Variant,
+  WallStyle,
   WireCurve,
+  WireEndMarker,
+  WireMidMarker,
   WireSpec,
   WireStyle,
 } from '#src/ir'
@@ -46,6 +59,8 @@ import {
   asEnum,
   asNumber,
   asPoint,
+  asPositiveNumber,
+  asRadius,
   asSpannedUseList,
   asString,
   asStringList,
@@ -71,19 +86,25 @@ import type { BlockTarget } from './parser-nodes'
 import {
   ALIGNS,
   ARROW_KINDS,
+  CHROME_STYLES,
   CONTAINER_KINDS,
   FILLS,
+  GRID_MODES,
   GROUP_BORDERS,
   JUSTIFIES,
   MARK_KINDS,
   NOTE_SIDES,
   PROJECTIONS,
   SEQUENCE_FRAME_KINDS,
+  SHADOW_STYLES,
   SHAPE_ALIASES,
   SHAPE_KINDS,
   STYLE_FLAG_KEYS,
   VARIANTS,
+  WALL_STYLES,
   WIRE_CURVES,
+  WIRE_END_MARKERS,
+  WIRE_MID_MARKERS,
   WIRE_STYLES,
 } from './tokens'
 
@@ -103,10 +124,12 @@ interface _MutableLineform {
   theme?: string
   accent?: ColorValue
   projection?: Projection
+  grid?: GridSpec
   canvas?: Point
   origin?: Point
   seed?: number
   portLabels?: boolean
+  symbols: Record<string, SymbolDef>
   styles: StylePresetSpec[]
   nodes: NodeSpec[]
   wires: WireSpec[]
@@ -119,6 +142,9 @@ interface _MutableLineform {
 
 const ACCENT_FLAGS: ReadonlySet<string> = new Set(['accent'])
 const LAYER_FLAGS: ReadonlySet<string> = new Set(['visible'])
+const GRID_FLAGS: ReadonlySet<string> = new Set(['dashed'])
+const GRID_ATTRS: ReadonlySet<string> = new Set(['dashed'])
+const SYMBOL_ATTRS: ReadonlySet<string> = new Set(['path', 'view_box'])
 const EMPTY_FLAGS: ReadonlySet<string> = new Set()
 
 const DIM_ATTRS = new Set([
@@ -1163,6 +1189,16 @@ interface _MutableStylePreset {
   padding?: number
   layer?: string
   portLabels?: boolean
+  depth?: number
+  wall?: WallStyle
+  shadow?: ShadowStyle
+  chrome?: ChromeStyle
+  mono?: boolean
+  radius?: RadiusStyle
+  divider?: boolean
+  mid?: WireMidMarker
+  start?: WireEndMarker
+  end?: WireEndMarker
   span?: Span
 }
 
@@ -1232,6 +1268,37 @@ const STYLE_HANDLERS: Readonly<Record<string, _StyleHandler>> = {
   },
   port_labels: (c, s, a) => {
     s.portLabels = asBoolean(c, a.value, a.rawKey) ?? s.portLabels
+  },
+  depth: (c, s, a) => {
+    s.depth = asPositiveNumber(c, a.value, a.rawKey) ?? s.depth
+  },
+  wall: (c, s, a) => {
+    s.wall = asEnum(c, a.value, WALL_STYLES, 'wall') ?? s.wall
+  },
+  shadow: (c, s, a) => {
+    s.shadow = asEnum(c, a.value, SHADOW_STYLES, 'shadow') ?? s.shadow
+  },
+  chrome: (c, s, a) => {
+    s.chrome = asEnum(c, a.value, CHROME_STYLES, 'chrome') ?? s.chrome
+  },
+  mono: (c, s, a) => {
+    s.mono = asBoolean(c, a.value, a.rawKey) ?? s.mono
+  },
+  radius: (c, s, a) => {
+    s.radius = asRadius(c, a.value) ?? s.radius
+  },
+  divider: (c, s, a) => {
+    s.divider = asBoolean(c, a.value, a.rawKey) ?? s.divider
+  },
+  mid: (c, s, a) => {
+    s.mid = asEnum(c, a.value, WIRE_MID_MARKERS, 'wire mid marker') ?? s.mid
+  },
+  start: (c, s, a) => {
+    s.start =
+      asEnum(c, a.value, WIRE_END_MARKERS, 'wire start marker') ?? s.start
+  },
+  end: (c, s, a) => {
+    s.end = asEnum(c, a.value, WIRE_END_MARKERS, 'wire end marker') ?? s.end
   },
 }
 
@@ -1417,6 +1484,167 @@ type _AtDirectiveHandler = (
   lf: _MutableLineform,
 ) => void
 
+function parse_grid_dashed(cursor: ParserCursor): boolean | undefined {
+  let dashed: boolean | undefined
+  for (const attr of parseAttrs(cursor, GRID_FLAGS)) {
+    if (attr.key === 'dashed') {
+      dashed = asBoolean(cursor, attr.value, attr.rawKey) ?? dashed
+    } else {
+      reportUnknownAttr(cursor, attr, GRID_ATTRS, '@grid')
+    }
+  }
+  return dashed
+}
+
+function parse_grid_directive(
+  cursor: ParserCursor,
+  startSpan: Span,
+  lf: _MutableLineform,
+): void {
+  if (cursor.at('lbracket')) {
+    cursor.error(
+      'LF1010',
+      "directive '@grid [w, h]' was renamed to '@canvas [w, h]'",
+      startSpan,
+      "did you mean '@canvas'?",
+      {
+        message: "replace '@grid' with '@canvas'",
+        span: startSpan,
+        replacement: '@canvas',
+      },
+    )
+    cursor.syncToStmtEnd()
+    return
+  }
+  const mode = parse_enum_arg(cursor, GRID_MODES, 'grid mode')
+  if (!mode) return
+  const dashed = parse_grid_dashed(cursor)
+  lf.grid = dashed ? { mode, dashed: true } : { mode }
+}
+
+interface _MutableSymbolAttrs {
+  path?: string
+  pathSpan?: Span
+  viewBox?: string
+  viewBoxSpan?: Span
+}
+
+function apply_symbol_attr(
+  cursor: ParserCursor,
+  target: _MutableSymbolAttrs,
+  attr: ParsedAttr,
+): void {
+  if (attr.key === 'path') {
+    const val = asString(cursor, attr.value, attr.rawKey)
+    if (val !== undefined) {
+      target.path = val
+      target.pathSpan = attr.value.span
+    }
+    return
+  }
+  if (attr.key === 'view_box') {
+    const val = asString(cursor, attr.value, attr.rawKey)
+    if (val !== undefined) {
+      target.viewBox = val
+      target.viewBoxSpan = attr.value.span
+    }
+    return
+  }
+  reportUnknownAttr(cursor, attr, SYMBOL_ATTRS, '@symbol')
+}
+
+function validate_symbol_view_box(
+  cursor: ParserCursor,
+  name: string,
+  fields: _MutableSymbolAttrs,
+  startSpan: Span,
+): boolean {
+  if (fields.viewBox === undefined || isSafeViewBox(fields.viewBox)) {
+    return true
+  }
+  cursor.error(
+    'LF1016',
+    `invalid view_box '${fields.viewBox}' in @symbol '${name}'`,
+    fields.viewBoxSpan ?? startSpan,
+    'expected four numbers such as "0 0 24 24"',
+  )
+  return false
+}
+
+function validate_symbol_fields(
+  cursor: ParserCursor,
+  name: string,
+  fields: _MutableSymbolAttrs,
+  startSpan: Span,
+): boolean {
+  if (fields.path === undefined) {
+    cursor.error(
+      'LF1011',
+      `@symbol '${name}' requires a 'path' attribute`,
+      startSpan,
+    )
+    return false
+  }
+  if (!isSafeSvgPath(fields.path)) {
+    cursor.error(
+      'LF1016',
+      `unsafe SVG path data in @symbol '${name}'`,
+      fields.pathSpan ?? startSpan,
+      'only SVG path commands (M, L, H, V, C, S, Q, T, A, Z) and numeric coordinates are allowed',
+    )
+    return false
+  }
+  return validate_symbol_view_box(cursor, name, fields, startSpan)
+}
+
+function record_symbol_def(
+  cursor: ParserCursor,
+  lf: _MutableLineform,
+  def: SymbolDef,
+): void {
+  const prev = lf.symbols[def.name]
+  if (prev) {
+    cursor.diagnostics.push({
+      code: 'LF2013',
+      severity: 'error',
+      message: `duplicate @symbol '${def.name}'`,
+      span: def.span,
+      related: prev.span
+        ? [{ message: 'first defined here', span: prev.span }]
+        : undefined,
+    })
+    return
+  }
+  lf.symbols[def.name] = def
+}
+
+function parse_symbol_directive(
+  cursor: ParserCursor,
+  startSpan: Span,
+  lf: _MutableLineform,
+): void {
+  const nameTok = read_ident_or_string(cursor)
+  if (!nameTok) {
+    cursor.error('LF1011', 'expected symbol name after @symbol', startSpan)
+    cursor.syncToStmtEnd()
+    return
+  }
+  const fields: _MutableSymbolAttrs = {}
+  for (const attr of parseAttrs(cursor, EMPTY_FLAGS)) {
+    apply_symbol_attr(cursor, fields, attr)
+  }
+  if (!validate_symbol_fields(cursor, nameTok.value, fields, startSpan)) {
+    return
+  }
+  const span = mergeSpans(startSpan, cursor.prevSpan(nameTok.span))
+  record_symbol_def(cursor, lf, {
+    name: nameTok.value,
+    path: fields.path!,
+    ...(fields.viewBox !== undefined ? { viewBox: fields.viewBox } : {}),
+    span,
+  })
+}
+
 const AT_DIRECTIVE_HANDLERS: Readonly<Record<string, _AtDirectiveHandler>> =
   {
     title: (c, s, lf) => {
@@ -1438,6 +1666,7 @@ const AT_DIRECTIVE_HANDLERS: Readonly<Record<string, _AtDirectiveHandler>> =
       lf.projection =
         parse_enum_arg(c, PROJECTIONS, 'projection') ?? lf.projection
     },
+    grid: parse_grid_directive,
     canvas: (c, s, lf) => {
       lf.canvas = parse_point_arg(c, 'canvas', s) ?? lf.canvas
     },
@@ -1450,6 +1679,7 @@ const AT_DIRECTIVE_HANDLERS: Readonly<Record<string, _AtDirectiveHandler>> =
     port_labels: (c, s, lf) => {
       lf.portLabels = parse_port_labels_arg(c, s) ?? lf.portLabels
     },
+    symbol: parse_symbol_directive,
     layer: parse_layer_directive,
     step: parse_step_directive,
     style: parse_style_directive,
@@ -1459,7 +1689,6 @@ const AT_DIRECTIVE_NAMES = new Set(Object.keys(AT_DIRECTIVE_HANDLERS))
 
 const AT_DIRECTIVE_RENAMES: Readonly<Record<string, string>> = {
   label: 'caption',
-  grid: 'canvas',
   portLabels: 'port_labels',
 }
 
@@ -1530,6 +1759,7 @@ const BARE_DIRECTIVE_REDIRECTS: Readonly<Record<string, string>> = {
   layer: '@layer',
   step: '@step',
   style: '@style',
+  symbol: '@symbol',
 }
 
 function is_old_grid_directive(cursor: ParserCursor): boolean {
@@ -1615,10 +1845,12 @@ function build_spec(lf: _MutableLineform): LineformSpec {
     theme: lf.theme,
     accent: lf.accent,
     projection: lf.projection,
+    grid: lf.grid,
     canvas: lf.canvas,
     origin: lf.origin,
     seed: lf.seed,
     portLabels: lf.portLabels,
+    symbols: Object.keys(lf.symbols).length > 0 ? lf.symbols : undefined,
     styles: non_empty(lf.styles),
     nodes: lf.nodes,
     wires: non_empty(lf.wires),
@@ -1647,6 +1879,7 @@ export function parseLineform(
   const diagnostics = [...lexed.diagnostics]
   const cursor = new ParserCursor(lexed.tokens, diagnostics)
   const lf: _MutableLineform = {
+    symbols: {},
     styles: [],
     nodes: [],
     wires: [],

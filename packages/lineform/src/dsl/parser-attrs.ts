@@ -6,10 +6,12 @@
 import { findClosest } from '#src/analyze/levenshtein'
 import { COLOR_ALIASES, COLOR_NAMES, isValidColorValue } from '#src/ir'
 import type {
+  AxisTickValue,
   ColorValue,
   Point,
   PortObjectSpec,
   PortSpec,
+  RadiusStyle,
   Side,
   Span,
 } from '#src/ir'
@@ -20,7 +22,7 @@ import type {
   ParserCursor,
   Spanned,
 } from './parser-cursor'
-import { SIDES } from './tokens'
+import { RADIUS_NAMES, SIDES } from './tokens'
 
 const CAMEL_RE = /([a-z0-9])([A-Z])/g
 
@@ -201,6 +203,76 @@ export function asNumber(
   if (val.kind === 'number') return val.value
   cursor.error('LF1014', `attribute '${name}' expects a number`, val.span)
   return undefined
+}
+
+/**
+ * Extracts a strictly positive finite number from an attribute.
+ */
+export function asPositiveNumber(
+  cursor: ParserCursor,
+  val: AttrValue,
+  name: string,
+): number | undefined {
+  const num = asNumber(cursor, val, name)
+  if (num === undefined) return undefined
+  if (Number.isFinite(num) && num > 0) return num
+  cursor.error(
+    'LF1012',
+    `attribute '${name}' expects a positive number`,
+    val.span,
+  )
+  return undefined
+}
+
+/**
+ * Extracts a {@link RadiusStyle} (`'default' | 'sharp' | 'pill'` or a
+ * non-negative number) from an attribute.
+ */
+export function asRadius(
+  cursor: ParserCursor,
+  val: AttrValue,
+): RadiusStyle | undefined {
+  if (val.kind !== 'number') {
+    return asEnum(cursor, val, RADIUS_NAMES, 'radius')
+  }
+  if (Number.isFinite(val.value) && val.value >= 0) return val.value
+  cursor.error(
+    'LF1012',
+    `invalid radius '${val.value}'`,
+    val.span,
+    'expected default, sharp, pill, or a non-negative number',
+  )
+  return undefined
+}
+
+function item_as_axis_tick(item: AttrValue): AxisTickValue | undefined {
+  if (item.kind === 'number') return item.value
+  if (item.kind === 'string' || item.kind === 'ident') return item.value
+  return undefined
+}
+
+/**
+ * Extracts a list of numeric or string tick values for an `axis` shape.
+ */
+export function asAxisTickList(
+  cursor: ParserCursor,
+  val: AttrValue,
+  name: string,
+): AxisTickValue[] | undefined {
+  if (val.kind !== 'list') {
+    cursor.error('LF1014', `attribute '${name}' expects a list`, val.span)
+    return undefined
+  }
+  const out: AxisTickValue[] = []
+  for (const item of val.items) {
+    const tick = item_as_axis_tick(item)
+    if (tick !== undefined) {
+      out.push(tick)
+    } else {
+      cursor.error('LF1014', `expected tick item in '${name}'`, item.span)
+    }
+  }
+  return out
 }
 
 /**

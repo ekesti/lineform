@@ -4,11 +4,12 @@
  */
 
 import type {
-  LineformAnalysis,
   ColorValue,
   Diagnostic,
   EndpointRef,
   Fill,
+  GridSpec,
+  LineformAnalysis,
   MarkerKind,
   Projection,
   ResolvedContainerNode,
@@ -22,6 +23,7 @@ import type {
   ResolvedWire,
   RoutingComplexity,
   ShapeKind,
+  WireEndMarker,
 } from '#src/ir'
 
 interface _WalkStats {
@@ -31,15 +33,38 @@ interface _WalkStats {
   hasSequence: boolean
   hasLinks: boolean
   hasDetails: boolean
+  hasAxisArrow: boolean
   readonly usedPatterns: Set<Fill>
   readonly usedShapes: Set<ShapeKind>
   readonly usedColors: Set<ColorValue>
+  readonly usedIcons: Set<string>
+  readonly usedArt: Set<string>
+}
+
+function is_iso_shape(node: ResolvedShapeNode): boolean {
+  return (
+    node.shape === 'plate' ||
+    node.z !== undefined ||
+    node.plane !== undefined ||
+    node.depth !== undefined ||
+    node.wall !== undefined
+  )
+}
+
+function has_axis_arrow(node: ResolvedShapeNode): boolean {
+  return (
+    node.shape === 'axis' &&
+    node.arrow !== undefined &&
+    node.arrow !== 'none'
+  )
 }
 
 function visit_shape(node: ResolvedShapeNode, stats: _WalkStats): void {
   stats.nodeCount += 1
   stats.usedShapes.add(node.shape)
-  if (node.shape === 'plate' || node.z !== undefined) stats.hasIso = true
+  if (is_iso_shape(node)) stats.hasIso = true
+  if (node.wall === 'dots') stats.usedPatterns.add('dots')
+  if (has_axis_arrow(node)) stats.hasAxisArrow = true
 }
 
 function visit_container(
@@ -51,11 +76,18 @@ function visit_container(
   if (node.layout === 'sequence') stats.hasSequence = true
 }
 
+function visit_common_assets(node: ResolvedNode, stats: _WalkStats): void {
+  if (node.shadow === 'dots') stats.usedPatterns.add('dots')
+  if (node.icon !== undefined) stats.usedIcons.add(node.icon)
+  if (node.art !== undefined) stats.usedArt.add(node.art)
+}
+
 function visit_common_stats(node: ResolvedNode, stats: _WalkStats): void {
   if (node.href !== undefined) stats.hasLinks = true
   if (node.detail !== undefined) stats.hasDetails = true
   if (node.fill !== 'none') stats.usedPatterns.add(node.fill)
   if (node.color !== undefined) stats.usedColors.add(node.color)
+  visit_common_assets(node, stats)
 }
 
 function collect_node_stats(
@@ -76,11 +108,20 @@ function is_accent_only_wire(wire: ResolvedWire): boolean {
   )
 }
 
-function add_wire_marker(
+function effective_start_marker(wire: ResolvedWire): WireEndMarker {
+  if (wire.start !== undefined) return wire.start
+  return wire.arrow === 'start' || wire.arrow === 'both' ? 'arrow' : 'none'
+}
+
+function effective_end_marker(wire: ResolvedWire): WireEndMarker {
+  if (wire.end !== undefined) return wire.end
+  return wire.arrow === 'end' || wire.arrow === 'both' ? 'arrow' : 'none'
+}
+
+function add_arrow_marker_for_wire(
   wire: ResolvedWire,
   markers: Set<MarkerKind>,
 ): void {
-  if (wire.arrow === 'none') return
   if (is_accent_only_wire(wire)) {
     markers.add('arrow-accent')
     return
@@ -88,15 +129,29 @@ function add_wire_marker(
   if (wire.color === undefined) markers.add('arrow')
 }
 
+function add_wire_marker(
+  wire: ResolvedWire,
+  markers: Set<MarkerKind>,
+): void {
+  const start = effective_start_marker(wire)
+  const end = effective_end_marker(wire)
+  if (start === 'dot' || end === 'dot') markers.add('dot')
+  if (start === 'arrow' || end === 'arrow') {
+    add_arrow_marker_for_wire(wire, markers)
+  }
+}
+
 function compute_used_markers(
   wires: readonly ResolvedWire[],
   notes: readonly ResolvedNote[],
   hasSignals: boolean,
+  hasAxisArrow: boolean,
 ): MarkerKind[] {
   const markers = new Set<MarkerKind>()
   for (const wire of wires) {
     add_wire_marker(wire, markers)
   }
+  if (hasAxisArrow) markers.add('arrow')
   if (notes.length > 0 || hasSignals) markers.add('dot')
   return [...markers]
 }
@@ -116,6 +171,7 @@ function compute_routing_complexity(
 
 export interface AnalysisInput {
   readonly projection: Projection
+  readonly grid?: GridSpec
   readonly nodes: readonly ResolvedNode[]
   readonly wires: readonly ResolvedWire[]
   readonly dims?: readonly ResolvedDim[]
@@ -160,13 +216,16 @@ export function computeLineformAnalysis(
   const stats: _WalkStats = {
     nodeCount: 0,
     groupCount: 0,
-    hasIso: input.projection === 'iso',
+    hasIso: input.projection === 'iso' || input.grid?.mode === 'iso',
     hasSequence: false,
     hasLinks: false,
     hasDetails: false,
+    hasAxisArrow: false,
     usedPatterns: new Set(),
     usedShapes: new Set(),
     usedColors: new Set(),
+    usedIcons: new Set(),
+    usedArt: new Set(),
   }
   collect_node_stats(input.nodes, stats)
   collect_colors(input.wires, stats.usedColors)
@@ -188,9 +247,16 @@ export function computeLineformAnalysis(
     hasLinks: stats.hasLinks,
     hasDetails: stats.hasDetails,
     usedPatterns: [...stats.usedPatterns],
-    usedMarkers: compute_used_markers(input.wires, input.notes, hasSignals),
+    usedMarkers: compute_used_markers(
+      input.wires,
+      input.notes,
+      hasSignals,
+      stats.hasAxisArrow,
+    ),
     usedShapes: [...stats.usedShapes],
     usedColors: [...stats.usedColors],
+    usedIcons: [...stats.usedIcons],
+    usedArt: [...stats.usedArt],
     hasSequence: stats.hasSequence,
     hasSmoothCurves,
     nodeCount: stats.nodeCount,
@@ -223,6 +289,7 @@ const NON_WIREABLE_SHAPES: ReadonlySet<ShapeKind> = new Set([
   'label',
   'bar',
   'region',
+  'axis',
 ])
 
 function is_wireable_leaf_shape(node: ResolvedNode): boolean {

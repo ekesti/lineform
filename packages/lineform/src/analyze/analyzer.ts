@@ -45,9 +45,20 @@ import {
   resolveColorAndAccent,
   resolveStateKind,
   resolveWireCurve,
+  validateAxisDir,
+  validateChromeStyle,
   validateColorValue,
+  validateGridSpec,
+  validateIsoPlane,
+  validatePositiveNumber,
+  validateRadius,
+  validateShadowStyle,
   validateStateMarker,
+  validateSymbols,
   validateThemeName,
+  validateWallStyle,
+  validateWireEndMarker,
+  validateWireMidMarker,
 } from './fields'
 import { computeLineformAnalysis, emitLintWarnings } from './hints'
 import { resolveLanesRegionRefs, validateOutOfLanesRegion } from './lanes'
@@ -60,6 +71,7 @@ import {
   mergeAnnotationStyle,
   mergeContainerStyle,
   mergeNodeStyle,
+  mergeShapeStyle,
   mergeWireStyle,
   resolveStylePresets,
 } from './styles'
@@ -245,6 +257,19 @@ function resolve_common_fields(
     border: styled.border,
     portLabels: styled.portLabels,
     ports: (spec.ports ?? []).map(normalize_port),
+    shadow: validateShadowStyle(
+      styled.shadow,
+      state.diagnostics,
+      spec.span,
+    ),
+    chrome: validateChromeStyle(
+      styled.chrome,
+      state.diagnostics,
+      spec.span,
+    ),
+    radius: validateRadius(styled.radius, state.diagnostics, spec.span),
+    icon: spec.icon,
+    art: spec.art,
     span: spec.span,
   })
 }
@@ -357,14 +382,43 @@ function resolve_shape_tree(
   )
   validateStateMarker(spec, stateKind, state.diagnostics)
   const cleanedCommon = strip_state_marker_text(common, stateKind)
+  const shapeStyled = mergeShapeStyle(spec, preset)
   const node = compact<ResolvedShapeNode>({
     ...cleanedCommon,
     ports,
     nodeType: 'shape',
     shape: spec.shape,
     z: spec.z,
+    plane: validateIsoPlane(spec.plane, state.diagnostics, spec.span),
+    depth: validatePositiveNumber(
+      shapeStyled.depth,
+      'depth',
+      state.diagnostics,
+      spec.span,
+    ),
+    wall: validateWallStyle(shapeStyled.wall, state.diagnostics, spec.span),
+    mono: shapeStyled.mono,
+    divider: shapeStyled.divider,
     from: spec.from,
     to: spec.to,
+    step: validatePositiveNumber(
+      spec.step,
+      'step',
+      state.diagnostics,
+      spec.span,
+    ),
+    ticks: spec.ticks,
+    labels: spec.labels,
+    stops: spec.stops,
+    unit: spec.unit,
+    dir: validateAxisDir(spec.dir, state.diagnostics, spec.span),
+    arrow: shapeStyled.arrow,
+    length: validatePositiveNumber(
+      spec.length,
+      'length',
+      state.diagnostics,
+      spec.span,
+    ),
     lanes: spec.lanes,
     state: stateKind,
     parsedFields,
@@ -623,6 +677,19 @@ function resolve_one_wire(
     style: styled.style ?? 'line',
     curve,
     arrow: styled.arrow ?? 'end',
+    mid: validateWireMidMarker(styled.mid, state.diagnostics, wire.span),
+    start: validateWireEndMarker(
+      styled.start,
+      'wire start marker',
+      state.diagnostics,
+      wire.span,
+    ),
+    end: validateWireEndMarker(
+      styled.end,
+      'wire end marker',
+      state.diagnostics,
+      wire.span,
+    ),
     label: wire.label,
     via: wire.via,
     at: wire.at,
@@ -987,6 +1054,8 @@ export function analyzeLineform(
     'accent',
     state.diagnostics,
   )
+  const grid = validateGridSpec(spec.grid, state.diagnostics)
+  const symbols = validateSymbols(spec.symbols, state.diagnostics)
 
   const rawNodes = spec.nodes.map((n) => resolve_node_tree(state, n))
   const ctx: LookupContext = {
@@ -1023,6 +1092,7 @@ export function analyzeLineform(
   const defaults = resolve_spec_defaults(spec)
   const analysis = computeLineformAnalysis({
     projection: defaults.projection,
+    grid,
     nodes,
     wires,
     dims,
@@ -1035,6 +1105,8 @@ export function analyzeLineform(
   return compact<AnalyzedLineform>({
     spec,
     ...defaults,
+    grid,
+    symbols,
     theme,
     accent,
     title: spec.title,

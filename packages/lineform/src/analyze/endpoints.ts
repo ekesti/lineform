@@ -13,10 +13,12 @@ import type {
   Point,
   ResolvedNode,
   ResolvedPortSpec,
+  ResolvedShapeNode,
   Side,
   Span,
 } from '#src/ir'
 
+import { emitInvalidAxisPoint, isAxisNode, isAxisPointValid } from './axis'
 import { findClosest } from './levenshtein'
 
 const CARDINAL_SIDES: ReadonlySet<Side> = new Set(['n', 'e', 's', 'w'])
@@ -276,18 +278,64 @@ function with_side_and_along(
   return along !== undefined ? { ...ep, side, along } : { ...ep, side }
 }
 
+function apply_cardinal_side(
+  parsed: ParsedRawEndpoint,
+  ep: EndpointRef,
+): EndpointRef | undefined {
+  const { side } = parsed
+  if (!side || !CARDINAL_SIDES.has(side as Side)) return undefined
+  return with_side_and_along(ep, side as Side, parsed.along ?? ep.along)
+}
+
+function match_axis_point(
+  parsed: ParsedRawEndpoint,
+  node: ResolvedShapeNode,
+  ep: EndpointRef,
+): EndpointRef | undefined {
+  if (parsed.along !== undefined || !parsed.side) return undefined
+  return isAxisPointValid(node, parsed.side)
+    ? { ...ep, portId: parsed.side }
+    : undefined
+}
+
+function apply_axis_attachment(
+  ctx: LookupContext,
+  raw: string,
+  parsed: ParsedRawEndpoint,
+  node: ResolvedNode,
+  ep: EndpointRef,
+  span?: Span,
+): EndpointRef | undefined {
+  if (!isAxisNode(node)) return undefined
+  const hit =
+    match_axis_point(parsed, node, ep) ?? apply_cardinal_side(parsed, ep)
+  if (hit) return hit
+  emitInvalidAxisPoint(
+    ctx.diagnostics,
+    raw,
+    parsed.base,
+    parsed.side ?? '',
+    node,
+    span,
+  )
+  return ep
+}
+
 function apply_geom_attachment(
   ctx: LookupContext,
   raw: string,
   parsed: ParsedRawEndpoint,
   ep: EndpointRef,
   span?: Span,
+  node?: ResolvedNode,
 ): EndpointRef {
   if (!parsed.hasGeom) return ep
-  const { side } = parsed
-  if (side && CARDINAL_SIDES.has(side as Side)) {
-    return with_side_and_along(ep, side as Side, parsed.along ?? ep.along)
-  }
+  const axisEp = node
+    ? apply_axis_attachment(ctx, raw, parsed, node, ep, span)
+    : undefined
+  if (axisEp) return axisEp
+  const cardinal = apply_cardinal_side(parsed, ep)
+  if (cardinal) return cardinal
   emit_invalid_cardinal_side(ctx, raw, parsed, ep.nodeId, span)
   return ep
 }
@@ -380,6 +428,48 @@ export function resolveNodeRef(
   return undefined
 }
 
+/**
+ * Resolves a relative-anchor reference that may include a
+ * `#<tick|stop|side>` attachment (e.g. `utc#00`, `scale#dsl`, or
+ * `group.box#e`), returning the canonical scoped reference string and
+ * dependency node ID for cycle checks.
+ */
+export function resolveAnchorRef(
+  ctx: LookupContext,
+  raw: string,
+  scopeId: string | undefined,
+  span?: Span,
+): { readonly value: string; readonly depId?: string } {
+  const parsed = parseEndpointRaw(raw)
+  if (!parsed.hasGeom) {
+    const id = resolveNodeRef(ctx, raw, scopeId, 'LF2007', span)
+    return id ? { value: id, depId: id } : { value: raw }
+  }
+  const suffix = format_geom_suffix(parsed)
+  const result = lookupNode(ctx, parsed.base, scopeId)
+  if (result.kind === 'found') {
+    apply_geom_attachment(
+      ctx,
+      raw,
+      parsed,
+      { raw, nodeId: result.node.scopedId },
+      span,
+      result.node,
+    )
+    return {
+      value: `${result.node.scopedId}${suffix}`,
+      depId: result.node.scopedId,
+    }
+  }
+  if (result.kind === 'ambiguous') {
+    emit_ambiguous(ctx, raw, parsed.base, result.candidates, suffix, span)
+    const first = result.candidates[0]!
+    return { value: `${first}${suffix}`, depId: first }
+  }
+  emit_unknown_node(ctx, 'LF2007', raw, parsed.base, suffix, span)
+  return { value: raw }
+}
+
 function try_resolve_split_endpoint(
   ctx: LookupContext,
   raw: string,
@@ -433,7 +523,14 @@ function resolve_direct_hit(
         ? { along: parsed.along }
         : {}),
     }
-    return apply_geom_attachment(ctx, raw, parsed, baseEp, span)
+    return apply_geom_attachment(
+      ctx,
+      raw,
+      parsed,
+      baseEp,
+      span,
+      direct.node,
+    )
   }
   if (direct.kind === 'ambiguous') {
     emit_ambiguous(

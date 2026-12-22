@@ -10,12 +10,16 @@ import type {
   Align,
   ArrowKind,
   AutoDir,
+  AxisDir,
+  AxisTickValue,
+  ChromeStyle,
   ColorValue,
   ContainerNodeSpec,
   DimSpec,
   FieldEntry,
   Fill,
   GroupBorder,
+  IsoPlane,
   Justify,
   LanePhaseSpec,
   LayoutKind,
@@ -24,17 +28,23 @@ import type {
   NoteSpec,
   Point,
   PortSpec,
+  RadiusStyle,
   SequenceItemSpec,
+  ShadowStyle,
   ShapeKind,
   ShapeNodeSpec,
   Span,
   StateKind,
+  WallStyle,
   WireCurve,
+  WireEndMarker,
+  WireMidMarker,
   WireSpec,
   WireStyle,
 } from '#src/ir'
 
 import {
+  asAxisTickList,
   asBoolean,
   asColor,
   asEnum,
@@ -43,6 +53,8 @@ import {
   asPoint,
   asPointList,
   asPortList,
+  asPositiveNumber,
+  asRadius,
   asSpannedStringList,
   asSpannedUseList,
   asString,
@@ -56,12 +68,19 @@ import {
   ALIGNS,
   ARROW_KINDS,
   AUTO_DIRS,
+  AXIS_DIRS,
+  CHROME_STYLES,
   FILLS,
   GROUP_BORDERS,
+  ISO_PLANES,
   JUSTIFIES,
   NODE_FLAG_KEYS,
+  SHADOW_STYLES,
   STATE_KINDS,
+  WALL_STYLES,
   WIRE_CURVES,
+  WIRE_END_MARKERS,
+  WIRE_MID_MARKERS,
   WIRE_STYLES,
 } from './tokens'
 
@@ -114,6 +133,11 @@ interface _MutableNodeCommon {
   border?: GroupBorder
   portLabels?: boolean
   ports?: readonly PortSpec[]
+  shadow?: ShadowStyle
+  chrome?: ChromeStyle
+  radius?: RadiusStyle
+  icon?: string
+  art?: string
   span?: Span
   subSpans: Map<string, Span>
 }
@@ -122,8 +146,21 @@ interface _MutableShape extends _MutableNodeCommon {
   nodeType: 'shape'
   shape: ShapeKind
   z?: number
+  plane?: IsoPlane
+  depth?: number
+  wall?: WallStyle
+  mono?: boolean
+  divider?: boolean
   from?: number
   to?: number
+  step?: number
+  ticks?: readonly AxisTickValue[]
+  labels?: readonly string[]
+  stops?: readonly string[]
+  unit?: string
+  dir?: AxisDir
+  arrow?: ArrowKind
+  length?: number
   lanes?: readonly string[]
   fields?: readonly FieldEntry[]
   state?: StateKind
@@ -163,6 +200,9 @@ interface _MutableWire {
   style?: WireStyle
   curve?: WireCurve
   arrow?: ArrowKind
+  mid?: WireMidMarker
+  start?: WireEndMarker
+  end?: WireEndMarker
   label?: string
   via?: readonly Point[]
   at?: Point
@@ -327,15 +367,72 @@ const COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
   },
 }
 
+const OPT_IN_COMMON_HANDLERS: Readonly<Record<string, _CommonHandler>> = {
+  shadow: (c, n, a) => {
+    n.shadow = asEnum(c, a.value, SHADOW_STYLES, 'shadow') ?? n.shadow
+  },
+  chrome: (c, n, a) => {
+    n.chrome = asEnum(c, a.value, CHROME_STYLES, 'chrome') ?? n.chrome
+  },
+  radius: (c, n, a) => {
+    n.radius = asRadius(c, a.value) ?? n.radius
+  },
+  icon: (c, n, a) => {
+    n.icon = asString(c, a.value, a.rawKey) ?? n.icon
+  },
+  art: (c, n, a) => {
+    n.art = asString(c, a.value, a.rawKey) ?? n.art
+  },
+}
+
 const SHAPE_HANDLERS: Readonly<Record<string, _ShapeHandler>> = {
   z: (c, n, a) => {
     n.z = asNumber(c, a.value, a.rawKey) ?? n.z
+  },
+  plane: (c, n, a) => {
+    n.plane = asEnum(c, a.value, ISO_PLANES, 'plane') ?? n.plane
+  },
+  depth: (c, n, a) => {
+    n.depth = asPositiveNumber(c, a.value, a.rawKey) ?? n.depth
+  },
+  wall: (c, n, a) => {
+    n.wall = asEnum(c, a.value, WALL_STYLES, 'wall') ?? n.wall
+  },
+  mono: (c, n, a) => {
+    n.mono = asBoolean(c, a.value, a.rawKey) ?? n.mono
+  },
+  divider: (c, n, a) => {
+    n.divider = asBoolean(c, a.value, a.rawKey) ?? n.divider
   },
   from: (c, n, a) => {
     n.from = asNumber(c, a.value, a.rawKey) ?? n.from
   },
   to: (c, n, a) => {
     n.to = asNumber(c, a.value, a.rawKey) ?? n.to
+  },
+  step: (c, n, a) => {
+    n.step = asPositiveNumber(c, a.value, a.rawKey) ?? n.step
+  },
+  ticks: (c, n, a) => {
+    n.ticks = asAxisTickList(c, a.value, a.rawKey) ?? n.ticks
+  },
+  labels: (c, n, a) => {
+    n.labels = asStringList(c, a.value, a.rawKey) ?? n.labels
+  },
+  stops: (c, n, a) => {
+    n.stops = asStringList(c, a.value, a.rawKey) ?? n.stops
+  },
+  unit: (c, n, a) => {
+    n.unit = asString(c, a.value, a.rawKey) ?? n.unit
+  },
+  dir: (c, n, a) => {
+    n.dir = asEnum(c, a.value, AXIS_DIRS, 'axis dir') ?? n.dir
+  },
+  arrow: (c, n, a) => {
+    n.arrow = asEnum(c, a.value, ARROW_KINDS, 'arrow kind') ?? n.arrow
+  },
+  length: (c, n, a) => {
+    n.length = asPositiveNumber(c, a.value, a.rawKey) ?? n.length
   },
   lanes: (c, n, a) => {
     const items = asSpannedStringList(c, a.value, a.rawKey)
@@ -415,6 +512,16 @@ const WIRE_HANDLERS: Readonly<Record<string, _WireHandler>> = {
   arrow: (c, w, a) => {
     w.arrow = asEnum(c, a.value, ARROW_KINDS, 'arrow kind') ?? w.arrow
   },
+  mid: (c, w, a) => {
+    w.mid = asEnum(c, a.value, WIRE_MID_MARKERS, 'wire mid marker') ?? w.mid
+  },
+  start: (c, w, a) => {
+    w.start =
+      asEnum(c, a.value, WIRE_END_MARKERS, 'wire start marker') ?? w.start
+  },
+  end: (c, w, a) => {
+    w.end = asEnum(c, a.value, WIRE_END_MARKERS, 'wire end marker') ?? w.end
+  },
   label: (c, w, a) => {
     w.label = asString(c, a.value, a.rawKey) ?? w.label
   },
@@ -453,7 +560,7 @@ const WIRE_HANDLERS: Readonly<Record<string, _WireHandler>> = {
 }
 
 const COMMON_KEYS = Object.keys(COMMON_HANDLERS)
-const SHAPE_BASE_KEYS = [...COMMON_KEYS, 'align', 'gap']
+const SHAPE_BASE_KEYS = [...COMMON_KEYS, 'align', 'gap', 'mono']
 
 function make_allowed_set(
   base: readonly string[],
@@ -463,19 +570,64 @@ function make_allowed_set(
 }
 
 const ALLOWED_BY_SHAPE: Readonly<Record<ShapeKind, ReadonlySet<string>>> = {
-  box: make_allowed_set(SHAPE_BASE_KEYS, ['z']),
-  plate: make_allowed_set(SHAPE_BASE_KEYS, ['z']),
-  store: make_allowed_set(SHAPE_BASE_KEYS, []),
+  box: make_allowed_set(SHAPE_BASE_KEYS, [
+    'z',
+    'plane',
+    'depth',
+    'wall',
+    'shadow',
+    'chrome',
+    'radius',
+    'divider',
+    'icon',
+    'art',
+  ]),
+  plate: make_allowed_set(SHAPE_BASE_KEYS, [
+    'z',
+    'plane',
+    'depth',
+    'wall',
+    'shadow',
+    'chrome',
+    'radius',
+    'divider',
+    'icon',
+    'art',
+  ]),
+  store: make_allowed_set(SHAPE_BASE_KEYS, ['shadow', 'icon', 'art']),
   bus: make_allowed_set(SHAPE_BASE_KEYS, []),
-  chip: make_allowed_set(SHAPE_BASE_KEYS, []),
-  circle: make_allowed_set(SHAPE_BASE_KEYS, ['state']),
-  bar: make_allowed_set(SHAPE_BASE_KEYS, ['from', 'to']),
+  chip: make_allowed_set(SHAPE_BASE_KEYS, ['radius', 'icon', 'art']),
+  circle: make_allowed_set(SHAPE_BASE_KEYS, ['state', 'icon', 'art']),
+  bar: make_allowed_set(SHAPE_BASE_KEYS, ['from', 'to', 'icon', 'art']),
   label: make_allowed_set(SHAPE_BASE_KEYS, []),
-  region: make_allowed_set(SHAPE_BASE_KEYS, ['from', 'to', 'lanes']),
+  region: make_allowed_set(SHAPE_BASE_KEYS, [
+    'from',
+    'to',
+    'lanes',
+    'icon',
+    'art',
+  ]),
   diamond: make_allowed_set(SHAPE_BASE_KEYS, []),
-  cards: make_allowed_set(SHAPE_BASE_KEYS, []),
+  cards: make_allowed_set(SHAPE_BASE_KEYS, [
+    'shadow',
+    'divider',
+    'icon',
+    'art',
+  ]),
   record: make_allowed_set(SHAPE_BASE_KEYS, []),
   packet: make_allowed_set(SHAPE_BASE_KEYS, []),
+  axis: make_allowed_set(SHAPE_BASE_KEYS, [
+    'from',
+    'to',
+    'step',
+    'ticks',
+    'labels',
+    'stops',
+    'unit',
+    'dir',
+    'arrow',
+    'length',
+  ]),
 }
 
 const ALLOWED_BY_LAYOUT: Readonly<Record<LayoutKind, ReadonlySet<string>>> =
@@ -508,6 +660,11 @@ const ALLOWED_BY_LAYOUT: Readonly<Record<LayoutKind, ReadonlySet<string>>> =
       'align',
       'justify',
       'dir',
+      'shadow',
+      'chrome',
+      'radius',
+      'icon',
+      'art',
     ]),
     lanes: make_allowed_set(COMMON_KEYS, [
       'gap',
@@ -628,7 +785,11 @@ function lookup_shape_handler(
   allowed: ReadonlySet<string>,
 ): _ShapeHandler | _CommonHandler | undefined {
   if (!allowed.has(key)) return undefined
-  return SHAPE_HANDLERS[key] ?? COMMON_HANDLERS[key]
+  return (
+    SHAPE_HANDLERS[key] ??
+    COMMON_HANDLERS[key] ??
+    OPT_IN_COMMON_HANDLERS[key]
+  )
 }
 
 function apply_one_shape_attr(
@@ -663,6 +824,18 @@ function apply_shape_attrs(
   }
 }
 
+function lookup_container_handler(
+  key: string,
+  allowed: ReadonlySet<string>,
+): _ContainerHandler | _CommonHandler | undefined {
+  if (!allowed.has(key)) return undefined
+  return (
+    CONTAINER_HANDLERS[key] ??
+    COMMON_HANDLERS[key] ??
+    OPT_IN_COMMON_HANDLERS[key]
+  )
+}
+
 function apply_one_container_attr(
   cursor: ParserCursor,
   node: _MutableContainer,
@@ -679,15 +852,12 @@ function apply_one_container_attr(
   ) {
     return
   }
-  if (allowed.has(attr.key)) {
-    const handler =
-      CONTAINER_HANDLERS[attr.key] ?? COMMON_HANDLERS[attr.key]
-    if (handler) {
-      handler(cursor, node, attr)
-      return
-    }
+  const handler = lookup_container_handler(attr.key, allowed)
+  if (handler) {
+    handler(cursor, node, attr)
+  } else {
+    reportUnknownAttr(cursor, attr, allowed, `container '${node.layout}'`)
   }
-  reportUnknownAttr(cursor, attr, allowed, `container '${node.layout}'`)
 }
 
 function apply_container_attrs(

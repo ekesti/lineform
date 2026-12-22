@@ -8,17 +8,30 @@ import {
   BUILTIN_THEME_SET,
   COLOR_ALIASES,
   COLOR_NAMES,
+  isSafeSvgPath,
+  isSafeViewBox,
   isValidColorValue,
 } from '#src/ir'
 import type {
+  AxisDir,
+  ChromeStyle,
   ColorValue,
   Diagnostic,
   FieldEntry,
+  GridMode,
+  GridSpec,
+  IsoPlane,
+  RadiusStyle,
   ResolvedPortSpec,
+  ShadowStyle,
   ShapeNodeSpec,
   Span,
   StateKind,
+  SymbolDef,
+  WallStyle,
   WireCurve,
+  WireEndMarker,
+  WireMidMarker,
 } from '#src/ir'
 
 import { findClosest } from './levenshtein'
@@ -28,6 +41,47 @@ const VALID_CURVES: ReadonlySet<WireCurve> = new Set(['ortho', 'smooth'])
 const VALID_STATES: ReadonlySet<StateKind> = new Set([
   'initial',
   'terminal',
+])
+
+const VALID_GRID_MODES: ReadonlySet<GridMode> = new Set([
+  'plan',
+  'iso',
+  'none',
+])
+
+const VALID_ISO_PLANES: ReadonlySet<IsoPlane> = new Set(['xy', 'xz', 'yz'])
+
+const VALID_WALL_STYLES: ReadonlySet<WallStyle> = new Set([
+  'solid',
+  'dots',
+  'layered',
+])
+
+const VALID_SHADOW_STYLES: ReadonlySet<ShadowStyle> = new Set([
+  'none',
+  'dots',
+  'soft',
+])
+
+const VALID_CHROME_STYLES: ReadonlySet<ChromeStyle> = new Set([
+  'none',
+  'window',
+])
+
+const VALID_RADIUS_NAMES: ReadonlySet<'default' | 'sharp' | 'pill'> =
+  new Set(['default', 'sharp', 'pill'])
+
+const VALID_AXIS_DIRS: ReadonlySet<AxisDir> = new Set(['lr', 'tb'])
+
+const VALID_WIRE_MID: ReadonlySet<WireMidMarker> = new Set([
+  'dot',
+  'chevron',
+])
+
+const VALID_WIRE_END: ReadonlySet<WireEndMarker> = new Set([
+  'none',
+  'arrow',
+  'dot',
 ])
 
 function build_enum_fix(
@@ -169,6 +223,220 @@ export function resolveStateKind(
   span?: Span,
 ): StateKind | undefined {
   return validate_enum(rawState, VALID_STATES, 'state', diagnostics, span)
+}
+
+/**
+ * Validates an optional {@link GridSpec} from programmatic TS specs.
+ */
+export function validateGridSpec(
+  grid: GridSpec | undefined,
+  diagnostics: Diagnostic[],
+): GridSpec | undefined {
+  if (!grid) return undefined
+  const mode = validate_enum(
+    grid.mode,
+    VALID_GRID_MODES,
+    'grid mode',
+    diagnostics,
+  )
+  if (!mode) return undefined
+  return grid.dashed ? { mode, dashed: true } : { mode }
+}
+
+function validate_one_symbol(
+  def: SymbolDef,
+  diagnostics: Diagnostic[],
+): SymbolDef | undefined {
+  if (!isSafeSvgPath(def.path)) {
+    diagnostics.push({
+      code: 'LF1016',
+      severity: 'error',
+      message: `unsafe SVG path data in @symbol '${def.name}'`,
+      span: def.span,
+      hint: 'only SVG path commands (M, L, H, V, C, S, Q, T, A, Z) and numeric coordinates are allowed',
+    })
+    return undefined
+  }
+  if (def.viewBox !== undefined && !isSafeViewBox(def.viewBox)) {
+    diagnostics.push({
+      code: 'LF1016',
+      severity: 'error',
+      message: `invalid view_box '${def.viewBox}' in @symbol '${def.name}'`,
+      span: def.span,
+      hint: 'expected four numbers such as "0 0 24 24"',
+    })
+    return undefined
+  }
+  return def
+}
+
+/**
+ * Validates all `@symbol` entries (including programmatic TS specs),
+ * emitting `LF1016` for unsafe SVG path data or invalid `viewBox` strings.
+ */
+export function validateSymbols(
+  symbols: Readonly<Record<string, SymbolDef>> | undefined,
+  diagnostics: Diagnostic[],
+): Readonly<Record<string, SymbolDef>> | undefined {
+  if (!symbols) return undefined
+  const out: Record<string, SymbolDef> = {}
+  for (const [key, def] of Object.entries(symbols)) {
+    const valid = validate_one_symbol(def, diagnostics)
+    if (valid) out[key] = valid
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/**
+ * Validates an optional positive finite number (`depth`, `step`, `length`),
+ * emitting `LF2008` when non-positive or non-finite.
+ */
+export function validatePositiveNumber(
+  value: number | undefined,
+  label: string,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): number | undefined {
+  if (value === undefined) return undefined
+  if (Number.isFinite(value) && value > 0) return value
+  diagnostics.push({
+    code: 'LF2008',
+    severity: 'error',
+    message: `invalid ${label} '${value}': expected a positive number`,
+    span,
+  })
+  return undefined
+}
+
+/**
+ * Validates an optional {@link RadiusStyle} (`'default' | 'sharp' | 'pill'`
+ * or a non-negative finite number).
+ */
+export function validateRadius(
+  value: RadiusStyle | undefined,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): RadiusStyle | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === 'string') {
+    return validate_enum(
+      value,
+      VALID_RADIUS_NAMES,
+      'radius',
+      diagnostics,
+      span,
+    )
+  }
+  if (Number.isFinite(value) && value >= 0) return value
+  diagnostics.push({
+    code: 'LF2008',
+    severity: 'error',
+    message: `invalid radius '${value}': expected default, sharp, pill, or a non-negative number`,
+    span,
+  })
+  return undefined
+}
+
+/**
+ * Validates an optional {@link IsoPlane} (`'xy' | 'xz' | 'yz'`).
+ */
+export function validateIsoPlane(
+  value: IsoPlane | undefined,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): IsoPlane | undefined {
+  return validate_enum(value, VALID_ISO_PLANES, 'plane', diagnostics, span)
+}
+
+/**
+ * Validates an optional {@link WallStyle} (`'solid' | 'dots' | 'layered'`).
+ */
+export function validateWallStyle(
+  value: WallStyle | undefined,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): WallStyle | undefined {
+  return validate_enum(value, VALID_WALL_STYLES, 'wall', diagnostics, span)
+}
+
+/**
+ * Validates an optional {@link ShadowStyle} (`'none' | 'dots' | 'soft'`).
+ */
+export function validateShadowStyle(
+  value: ShadowStyle | undefined,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): ShadowStyle | undefined {
+  return validate_enum(
+    value,
+    VALID_SHADOW_STYLES,
+    'shadow',
+    diagnostics,
+    span,
+  )
+}
+
+/**
+ * Validates an optional {@link ChromeStyle} (`'none' | 'window'`).
+ */
+export function validateChromeStyle(
+  value: ChromeStyle | undefined,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): ChromeStyle | undefined {
+  return validate_enum(
+    value,
+    VALID_CHROME_STYLES,
+    'chrome',
+    diagnostics,
+    span,
+  )
+}
+
+/**
+ * Validates an optional {@link AxisDir} (`'lr' | 'tb'`).
+ */
+export function validateAxisDir(
+  value: AxisDir | undefined,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): AxisDir | undefined {
+  return validate_enum(
+    value,
+    VALID_AXIS_DIRS,
+    'axis dir',
+    diagnostics,
+    span,
+  )
+}
+
+/**
+ * Validates an optional {@link WireMidMarker} (`'dot' | 'chevron'`).
+ */
+export function validateWireMidMarker(
+  value: WireMidMarker | undefined,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): WireMidMarker | undefined {
+  return validate_enum(
+    value,
+    VALID_WIRE_MID,
+    'wire mid marker',
+    diagnostics,
+    span,
+  )
+}
+
+/**
+ * Validates an optional {@link WireEndMarker} (`'none' | 'arrow' | 'dot'`).
+ */
+export function validateWireEndMarker(
+  value: WireEndMarker | undefined,
+  label: string,
+  diagnostics: Diagnostic[],
+  span?: Span,
+): WireEndMarker | undefined {
+  return validate_enum(value, VALID_WIRE_END, label, diagnostics, span)
 }
 
 function has_non_empty_text(text: string | undefined): boolean {

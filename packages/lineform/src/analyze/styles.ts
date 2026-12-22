@@ -11,6 +11,7 @@ import type {
   LanePhaseSpec,
   MarkSpec,
   NodeCommonSpec,
+  ShapeNodeSpec,
   Span,
   StylePresetSpec,
   WireSpec,
@@ -126,6 +127,16 @@ const STYLE_KEYS: readonly (keyof Omit<
   'padding',
   'layer',
   'portLabels',
+  'depth',
+  'wall',
+  'shadow',
+  'chrome',
+  'mono',
+  'radius',
+  'divider',
+  'mid',
+  'start',
+  'end',
 ]
 
 function clear_overridden_color_accent(
@@ -254,7 +265,12 @@ const NODE_STYLE_KEYS = [
   'align',
   'layer',
   'portLabels',
+  'shadow',
+  'chrome',
+  'radius',
 ] as const
+
+const SHAPE_STYLE_KEYS = ['depth', 'wall', 'mono', 'divider'] as const
 
 const CONTAINER_STYLE_KEYS = [
   'justify',
@@ -277,6 +293,32 @@ export function mergeNodeStyle(
   }
 }
 
+const WIRE_STYLE_KEYS = [
+  'style',
+  'curve',
+  'arrow',
+  'mid',
+  'start',
+  'end',
+  'layer',
+] as const
+
+/**
+ * Resolves style-merged shape-specific fields (`depth`, `wall`, `mono`,
+ * `divider`, plus `arrow` for `axis`).
+ */
+export function mergeShapeStyle(
+  spec: ShapeNodeSpec,
+  preset: Partial<StylePresetSpec>,
+): Partial<
+  Pick<ShapeNodeSpec, 'depth' | 'wall' | 'mono' | 'divider' | 'arrow'>
+> {
+  const base = pick_defined(spec, preset, SHAPE_STYLE_KEYS)
+  const arrow =
+    spec.shape === 'axis' ? (spec.arrow ?? preset.arrow) : spec.arrow
+  return arrow !== undefined ? { ...base, arrow } : base
+}
+
 /**
  * Resolves style-merged layout fields for a container node.
  */
@@ -296,10 +338,7 @@ export function mergeWireStyle(
 ) {
   return {
     ...mergeStyleColorAccent(preset, wire),
-    style: wire.style ?? preset.style,
-    curve: wire.curve ?? preset.curve,
-    arrow: wire.arrow ?? preset.arrow,
-    layer: wire.layer ?? preset.layer,
+    ...pick_defined(wire, preset, WIRE_STYLE_KEYS),
   }
 }
 

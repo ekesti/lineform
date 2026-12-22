@@ -7,21 +7,29 @@ import type {
   Align,
   ArrowKind,
   AutoDir,
+  AxisDir,
+  ChromeStyle,
   Diagnostic,
   Fill,
+  GridMode,
   GroupBorder,
+  IsoPlane,
   Justify,
   LayoutKind,
   MarkKind,
   NoteSide,
   Projection,
   SequenceFrameKind,
+  ShadowStyle,
   ShapeKind,
   Side,
   Span,
   StateKind,
   Variant,
+  WallStyle,
   WireCurve,
+  WireEndMarker,
+  WireMidMarker,
   WireStyle,
 } from '#src/ir'
 
@@ -89,6 +97,7 @@ export const SHAPE_KINDS: ReadonlySet<ShapeKind> = new Set([
   'cards',
   'record',
   'packet',
+  'axis',
 ])
 
 export interface ShapeAlias {
@@ -131,7 +140,38 @@ export const FILLS: ReadonlySet<Fill> = new Set([
   'grid',
   'solid',
   'accent',
+  'lines',
 ])
+
+export const GRID_MODES: ReadonlySet<GridMode> = new Set([
+  'plan',
+  'iso',
+  'none',
+])
+
+export const ISO_PLANES: ReadonlySet<IsoPlane> = new Set(['xy', 'xz', 'yz'])
+
+export const WALL_STYLES: ReadonlySet<WallStyle> = new Set([
+  'solid',
+  'dots',
+  'layered',
+])
+
+export const SHADOW_STYLES: ReadonlySet<ShadowStyle> = new Set([
+  'none',
+  'dots',
+  'soft',
+])
+
+export const CHROME_STYLES: ReadonlySet<ChromeStyle> = new Set([
+  'none',
+  'window',
+])
+
+export const RADIUS_NAMES: ReadonlySet<'default' | 'sharp' | 'pill'> =
+  new Set(['default', 'sharp', 'pill'])
+
+export const AXIS_DIRS: ReadonlySet<AxisDir> = new Set(['lr', 'tb'])
 
 export const ALIGNS: ReadonlySet<Align> = new Set([
   'start',
@@ -157,7 +197,19 @@ export const AUTO_DIRS: ReadonlySet<AutoDir> = new Set([
 export const WIRE_STYLES: ReadonlySet<WireStyle> = new Set([
   'line',
   'dashed',
+  'dotted',
   'signal',
+])
+
+export const WIRE_MID_MARKERS: ReadonlySet<WireMidMarker> = new Set([
+  'dot',
+  'chevron',
+])
+
+export const WIRE_END_MARKERS: ReadonlySet<WireEndMarker> = new Set([
+  'none',
+  'arrow',
+  'dot',
 ])
 
 export const ARROW_KINDS: ReadonlySet<ArrowKind> = new Set([
@@ -197,9 +249,13 @@ export const NODE_FLAG_KEYS: ReadonlySet<string> = new Set([
   'accent',
   'wrap',
   'port_labels',
+  'mono',
+  'divider',
 ])
 
 export const STYLE_FLAG_KEYS: ReadonlySet<string> = new Set([
   'accent',
   'port_labels',
+  'mono',
+  'divider',
 ])
