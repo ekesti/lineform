@@ -28,6 +28,7 @@
   import ControlsBar from './controls-bar.svelte'
   import DiagnosticPanel from './diagnostic-panel.svelte'
   import {
+    computeInlineSvgWidth,
     createInitialInteraction,
     findLineformTarget,
     findClickablePartId,
@@ -192,6 +193,9 @@
       accent ?? compiled.scene.accent,
       themes,
     ),
+  )
+  const inlineSvgWidth = $derived(
+    computeInlineSvgWidth(compiled.scene.width, compiled.scene.height),
   )
   const fullscreenSvgHtml = $derived(
     expanded
@@ -478,6 +482,7 @@
       <div
         bind:this={stageEl}
         class="lf-stage-host"
+        style:--lf-inline-w="{inlineSvgWidth}px"
         role="presentation"
         {@attach observe_visibility}
         onpointerover={handle_stage_pointer_over}
@@ -639,8 +644,8 @@
 
   .lf-stage-host :global(.lf-svg) {
     width: 100%;
-    max-width: min(100%, calc(var(--lf-w, 720px) * 1.15));
-    max-height: var(--lf-max-h, 520px);
+    max-width: min(100%, var(--lf-inline-w, var(--lf-w, 720px)));
+    max-height: var(--lf-max-h, none);
     height: auto;
     margin-inline: auto;
   }

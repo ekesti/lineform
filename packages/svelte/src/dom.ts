@@ -461,6 +461,31 @@ export const INITIAL_VIEWPORT: ViewportState = {
   maxScale: 4,
 }
 
+const DEFAULT_INLINE_WIDTH = 720
+const MAX_INLINE_UPSCALE = 1.15
+const MIN_INLINE_SCALE = 1
+const SOFT_INLINE_HEIGHT = 520
+
+/**
+ * Computes an aspect-aware maximum inline display width (in CSS px) from a
+ * scene's natural `viewBox` dimensions so compact diagrams stay crisp
+ * without stretching blurry, wide diagrams shrink to fit the container, and
+ * tall diagrams (such as sequence diagrams or vertical stacks) preserve
+ * readable 1:1 typography instead of being crushed by a rigid
+ * `max-height`.
+ */
+export function computeInlineSvgWidth(
+  sceneWidth: number,
+  sceneHeight: number,
+): number {
+  if (sceneWidth <= 0 || sceneHeight <= 0) return DEFAULT_INLINE_WIDTH
+  const scale = Math.max(
+    MIN_INLINE_SCALE,
+    Math.min(MAX_INLINE_UPSCALE, SOFT_INLINE_HEIGHT / sceneHeight),
+  )
+  return Math.round(sceneWidth * scale)
+}
+
 /**
  * Formats a viewport scale factor as a rounded percentage string.
  */
