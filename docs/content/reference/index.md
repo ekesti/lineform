@@ -52,8 +52,8 @@ row gap=2.2 align=center {
   }
 }
 
-rec.id::e -> pkt::w "encode" color=cyan
-pkt::e -> s1::w "dispatch" color=blue
+rec.id#e -> pkt#w "encode" color=cyan
+pkt#e -> s1#w "dispatch" color=blue
 ```
 
 ## Fill Textures

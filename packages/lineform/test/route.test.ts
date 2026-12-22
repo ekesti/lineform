@@ -1473,9 +1473,9 @@ col gap=2.4 align=center {
   }
 }
 
-spec::s -> out.html::n "shell"
-docs::s -> out.search::n "index"
-docs::s -> out.ai::n "mirrors"
+spec#s -> out.html#n "shell"
+docs#s -> out.search#n "index"
+docs#s -> out.ai#n "mirrors"
 `
     const { scene } = compileLineform(heroDsl)
     const outGroup = must(
@@ -1598,7 +1598,7 @@ col gap=2.4 align=center {
     svc: box "Worker" badge="V2"
   }
 }
-top::s -> target.svc::n "dispatch"
+top#s -> target.svc#n "dispatch"
 `
     const { scene } = compileLineform(dsl)
     const grp = must(scene.groups[0], 'target group')

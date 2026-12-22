@@ -274,7 +274,7 @@ function parse_dim_stmt(cursor: ParserCursor, dims: DimSpec[]): void {
       'LF1011',
       "expected 'dim <from> .. <to>'",
       mergeSpans(kw.span, cursor.peek().span),
-      'example: dim a::w .. b::e "12u" offset=-1.5',
+      'example: dim a#w .. b#e "12u" offset=-1.5',
     )
     cursor.syncToStmtEnd()
     return

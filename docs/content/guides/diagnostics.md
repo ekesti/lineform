@@ -37,7 +37,7 @@ Every error and warning includes:
 | `LF2001` | Duplicate node ID in the same scope (includes related first-declaration span) | Rename duplicate node                            |
 | `LF2002` | Ambiguous short ID shared across multiple groups                              | Replace with fully scoped ID (e.g. `primary.db`) |
 | `LF2003` | Unknown node reference in wire, dim, note, mark, or step                      | Closest declared node ID via Levenshtein         |
-| `LF2004` | Unknown port/field ID, or legacy `node.e` side syntax instead of `::e`        | Closest port/field ID or `node::side` fix        |
+| `LF2004` | Unknown port/field ID, or legacy `node.e` side syntax instead of `#e`         | Closest port/field ID or `node#side` fix         |
 | `LF2005` | Unknown layer ID referenced by node or wire                                   | Closest declared `@layer` ID                     |
 | `LF2006` | Cyclic relative-anchor dependency in `manual` layout                          | Break cycle in `right_of` / `below` chain        |
 | `LF2007` | Unknown relative-anchor target node                                           | Closest sibling node ID                          |
@@ -121,8 +121,8 @@ row gap=2.2 align=center {
   }
 }
 
-ir.staticOnly::e -> hyd::w "tree-shake" color=green
-ir.usedPatterns::e -> svg::w "prune defs" color=cyan
+ir.staticOnly#e -> hyd#w "tree-shake" color=green
+ir.usedPatterns#e -> svg#w "prune defs" color=cyan
 ```
 
 ::callout

@@ -40,6 +40,8 @@ const CH_RBRACE = 125
 
 const SINGLE_CHAR_TOKENS: ReadonlyMap<number, TokenKind> = new Map([
   [CH_AT, 'at'],
+  [CH_HASH, 'hash'],
+  [CH_COLON, 'colon'],
   [CH_EQ, 'equals'],
   [CH_COMMA, 'comma'],
   [CH_LBRACE, 'lbrace'],
@@ -269,17 +271,6 @@ function scan_less_than(state: _LexState): void {
   emit_token(state, 'arrow', isBoth ? '<->' : '<-', start, state.pos)
 }
 
-function scan_colon(state: _LexState): void {
-  const start = state.pos
-  if (state.src.charCodeAt(start + 1) === CH_COLON) {
-    state.pos += 2
-    emit_token(state, 'dcolon', '::', start, state.pos)
-    return
-  }
-  state.pos += 1
-  emit_token(state, 'colon', ':', start, state.pos)
-}
-
 function scan_dot(state: _LexState): void {
   const start = state.pos
   if (state.src.charCodeAt(start + 1) === CH_DOT) {
@@ -315,10 +306,6 @@ function report_unexpected(state: _LexState): void {
 function scan_complex_token(state: _LexState, ch: number): void {
   if (ch === CH_DQUOTE || ch === CH_SQUOTE) {
     scan_string(state, ch)
-    return
-  }
-  if (ch === CH_COLON) {
-    scan_colon(state)
     return
   }
   if (ch === CH_MINUS) {
@@ -360,10 +347,6 @@ function scan_next(state: _LexState): void {
   const ch = state.src.charCodeAt(state.pos)
   if (is_horizontal_space(ch)) {
     state.pos += 1
-    return
-  }
-  if (ch === CH_HASH) {
-    skip_comment(state)
     return
   }
   const simple = SINGLE_CHAR_TOKENS.get(ch)

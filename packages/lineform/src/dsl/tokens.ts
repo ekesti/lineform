@@ -32,7 +32,7 @@ export type TokenKind =
   | 'arrow'
   | 'range'
   | 'at'
-  | 'dcolon'
+  | 'hash'
   | 'colon'
   | 'dot'
   | 'equals'

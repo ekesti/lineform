@@ -75,8 +75,8 @@ export function partScreenRect(part: PlannedPart, origin: Point): Rect {
 }
 
 function has_explicit_along(raw: string): boolean {
-  const geomIdx = raw.indexOf('::')
-  const tail = geomIdx === -1 ? raw : raw.slice(geomIdx + 2)
+  const geomIdx = raw.indexOf('#')
+  const tail = geomIdx === -1 ? raw : raw.slice(geomIdx + 1)
   return tail.includes(':')
 }
 

@@ -160,7 +160,7 @@ core.motion -> core.gfx
 core.motion --> core.sys
 core.native --> core.gpu
 
-dim core::w .. core::e "no internal/* imports from app or kit/*" offset=1.5 accent
+dim core#w .. core#e "no internal/* imports from app or kit/*" offset=1.5 accent
 `
 
 const ETCH_PACKET_AND_RECORDS = `

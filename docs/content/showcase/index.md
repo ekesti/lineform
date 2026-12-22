@@ -53,7 +53,7 @@ core.worker -> data.pg "upsert" color=green
 data.pg --> data.replica "WAL" color=blue layer=dr
 core.api --> data.otel "traces" use=telemetry
 
-dim client::w .. core.api::e "synchronous critical path" offset=-1.5
+dim client#w .. core.api#e "synchronous critical path" offset=-1.5
 note core.api side=n "Stateless & horizontally scaled" n=1
 
 @step "1. Edge & Auth" focus=[client, edge.waf, edge.auth] wires=[client->edge.waf, edge.waf->edge.auth] caption="Terminate TLS 1.3, filter abuse, and validate credentials at the edge"

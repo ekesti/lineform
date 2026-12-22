@@ -25,14 +25,13 @@ function strip_spans<T>(value: T): T {
 }
 
 describe('lexLineform', () => {
-  test('lexes @, ::, dashed/solid arrows, escapes, negative floats, range, and comments', () => {
+  test('lexes @, #, dashed/solid arrows, escapes, negative floats, range, and comments', () => {
     const src = [
-      '# hash comment',
       '// slash comment',
       '@title "Hello \\"World\\"\\nLine2\\t\\\\"',
       "@caption 'Single'",
       'a-1 -> b_2 <-> c <- d -- e --> f <-- g <--> h',
-      'dim a::w .. b::e:0.25 offset=-1.5 at=[0, 2.25]',
+      'dim a#w .. b#e:0.25 offset=-1.5 at=[0, 2.25]',
       '@step "S" wires=[a->b, c--d]',
     ].join('\n')
 
@@ -40,7 +39,7 @@ describe('lexLineform', () => {
     expect(diagnostics).toHaveLength(0)
 
     expect(tokens.filter((t) => t.kind === 'at')).toHaveLength(3)
-    expect(tokens.filter((t) => t.kind === 'dcolon')).toHaveLength(2)
+    expect(tokens.filter((t) => t.kind === 'hash')).toHaveLength(2)
 
     const strings = tokens.filter((t) => t.kind === 'string')
     expect(strings[0]?.value).toBe('Hello "World"\nLine2\t\\')
@@ -223,7 +222,7 @@ timeline: lanes ticks=["0ms", "50ms", "100ms"] {
 })
 
 describe('parseLineform — wires, ports, annotations, and interactivity', () => {
-  test('expands wire chains with per-hop labels, dashed arrows, fan-out/fan-in, ports, and :: sides', () => {
+  test('expands wire chains with per-hop labels, dashed arrows, fan-out/fan-in, ports, and # sides', () => {
     const src = `
 a: box "A" ports=[in, { id="out", side=e, label="OUT", along=0.5 }]
 b: box "B"
@@ -234,7 +233,7 @@ bus: box "Bus"
 a.out -> b "req" -> store "sql" style=signal accent
 b <-> store via=[[1, 2], [3, 4]]
 store <- bus
-store::s:0.25 -- bus::n:0.75
+store#s:0.25 -- bus#n:0.75
 a --> b "async"
 b <-- c "reply"
 a <--> c "sync"
@@ -272,8 +271,8 @@ a -> [b, c] "fanout" color=cyan
     expect(wires[3]!.arrow).toBe('start')
     expect(wires[4]).toMatchObject({
       arrow: 'none',
-      from: 'store::s:0.25',
-      to: 'bus::n:0.75',
+      from: 'store#s:0.25',
+      to: 'bus#n:0.75',
     })
     expect(wires[5]).toMatchObject({
       arrow: 'end',
@@ -324,7 +323,7 @@ b: box "B" right_of=a gap=2 align=center
 c: box "C" left_of=a col_span=2 row_span=1
 a -> b
 
-dim a::w .. b::e "Width" offset=-1.5 accent layer=obs
+dim a#w .. b#e "Width" offset=-1.5 accent layer=obs
 dim [0, 0] .. [10, 0] "Span"
 note b "Primary API" side=ne dist=2 at=[5, 1] n=1 layer=obs
 mark orbit a r=2 accent
@@ -395,13 +394,13 @@ describe('parseLineform — multi-error recovery and fixes', () => {
     expect(unclosed.spec.nodes).toHaveLength(1)
 
     const isoPlate = parseLineform(
-      'p1: plate "P1" z=1 {\n  a: box "A"\n  b: box "B"\n  a::e -> b::w\n}',
+      'p1: plate "P1" z=1 {\n  a: box "A"\n  b: box "B"\n  a#e -> b#w\n}',
     )
     expect(isoPlate.diagnostics).toHaveLength(0)
     expect(isoPlate.spec.wires).toBeUndefined()
     const plate = isoPlate.spec.nodes[0] as ShapeNodeSpec
     expect(plate.wires).toHaveLength(1)
-    expect(plate.wires![0]).toMatchObject({ from: 'a::e', to: 'b::w' })
+    expect(plate.wires![0]).toMatchObject({ from: 'a#e', to: 'b#w' })
   })
 })
 
@@ -892,7 +891,7 @@ edge: group "Edge" {
   b: box "B" use=[service]
   a -> b
   note a "Entry" side=n
-  dim a::w .. b::e "Span"
+  dim a#w .. b#e "Span"
   mark target b r=1.5
 }
 `
@@ -964,15 +963,13 @@ describe('formatLineform round-trip & idempotency', () => {
       wires: [
         {
           from: 'edge.waf.out',
-          to: 'db::w',
+          to: 'db#w',
           arrow: 'end',
           style: 'signal',
           label: 'SQL',
         },
       ],
-      dims: [
-        { from: 'edge.waf::w', to: 'db::e', label: '10u', offset: -1 },
-      ],
+      dims: [{ from: 'edge.waf#w', to: 'db#e', label: '10u', offset: -1 }],
       notes: [{ to: 'db', text: 'Primary store', side: 'ne', n: 1 }],
       marks: [{ kind: 'orbit', at: 'db', r: 2, accent: true }],
       steps: [
@@ -1062,9 +1059,9 @@ tl: lanes ticks=["0ms", "8ms"] {
   ov: region "Active" from=2 to=6 lanes=[cpu, gpu]
 }
 
-user.id::e -> hdr::w "fk"
+user.id#e -> hdr#w "fk"
 s <-- e "reset"
-dim user::w .. hdr::e "Schema" color=black
+dim user#w .. hdr#e "Schema" color=black
 mark cross gate color=yellow
 @step s1 "Overview" focus=[user, hdr] layers=[obs] caption="Full schema"
 `

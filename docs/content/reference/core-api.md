@@ -114,7 +114,7 @@ Canonical idempotent formatter turning any `LineformSpec` into idiomatic Linefor
 ## Semantic Analysis & Diagnostics (`lineform/analyze` & `lineform/ir`)
 
 ::param-field{name="analyzeLineform(spec, initialDiagnostics?, customThemeNames?)" type="AnalyzedLineform"}
-Resolves `@style` presets, scoped/short IDs, `.` ports/fields vs. `::` geometric sides, `@layer` refs, relative-anchor cycles, wire endpoints, and emits `LineformAnalysis` hints + `LF2xxx`/`LF3xxx` diagnostics.
+Resolves `@style` presets, scoped/short IDs, `.` ports/fields vs. `#` geometric sides, `@layer` refs, relative-anchor cycles, wire endpoints, and emits `LineformAnalysis` hints + `LF2xxx`/`LF3xxx` diagnostics.
 ::
 
 ::param-field{name="formatDiagnostic(diagnostic, source?)" type="string"}

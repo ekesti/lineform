@@ -311,8 +311,8 @@ function append_missing_field_ports(
 
 /**
  * Automatically registers per-field named ports on `record` shapes so
- * `user.id -> session.user_id` and `user.id::e -> session.user_id::w`
- * resolve cleanly without `LF2004`.
+ * `user.id -> session.user_id` and `user.id#e -> session.user_id#w` resolve
+ * cleanly without `LF2004`.
  */
 export function mergeRecordFieldPorts(
   spec: ShapeNodeSpec,

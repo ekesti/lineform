@@ -82,7 +82,7 @@ row gap=2.5 align=center {
 }
 ingress -> worker "dispatch"
 worker -> store "commit"
-dim ingress::w .. store::e "end-to-end SLA (< 25ms)" offset=-1.5
+dim ingress#w .. store#e "end-to-end SLA (< 25ms)" offset=-1.5
 note worker side=n "Idempotent retry handler" n=1
 `
     const { scene } = compileLineform(dsl)
@@ -132,7 +132,7 @@ core.api.bus -> core.events "emit" color=magenta
 core.events -> core.worker "consume"
 core.worker -> data.pg "upsert" color=green
 core.api -> data.otel "traces" style=dashed color=yellow layer=obs
-dim client::w .. core.api::e "synchronous critical path" offset=-1.5
+dim client#w .. core.api#e "synchronous critical path" offset=-1.5
 note core.api side=n "Stateless & horizontally scaled" n=1
 `
     const { scene } = compileLineform(dsl)
@@ -159,8 +159,8 @@ row gap=2 {
 }
 note b side=n "First callout" n=1
 note b side=n "Second callout" n=2
-dim a::w .. b::e "phase 1" offset=-1
-dim a::w .. c::e "total pipeline" offset=-1
+dim a#w .. b#e "phase 1" offset=-1
+dim a#w .. c#e "total pipeline" offset=-1
 `
     const { scene } = compileLineform(dsl)
     const report = audit_full_scene(scene)
@@ -351,13 +351,13 @@ row gap=2.5 align=center {
     }
   }
 }
-src::e -> build::w
-lib::e -> build::w
-build::e -> app::w "cross-compile" style=signal
-app::e -> gpu.metal::w style=signal
-app::e -> gpu.d3d::w style=signal
-app::e -> gpu.vk::w style=signal
-app::e --> gpu.sw::w
+src#e -> build#w
+lib#e -> build#w
+build#e -> app#w "cross-compile" style=signal
+app#e -> gpu.metal#w style=signal
+app#e -> gpu.d3d#w style=signal
+app#e -> gpu.vk#w style=signal
+app#e --> gpu.sw#w
 `
     const { scene } = compileLineform(dsl)
     const fanIn = scene.wires.slice(0, 2)
@@ -479,16 +479,16 @@ grid cols=4 col_gap=2.8 row_gap=1.1 align=stretch {
   set: box "count.Set(3)" sub="a state change" col=4 row=3
   leaf: box "Pointer hover" sub="L1 GPU lease" col=4 row=5
 }
-root::e -> side::w arrow=none
-root::e -> tool::w arrow=none
-root::e -> edit::w arrow=none
-root::e -> stat::w arrow=none
-edit::e -> count::w arrow=none
-edit::e -> rows::w arrow=none
-stat::e -> hover::w arrow=none
-env::w -> tool::e "re-runs the scopes that read it" style=signal
-set::w -> count::e "re-runs this scope" style=signal
-leaf::w --> hover::e "GPU spring, no rebuild"
+root#e -> side#w arrow=none
+root#e -> tool#w arrow=none
+root#e -> edit#w arrow=none
+root#e -> stat#w arrow=none
+edit#e -> count#w arrow=none
+edit#e -> rows#w arrow=none
+stat#e -> hover#w arrow=none
+env#w -> tool#e "re-runs the scopes that read it" style=signal
+set#w -> count#e "re-runs this scope" style=signal
+leaf#w --> hover#e "GPU spring, no rebuild"
 `
     const { scene, diagnostics } = compileLineform(dsl)
     expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([])

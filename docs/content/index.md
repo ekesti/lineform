@@ -42,9 +42,9 @@ col gap=2.4 align=center {
   }
 }
 
-dsl::s -> out.svg::n "compile"
-ir::s -> out.svelte::n "interact"
-ir::s -> out.tokens::n "theme"
+dsl#s -> out.svg#n "compile"
+ir#s -> out.svelte#n "interact"
+ir#s -> out.tokens#n "theme"
 ```
 
 ::

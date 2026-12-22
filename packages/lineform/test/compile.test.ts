@@ -120,7 +120,7 @@ client -> edge.waf "HTTPS"
 edge.auth -> api.in "JWT"
 api.db -> db "SQL"
 
-dim client::w .. api::e "request path"
+dim client#w .. api#e "request path"
 note api side=n "Primary handler" n=1
 
 @step "Ingress" focus=[client, edge.waf] wires=[client->edge.waf] caption="Client hits edge WAF"
@@ -520,7 +520,7 @@ api.dbb -> db
     expect(svgOnly).toBe(result.svg)
   })
 
-  test('8. compiles v0.2.0 ABCDE features end-to-end (@style, :: field sides, structured records/packets, fan-out, dashed arrows, scoped annotations)', () => {
+  test('8. compiles v0.2.0 ABCDE features end-to-end (@style, # field sides, structured records/packets, fan-out, dashed arrows, scoped annotations)', () => {
     const dsl = `
 @title "v0.2.0 Full Stack"
 @caption "REV 0.2"
@@ -540,7 +540,7 @@ col gap=2.5 align=center {
       user_id: "uuid" color=yellow
     }
     note users "Primary key" side=w
-    dim users.id::e .. sessions.user_id::w "fk" offset=-1.5
+    dim users.id#e .. sessions.user_id#w "fk" offset=-1.5
   }
   row gap=2 {
     entry: start
@@ -556,7 +556,7 @@ col gap=2.5 align=center {
   }
 }
 
-users.id::e -> sessions.user_id::w "1:N"
+users.id#e -> sessions.user_id#w "1:N"
 entry -> api "init" -> [w1, w2] "dispatch"
 [w1, w2] --> done "finish"
 `
@@ -572,7 +572,7 @@ entry -> api "init" -> [w1, w2] "dispatch"
     expect(result.svg).toContain('color-magenta')
     expect(result.scene.wires.some((w) => w.style === 'dashed')).toBe(true)
 
-    // users.id::e and sessions.user_id::w attach to exact field-row sides on both wire and dim
+    // users.id#e and sessions.user_id#w attach to exact field-row sides on both wire and dim
     const usersPart = find_part(result.scene.parts, 'users')
     const sessionsPart = find_part(result.scene.parts, 'sessions')
     const fkWire = result.scene.wires.find((w) => w.label === '1:N')!

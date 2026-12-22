@@ -2,10 +2,9 @@
  * Endpoint parsing and semantic resolution:
  *
  * - `.` is strictly hierarchy / named port / record field lookup
- * - `::` is strictly cardinal side (`n|e|s|w`) + optional `:along` fraction
- * - Supports `record.field::e` / `record.field::w` field-row side attachment
- * - Emits `LF2004` with `node::side` fix suggestion for legacy `node.e`
- *   syntax
+ * - `#` is strictly cardinal side (`n|e|s|w`) + optional `:along` fraction
+ * - Supports `record.field#e` / `record.field#w` field-row side attachment
+ * - Emits `LF2004` with `node#side` fix suggestion for legacy `node.e` syntax
  */
 
 import type {
@@ -55,16 +54,16 @@ function parse_along_tail(text: string): {
 }
 
 /**
- * Splits a raw endpoint string such as `'edge.api::s:0.25'` or
- * `'users.id::e'` into its hierarchy/member `base`, optional `::side`, and
+ * Splits a raw endpoint string such as `'edge.api#s:0.25'` or
+ * `'users.id#e'` into its hierarchy/member `base`, optional `#side`, and
  * optional numeric `:along` offset.
  */
 export function parseEndpointRaw(raw: string): ParsedRawEndpoint {
-  const dcolonIdx = raw.indexOf('::')
-  if (dcolonIdx !== -1) {
-    const base = raw.slice(0, dcolonIdx)
+  const hashIdx = raw.indexOf('#')
+  if (hashIdx !== -1) {
+    const base = raw.slice(0, hashIdx)
     const { head, along, alongText } = parse_along_tail(
-      raw.slice(dcolonIdx + 2),
+      raw.slice(hashIdx + 1),
     )
     return {
       base,
@@ -81,7 +80,7 @@ export function parseEndpointRaw(raw: string): ParsedRawEndpoint {
 
 function format_geom_suffix(parsed: ParsedRawEndpoint): string {
   const along = parsed.alongText ?? ''
-  return parsed.hasGeom ? `::${parsed.side ?? ''}${along}` : along
+  return parsed.hasGeom ? `#${parsed.side ?? ''}${along}` : along
 }
 
 type _NodeLookupResult =
@@ -186,13 +185,13 @@ function emit_legacy_side_dot(
   alongText: string,
   span?: Span,
 ): void {
-  const replacement = `${nodePart}::${side}${alongText}`
+  const replacement = `${nodePart}#${side}${alongText}`
   ctx.diagnostics.push({
     code: 'LF2004',
     severity: 'error',
-    message: `unknown port '${side}' on node '${node.scopedId}' (use '::' for cardinal sides)`,
+    message: `unknown port '${side}' on node '${node.scopedId}' (use '#' for cardinal sides)`,
     span,
-    hint: `use '::' for cardinal sides: '${replacement}'`,
+    hint: `use '#' for cardinal sides: '${replacement}'`,
     fix: build_fix(span, raw, replacement),
   })
 }
@@ -210,7 +209,7 @@ function emit_unknown_port(
   const suggestion = findClosest(portName, candidates)
   const hint = suggestion
     ? `did you mean '${suggestion}'?`
-    : "use '::n', '::e', '::s', or '::w' for cardinal sides"
+    : "use '#n', '#e', '#s', or '#w' for cardinal sides"
   const fix = suggestion
     ? build_fix(span, raw, `${nodePart}.${suggestion}${suffix}`)
     : undefined
@@ -240,7 +239,7 @@ function emit_invalid_cardinal_side(
     ? build_fix(
         span,
         raw,
-        `${parsed.base}::${suggestion}${parsed.alongText ?? ''}`,
+        `${parsed.base}#${suggestion}${parsed.alongText ?? ''}`,
       )
     : undefined
   ctx.diagnostics.push({

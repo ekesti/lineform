@@ -105,7 +105,7 @@ edge.auth -> api.in "JWT"
 api.db -> db "SQL"
 api --> metrics use=telemetry
 
-dim client::w .. api::e "request path"
+dim client#w .. api#e "request path"
 note api side=n "Primary handler" n=1
 
 @step "Ingress" focus=[client, edge.waf] wires=[client->edge.waf] caption="TLS termination at edge"

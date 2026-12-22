@@ -29,15 +29,15 @@ describe('levenshtein and endpoint utilities', () => {
     expect(findClosest('completely-different', candidates)).toBeUndefined()
   })
 
-  test('parses endpoint raw string with :: geometric side and optional along suffix', () => {
-    expect(parseEndpointRaw('edge.api::s:0.25')).toEqual({
+  test('parses endpoint raw string with # geometric side and optional along suffix', () => {
+    expect(parseEndpointRaw('edge.api#s:0.25')).toEqual({
       base: 'edge.api',
       side: 's',
       hasGeom: true,
       along: 0.25,
       alongText: ':0.25',
     })
-    expect(parseEndpointRaw('users.id::e')).toEqual({
+    expect(parseEndpointRaw('users.id#e')).toEqual({
       base: 'users.id',
       side: 'e',
       hasGeom: true,
@@ -47,7 +47,7 @@ describe('levenshtein and endpoint utilities', () => {
 })
 
 describe('analyzeLineform — scoping, resolution, and diagnostics', () => {
-  test('resolves scoped IDs, unique short IDs, ports, :: sides, and hoisted wires', () => {
+  test('resolves scoped IDs, unique short IDs, ports, # sides, and hoisted wires', () => {
     const src = `
 @layer obs "Observability"
 row {
@@ -58,7 +58,7 @@ row {
   }
   api: box "API" layer=obs detail="Core API" href="https://example.com"
 }
-gw -> api::w:0.25 style=signal
+gw -> api#w:0.25 style=signal
 @step "Flow" focus=[waf, api] wires=[waf->gw, gw->api] layers=[obs]
 `
     const parsed = parseLineform(src)
@@ -76,7 +76,7 @@ gw -> api::w:0.25 style=signal
       along: 0.5,
     })
     expect(analyzed.wires[1]?.to).toEqual({
-      raw: 'api::w:0.25',
+      raw: 'api#w:0.25',
       nodeId: 'api',
       side: 'w',
       along: 0.25,
@@ -305,7 +305,7 @@ row {
     user_id: "uuid"
   }
 }
-user.id::e -> session.user_id::w "1:N"
+user.id#e -> session.user_id#w "1:N"
 `
     const parsed = parseLineform(src)
     const analyzed = analyzeLineform(parsed.spec, parsed.diagnostics)
@@ -563,7 +563,7 @@ r: row use=base {
 }
 a -> b use=wire_sig
 b -> c use=wire_sig color=yellow
-dim a::w .. c::e "Span" use=hot
+dim a#w .. c#e "Span" use=hot
 `
     const parsed = parseLineform(src)
     const analyzed = analyzeLineform(parsed.spec, parsed.diagnostics)
@@ -623,25 +623,25 @@ dim a::w .. c::e "Span" use=hot
     )
   })
 
-  test('resolves :: geometric attachments, invalid cardinal side, and legacy node.e LF2004 fix', () => {
+  test('resolves # geometric attachments, invalid cardinal side, and legacy node.e LF2004 fix', () => {
     const okSrc = `
 primary: group "Primary" {
   db: store "DB"
 }
 api: box "API"
-api::e:0.25 -> primary.db::n
+api#e:0.25 -> primary.db#n
 `
     const okParsed = parseLineform(okSrc)
     const okAnalyzed = analyzeLineform(okParsed.spec, okParsed.diagnostics)
     expect(hasErrors(okAnalyzed.diagnostics)).toBe(false)
     expect(okAnalyzed.wires[0]!.from).toEqual({
-      raw: 'api::e:0.25',
+      raw: 'api#e:0.25',
       nodeId: 'api',
       side: 'e',
       along: 0.25,
     })
     expect(okAnalyzed.wires[0]!.to).toEqual({
-      raw: 'primary.db::n',
+      raw: 'primary.db#n',
       nodeId: 'primary.db',
       side: 'n',
     })
@@ -649,8 +649,8 @@ api::e:0.25 -> primary.db::n
     const legacySrc = [
       'a: box "A"',
       'b: box "B"',
-      'a.e -> b::w',
-      'a::north -> b::s',
+      'a.e -> b#w',
+      'a#north -> b#s',
     ].join('\n')
     const legacyParsed = parseLineform(legacySrc)
     const legacyAnalyzed = analyzeLineform(
@@ -661,8 +661,8 @@ api::e:0.25 -> primary.db::n
       (d) => d.code === 'LF2004',
     )
     expect(portErrs).toHaveLength(2)
-    expect(portErrs[0]!.hint).toContain('a::e')
-    expect(applyFix(legacySrc, portErrs[0]!.fix!)).toContain('a::e -> b::w')
+    expect(portErrs[0]!.hint).toContain('a#e')
+    expect(applyFix(legacySrc, portErrs[0]!.fix!)).toContain('a#e -> b#w')
     expect(portErrs[1]!.message).toContain("invalid cardinal side 'north'")
   })
 
@@ -674,9 +674,9 @@ p1: plate "Compute" z=2 {
     web: box "Web"
     api: box "API"
   }
-  web::e -> api::w "rpc"
+  web#e -> api#w "rpc"
   note api "Hot path" side=e
-  dim web::w .. api::e "width"
+  dim web#w .. api#e "width"
   mark cross web
 }
 `

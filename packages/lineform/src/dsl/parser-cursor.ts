@@ -143,7 +143,7 @@ function skip_dot_segments(cursor: ParserCursor, start: number): number {
 
 function skip_geom_attachment(cursor: ParserCursor, start: number): number {
   if (
-    cursor.peek(start).kind !== 'dcolon' ||
+    cursor.peek(start).kind !== 'hash' ||
     cursor.peek(start + 1).kind !== 'ident'
   ) {
     return start
@@ -223,21 +223,21 @@ function read_geom_attachment(
   cursor: ParserCursor,
   base: Spanned<string>,
 ): Spanned<string> {
-  if (!cursor.at('dcolon') || cursor.peek(1).kind !== 'ident') {
+  if (!cursor.at('hash') || cursor.peek(1).kind !== 'ident') {
     return base
   }
   cursor.advance()
   const side = cursor.advance()
   const attached: Spanned<string> = {
-    value: `${base.value}::${side.value}`,
+    value: `${base.value}#${side.value}`,
     span: mergeSpans(base.span, side.span),
   }
   return read_geom_along(cursor, attached)
 }
 
 /**
- * Parses an endpoint `<ident>(.<ident>)*(::<ident>(:<number>)?)?` (e.g.
- * `primary.db::n`, `api::e:0.25`, `users.id::w`).
+ * Parses an endpoint `<ident>(.<ident>)*(#<ident>(:<number>)?)?` (e.g.
+ * `primary.db#n`, `api#e:0.25`, `users.id#w`).
  */
 export function parseEndpoint(
   cursor: ParserCursor,

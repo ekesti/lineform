@@ -1,11 +1,11 @@
 +++
 title = "DSL & Authoring"
-description = "Complete syntax guide for the Lineform v0.2 drafting language: @ directives, @style presets, unified declarations, :: side attachments, structured records/packets, wire chains, scoped annotations, steps, and layers."
+description = "Complete syntax guide for the Lineform v0.2 drafting language: @ directives, @style presets, unified declarations, # side attachments, structured records/packets, wire chains, scoped annotations, steps, and layers."
 +++
 
 # DSL & Authoring
 
-The Lineform DSL is designed to stay concise for humans, unambiguous for parsers, and easy for coding agents to generate and self-heal. Every statement is line-oriented (no semicolons required), comments start with `//` or `#`, attributes use bare space-separated `snake_case` `key=value` pairs (and bare boolean flags like `accent`, `wrap`, `visible`, `port_labels`), and any `LineformSpec` round-trips idempotently through `formatLineform`.
+The Lineform DSL is designed to stay concise for humans, unambiguous for parsers, and easy for coding agents to generate and self-heal. Every statement is line-oriented (no semicolons required), comments start with `//`, attributes use bare space-separated `snake_case` `key=value` pairs (and bare boolean flags like `accent`, `wrap`, `visible`, `port_labels`), and any `LineformSpec` round-trips idempotently through `formatLineform`.
 
 ## Top-Level `@` Directives
 
@@ -81,15 +81,15 @@ Inside a named `group` or `plate`, children automatically receive dot-scoped IDs
 - If a child's short ID is unique across the whole diagram, you can reference it directly.
 - If two groups both declare a `db` node, referencing bare `db` emits diagnostic :hl[`LF2002`] with an automatic scoped fix suggestion (`primary.db` or `replica.db`).
 
-## `.` Hierarchy vs. `::` Geometric Sides
+## `.` Hierarchy vs. `#` Geometric Sides
 
-Lineform cleanly separates **semantic lookup** (`.`) from **geometric attachment** (`::`):
+Lineform cleanly separates **semantic lookup** (`.`) from **geometric attachment** (`#`):
 
 - **`.`** resolves nested container members, named ports, and `record` fields (`primary.db`, `api.sql`, `users.id`).
-- **`::`** attaches to a cardinal side (`n`, `e`, `s`, `w`) and optional fractional position `0..1` (`api::e`, `api::e:0.25`, `primary.db::n`, `users.id::e`, `users.id::w`).
+- **`#`** attaches to a cardinal side (`n`, `e`, `s`, `w`) and optional fractional position `0..1` (`api#e`, `api#e:0.25`, `primary.db#n`, `users.id#e`, `users.id#w`).
 
 ```lineform
-@title "Scoped IDs, Explicit Ports & :: Sides"
+@title "Scoped IDs, Explicit Ports & # Sides"
 @port_labels
 
 row gap=2.5 align=center {
@@ -109,7 +109,7 @@ row gap=2.5 align=center {
   }
 }
 
-primary.db::e --> replica.db::w "WAL stream" color=yellow
+primary.db#e --> replica.db#w "WAL stream" color=yellow
 ```
 
 ### Explicit Ports
@@ -138,7 +138,7 @@ api.rpc -> svc "protobuf"
 
 Both `record` and `packet` declare fields inside structured `{ ... }` blocks with optional per-field `color`, `badge`, and `detail` attributes:
 
-- **`record`**: `<name> [: "<type>"] [color=...] [badge="..."] [detail="..."]` — each field exposes `.field` and side-pinned `.field::e` / `.field::w` wire attachments.
+- **`record`**: `<name> [: "<type>"] [color=...] [badge="..."] [detail="..."]` — each field exposes `.field` and side-pinned `.field#e` / `.field#w` wire attachments.
 - **`packet`**: `<name>: <bits> [color=...] [badge="..."] [detail="..."]` — bit-calibrated protocol fields.
 
 ```lineform
@@ -158,7 +158,7 @@ row gap=2.6 align=center {
   }
 }
 
-users.id::e -> hdr::w "bind" color=yellow
+users.id#e -> hdr#w "bind" color=yellow
 ```
 
 ## Wires, Dashed Arrows, Fan-Out & Chains
@@ -213,7 +213,7 @@ row gap=2.5 align=center {
   worker: box "Worker" accent
   ledger: store "Ledger" fill=hatch color=green
 
-  dim ingress::w .. ledger::e "end-to-end SLA (< 25ms)" offset=-1.5
+  dim ingress#w .. ledger#e "end-to-end SLA (< 25ms)" offset=-1.5
   note worker side=n "Idempotent retry handler" n=1
 }
 

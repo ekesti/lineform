@@ -61,7 +61,7 @@ drain -> closed "drained" color=red
 
 ## Binary Wire Protocol & Schema Records (`packet` + `record`)
 
-Bit-calibrated protocol frame headers paired with structured `record` tables and per-field colors, badges, and `::` side attachments:
+Bit-calibrated protocol frame headers paired with structured `record` tables and per-field colors, badges, and `#` side attachments:
 
 ```lineform inspector
 @title "Binary Frame & Schema Binding"
@@ -88,8 +88,8 @@ row gap=2.6 align=center {
   }
 }
 
-hdr::e -> req::w "decode" color=blue
-hdr::e -> res::w "encode" color=green
+hdr#e -> req#w "decode" color=blue
+hdr#e -> res#w "encode" color=green
 ```
 
 ## Multi-Lane Frame Timeline (`lanes` + `bar` + `region`)
