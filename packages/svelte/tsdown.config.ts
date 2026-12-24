@@ -1,10 +1,93 @@
+import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
-import { emitDts } from 'svelte2tsx'
 import { defineConfig } from 'tsdown'
+import {
+  API,
+  DiagnosticCategory,
+  formatDiagnostics,
+} from 'typescript/async'
+import { createFileSystemLayer } from 'typescript/fs'
 
 const require = createRequire(import.meta.url)
+
+function build_dts_project(config: Record<string, unknown>) {
+  const compilerOptions =
+    (config.compilerOptions as Record<string, unknown> | undefined) ?? {}
+  return {
+    ...config,
+    include: ['src'],
+    contentMappers: [
+      {
+        package: dirname(
+          require.resolve('@sveltejs/ts-content-mapper/package.json'),
+        ),
+        include: ['src/**/*.svelte'],
+        options: { mode: 'dts' },
+      },
+    ],
+    compilerOptions: {
+      ...compilerOptions,
+      noEmit: false,
+      declaration: true,
+      emitDeclarationOnly: true,
+      rootDir: 'src',
+      declarationDir: 'dist/types',
+    },
+  }
+}
+
+async function write_output_files(
+  files: ReadonlyMap<string, { readonly text: string }>,
+): Promise<void> {
+  await Promise.all(
+    [...files.entries()].map(async ([file, { text }]) => {
+      await mkdir(dirname(file), { recursive: true })
+      await writeFile(file, text, 'utf8')
+    }),
+  )
+}
+
+async function emit_snapshot_dts(
+  api: API,
+  tsconfig: string,
+  project: Record<string, unknown>,
+): Promise<void> {
+  const snapshot = await api.createSnapshot({
+    openProjects: [tsconfig],
+    fileSystem: createFileSystemLayer([
+      [tsconfig, JSON.stringify(project)],
+    ]),
+  })
+  try {
+    const program = snapshot.getConfiguredProject(tsconfig)?.program
+    if (!program) throw new Error(`Failed to load ${tsconfig}`)
+    const result = await program.emitToString()
+    const errors = result.diagnostics.filter(
+      (d) => d.category === DiagnosticCategory.Error,
+    )
+    if (errors.length > 0) throw new Error(formatDiagnostics(errors, api))
+    await write_output_files(result.outputFiles)
+  } finally {
+    await snapshot.dispose()
+  }
+}
+
+async function emit_svelte_dts(): Promise<void> {
+  const cwd = process.cwd()
+  const tsconfig = resolve(cwd, 'tsconfig.json')
+  const api = new API({ cwd, runExternalCode: true })
+  try {
+    const { config } = await api.readConfigFile(tsconfig)
+    const project = build_dts_project(
+      (config ?? {}) as Record<string, unknown>,
+    )
+    await emit_snapshot_dts(api, tsconfig, project)
+  } finally {
+    await api.close()
+  }
+}
 
 export default defineConfig({
   entry: ['src/**/*.ts'],
@@ -17,12 +100,5 @@ export default defineConfig({
     neverBundle: [/^lineform(\/|$)/, 'svelte', /^svelte\//, /\.svelte$/],
   },
   copy: [{ from: 'src/**/*.svelte', to: 'dist', flatten: false }],
-  async onSuccess() {
-    await emitDts({
-      libRoot: resolve('src'),
-      svelteShimsPath: require.resolve('svelte2tsx/svelte-shims-v4.d.ts'),
-      declarationDir: resolve('dist'),
-      tsconfig: resolve('tsconfig.json'),
-    })
-  },
+  onSuccess: emit_svelte_dts,
 })

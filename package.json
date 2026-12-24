@@ -21,16 +21,15 @@
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
-    "tsdown": "^0.23.11",
-    "typescript": "npm:typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2"
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "tsdown": "^0.23.12",
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "@lineform/svelte": "workspace:*",
-    "lineform": "workspace:*",
-    "typescript": "$typescript"
+    "lineform": "workspace:*"
   },
   "packageManager": "bun@1.4.5"
 }
