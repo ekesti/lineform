@@ -17,16 +17,16 @@
       "name": "@lineform/docs",
       "devDependencies": {
         "@ekesti/brand": "^0.1.1",
-        "@ekesti/prophecy": "^0.3.2",
+        "@ekesti/prophecy": "^0.3.5",
       },
     },
     "packages/lineform": {
       "name": "lineform",
-      "version": "0.3.1",
+      "version": "0.4.0",
     },
     "packages/svelte": {
       "name": "@lineform/svelte",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "dependencies": {
         "lineform": "workspace:^",
       },
@@ -49,7 +49,7 @@
 
     "@ekesti/brand": ["@ekesti/brand@0.1.1", "", {}, "sha512-kW0usl6xCyMNMd6iT00KU4EalcePBtdXYZ7FqY+QFIFOuOYgbrXlMQERfNekYif1FNcQtX0QNaT9GNkyBzmGIA=="],
 
-    "@ekesti/prophecy": ["@ekesti/prophecy@0.3.2", "", { "dependencies": { "@comark/svelte": "^0.10.0", "@lineform/svelte": "^0.3.1", "@lucide/svelte": "^1.90.0", "@sveltejs/kit": "^3.5.2", "@sveltejs/vite-plugin-svelte": "^7.3.3", "beautiful-mermaid": "^1.1.3", "comark": "^0.10.0", "limn-hl": "^0.10.2", "lineform": "^0.3.1", "smol-toml": "^1.9.1", "svelte": "^5.60.2", "vertin": "^0.4.0", "vite": "^8.4.2", "zod": "^4.6.7" }, "bin": { "prophecy": "bin/prophecy.js" } }, "sha512-G+hD9mc2YzfZNgZzhWasPJV5VMPf86e+CDeHx8BK92aYR+zfaa0dUF96zuL7fLlt1vwIFKb+h+eAO/2l0jC7ew=="],
+    "@ekesti/prophecy": ["@ekesti/prophecy@0.3.5", "", { "dependencies": { "@comark/svelte": "^0.10.0", "@lineform/svelte": "^0.4.0", "@lucide/svelte": "^1.90.0", "@sveltejs/kit": "^3.5.2", "@sveltejs/vite-plugin-svelte": "^7.3.3", "beautiful-mermaid": "^1.1.3", "comark": "^0.10.0", "limn-hl": "^0.10.2", "lineform": "^0.4.0", "smol-toml": "^1.9.1", "svelte": "^5.60.2", "vertin": "^0.4.0", "vite": "^8.4.2", "zod": "^4.6.7" }, "bin": { "prophecy": "bin/prophecy.js" } }, "sha512-8NNetQv8zlMdBQQhPAzyRzsVnasaZ9LIWoa9JB+vuOK0YnGwtumTa/8bP9mEHwjmISQ2xeu4wMpsQy77IV1mzg=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 
