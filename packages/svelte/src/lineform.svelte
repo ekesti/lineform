@@ -500,9 +500,11 @@
           bind:this={triggerBtn}
           type="button"
           class="lf-expand"
-          aria-label={accessibleTitle
-            ? `${uiLabels.expand}: ${accessibleTitle}`
-            : uiLabels.expand}
+          aria-label={
+            accessibleTitle
+              ? `${uiLabels.expand}: ${accessibleTitle}`
+              : uiLabels.expand
+          }
           onclick={open_fullscreen}
         >
           <span class="lf-expand-chip" aria-hidden="true">

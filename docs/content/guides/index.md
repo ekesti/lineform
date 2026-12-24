@@ -109,6 +109,7 @@ Pass the same DSL string (or a typed `Spec`) to `<Lineform>` from `@lineform/sve
 ```svelte [IngestionDiagram.svelte]
 <script lang="ts">
   import { Lineform } from '@lineform/svelte'
+
   import source from './pipeline.lf?raw'
 </script>
 

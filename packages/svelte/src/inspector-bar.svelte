@@ -127,9 +127,11 @@
                 class="lf-inspector-link"
                 href={safeHref}
                 target={safeHref.startsWith('http') ? '_blank' : undefined}
-                rel={safeHref.startsWith('http')
-                  ? 'noopener noreferrer'
-                  : undefined}
+                rel={
+                  safeHref.startsWith('http')
+                    ? 'noopener noreferrer'
+                    : undefined
+                }
               >
                 {labels.openLink} →
               </a>
@@ -172,9 +174,11 @@
                       'lf-field-chip',
                       { 'has-field-color': field.color !== undefined },
                     ]}
-                    style={field.color !== undefined
-                      ? `--_chip-color:${resolve_chip_color(field.color)}`
-                      : undefined}
+                    style={
+                      field.color !== undefined
+                        ? `--_chip-color:${resolve_chip_color(field.color)}`
+                        : undefined
+                    }
                   >
                     <span class="lf-field-name">{field.name}</span>
                     {#if field.badge}

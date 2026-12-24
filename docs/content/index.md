@@ -170,6 +170,7 @@ if (result.ok) {
 ```svelte [diagram.svelte]
 <script lang="ts">
   import { Lineform } from '@lineform/svelte'
+
   import source from './stack.lf?raw'
 </script>
 
